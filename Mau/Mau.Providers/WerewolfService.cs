@@ -93,10 +93,10 @@ namespace Mau.Providers
         /// </summary>
         /// <param name="catId">调用者猫 key（宿主注入保留键，即出站凭证）</param>
         /// <param name="action">动作名</param>
-        /// <param name="targetSeat">目标座位号文本（空 = 不带 targetSeat 字段）</param>
+        /// <param name="target">目标座位名（空 = 不带 target 字段；指人一律用名字，不传号）</param>
         /// <param name="text">正文（空 = 不带 text 字段）</param>
         /// <returns>受理回执 JSON 文本或 ERR| 文本</returns>
-        public string Act(string catId, string action, string targetSeat, string text)
+        public string Act(string catId, string action, string target, string text)
         {
             string name = action == null ? "" : action.Trim();
             if (name.Length == 0)
@@ -111,16 +111,11 @@ namespace Mau.Providers
             StringBuilder body = new StringBuilder();
             body.Append("{\"action\":");
             body.Append(JsonUtil.Str(name));
-            string seatText = targetSeat == null ? "" : targetSeat.Trim();
-            if (seatText.Length > 0)
+            string targetText = target == null ? "" : target.Trim();
+            if (targetText.Length > 0)
             {
-                int seat;
-                if (!int.TryParse(seatText, out seat))
-                {
-                    return "ERR|WW_BAD_ARGS|target 须为座位号: " + seatText;
-                }
-                body.Append(",\"targetSeat\":");
-                body.Append(seat.ToString());
+                body.Append(",\"target\":");
+                body.Append(JsonUtil.Str(targetText));
             }
             if (text != null && text.Length > 0)
             {

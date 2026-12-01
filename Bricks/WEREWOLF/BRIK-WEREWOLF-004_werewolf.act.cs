@@ -7,8 +7,9 @@
 // 引用: Mau.Contracts（IWerewolfOps）/ Mau.Runtime（DataBox/JsonArgs）
 // 原理: DataBox.TryResolve<IWerewolfOps> → Act(catId, action, target, text)
 //       🔴 薄壳——合法性由本体裁决（PHASE_DENIED / ALREADY_ACTED / TARGET_INVALID…直通不吞），本积木零业务判断
+//       A70 名字制：target 是座位名（本体 A69 起去号），本积木只透传
 // 常用: ww_cat.mau 认领线——'werewolf.act'[@args] > @result
-// 门禁: action 枚举与本体 ActionType 同名同形；target 空 = 不带该字段（空刀 / 弃票由枚举表达）
+// 门禁: action 枚举与本体 ActionType 同名同形；target 传座位名（不传号）、空 = 不带该字段（空刀 / 弃票由枚举表达）
 // ═══════════════════════════════════════════════════
 using System;
 using Mau.Contracts;
@@ -63,4 +64,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:CED42035778D31B6D8BD51CCE969C4615FC2575C0E676D979D446FFFDCE8C6FF
+// #MAU_CHECKSUM:SHA256:CCFAC63284F48D0F14FD461334CCB936A93124593601010E679B8D801FDA82EF
