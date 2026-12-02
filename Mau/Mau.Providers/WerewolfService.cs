@@ -195,16 +195,22 @@ namespace Mau.Providers
         /// </summary>
         /// <param name="response">响应</param>
         /// <returns>回执文本</returns>
-        private static string Shape(HttpResponseMessage response)
+        internal static string Shape(HttpResponseMessage response)
         {
             string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             int status = (int)response.StatusCode;
             if (status == 200)
             {
+                // T2 空回执不得伪装成功——200 但响应体为空属异常通道（本组四个端点均带实体）
+                if (body == null || body.Trim().Length == 0)
+                {
+                    return "ERR|WW_EMPTY|本体返回空响应（HTTP 200 但响应体为空）";
+                }
                 return body;
             }
             string code = "";
             string message = "";
+            string stateJson = "";
             string parseError;
             JsonDocument doc = JsonUtil.Parse(body, "狼人杀本体", out parseError);
             if (doc != null)
@@ -215,6 +221,12 @@ namespace Mau.Providers
                     {
                         code = JsonUtil.GetStr(doc.RootElement, "code", "");
                         message = JsonUtil.GetStr(doc.RootElement, "message", "");
+                        // T1 错误体带现状回显（ErrorPayload.state）——被拒后猫仍能拿到当前牌面，不必再补一次 ww-state
+                        JsonElement stateElement;
+                        if (doc.RootElement.TryGetProperty("state", out stateElement) && stateElement.ValueKind == JsonValueKind.Object)
+                        {
+                            stateJson = stateElement.GetRawText();
+                        }
                     }
                 }
             }
@@ -230,7 +242,12 @@ namespace Mau.Providers
             {
                 message = "本体返回 HTTP " + status.ToString();
             }
-            return "ERR|WW_" + code + "|" + message;
+            string text = "ERR|WW_" + code + "|" + message;
+            if (stateJson.Length > 0)
+            {
+                text = text + "\n当前牌面：" + stateJson;
+            }
+            return text;
         }
     }
 }

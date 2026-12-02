@@ -283,6 +283,8 @@ namespace CH4
 
         /// <summary>本轮开始时间戳——Stopwatch.GetTimestamp（roundsum 总耗时）</summary>
         private long _roundStartTick;
+        /// <summary>本轮续接标记——CloseRound 因 Note / timeback 拉起而中止（本轮未结算）时置位，下一次轮首只清易失量、不动轮起表与累计（A416）</summary>
+        private bool _roundContinuing;
 
         /// <summary>本轮工具调用次数——工具 Dog 登记处累加（roundsum toolCount）</summary>
         private int _toolCallCount;
@@ -1344,9 +1346,31 @@ namespace CH4
             _roundStartTick = System.Diagnostics.Stopwatch.GetTimestamp();
             // A393 新一轮开始 = 用户主动发起（继续 / 新消息），解除停止续推抑制
             _stopRequested = false;
+            // A416 新轮起点——续接标记不跨轮残留（拉起消息被停机态丢弃时也自洽）
+            _roundContinuing = false;
             lock (_phaseLock)
             {
                 _phaseAccumMs = new long[PhaseCount];
+                _phaseKind = -1;
+                _phaseStartTick = 0;
+            }
+            PhaseEnter(PhaseLink);
+        }
+        /// <summary>
+        /// 续接轮首复位——本轮未结算（Note / timeback 自动拉起）时只清轮内易失量；轮起表 / Token 与计数累计 / 相位累计一律不动（A416）。
+        /// </summary>
+        private void ResetRoundCountersForContinuation()
+        {
+            // 轮内易失量——每次请求起点都该干净，与「本轮是否已结算」无关
+            _emptyReplyRetry = 0;
+            _streamClosedRetry = false;
+            _toolDone = false;
+            _sleepDueFrame = -1;
+            _sleepReply = "";
+            _stopRequested = false;
+            // 相位——拉起前 PhaseSettle 已结清当前段；此处保证无悬挂活跃段后进入 link
+            lock (_phaseLock)
+            {
                 _phaseKind = -1;
                 _phaseStartTick = 0;
             }
@@ -1373,8 +1397,16 @@ namespace CH4
             {
                 return;
             }
-            // 轮首计数与相位复位（与继续轮共用）
-            ResetRoundCounters();
+            // 轮首复位——续接轮（Note / timeback 拉起，本轮未结算）只清易失量，轮起表与累计不动（A416）
+            if (_roundContinuing)
+            {
+                _roundContinuing = false;
+                ResetRoundCountersForContinuation();
+            }
+            else
+            {
+                ResetRoundCounters();
+            }
             // 轮级来源锚——本批首条非空 origin（回执归位判据；空 = 非组注入）
             _roundOrigin = "";
             for (int i = 0; i < batch.Count; i = i + 1)
@@ -3041,6 +3073,8 @@ namespace CH4
                     _timebackPullCount = _timebackPullCount + 1;
                     PhaseSettle();
                     PostSystemMessage(SysKindSystemAuto, "先回收timeback域再结束工作");
+                    // A416 本轮未结算——下一次轮首按续接复位（轮起表与累计不动）
+                    _roundContinuing = true;
                     _round = 0;
                     _phase = ChatPhase.Idle;
                     return;
@@ -3063,6 +3097,8 @@ namespace CH4
                 // 运行态——Note 拉起轮同样结算（本轮统计留档——design-ch4-llm §2.1 终止语义）
                 PhaseSettle();
                 PostSystemMessage(SysKindSystemAuto, "[Note 未完成] 剩余 " + remain + " 条\n当前任务：" + _noteTasks[_noteCurrent]);
+                // A416 本轮未结算——下一次轮首按续接复位（轮起表与累计不动）
+                _roundContinuing = true;
                 _round = 0;
                 _phase = ChatPhase.Idle;
                 return;

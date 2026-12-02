@@ -2130,5 +2130,46 @@ namespace CatHome4.Core.Tests
             LlmMessage[] msgs = session.Context.GetMessages();
             Assert.Equal(LlmRole.Assistant, msgs[msgs.Length - 1].Role);
         }
+        /// <summary>
+        /// Note 拉起续接（A416）——本轮未结算（Note 未完成自动拉起）时不清轮计时与累计计数：
+        /// 最终 roundsum 的 token 与请求数为整轮累计（两段之和），而非只剩末段。
+        /// </summary>
+        [Fact]
+        public void Note_PullContinuation_KeepsRoundCounters()
+        {
+            MockLlm llm = new MockLlm();
+            llm.ReplyText = "ok";
+            llm.UsageJson = "{\"prompt\":1000,\"completion\":100,\"cacheHit\":0}";
+            // 第一段：Note set 两条任务（随后纯文本收尾 → 轮末 Note 拉起）
+            string setTc = "[{\"id\":\"n1\",\"function\":{\"name\":\"Note\",\"arguments\":\"{\\\"action\\\":\\\"set\\\",\\\"content\\\":[\\\"任务A\\\",\\\"任务B\\\"]}\"}}]";
+            // 续接段：Note 无参推进到第 2 条
+            string stepTc = "[{\"id\":\"n2\",\"function\":{\"name\":\"Note\",\"arguments\":\"{}\"}}]";
+            llm.ToolCallsQueue.Enqueue(setTc);
+            CH4.ChatSession session = CreateSession(llm);
+            session.PostUserMessage("做两件事");
+            int guard = 0;
+            while (!(session.IsIdle && llm.CallCount >= 2) && guard < 4000)
+            {
+                session.Pump();
+                Thread.Sleep(1);
+                guard = guard + 1;
+            }
+            Assert.True(session.IsIdle);
+            Assert.Equal(2, llm.CallCount);
+            // 续接段——推进 Note 后自然收尾（此时才结算本轮）；usage 换值以区分两段
+            llm.UsageJson = "{\"prompt\":5000,\"completion\":100,\"cacheHit\":0}";
+            llm.ToolCallsQueue.Enqueue(stepTc);
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle);
+            Assert.Equal(4, llm.CallCount);
+            using (JsonDocument rd = JsonDocument.Parse(LastRoundSumPayload(session)))
+            {
+                JsonElement data = rd.RootElement.GetProperty("data");
+                // 整轮累计 = 第一段纯文本请求 1000 + 续接段纯文本请求 5000 = 6000
+                // （MockLlm 的工具轮不产 usage——每段只有收尾那次请求带 usage；正确性看两段之和，被清则只剩 5000）
+                Assert.Equal(6000, data.GetProperty("prompt").GetInt64());
+                Assert.Equal(4, data.GetProperty("requests").GetInt64());
+            }
+        }
     }
 }

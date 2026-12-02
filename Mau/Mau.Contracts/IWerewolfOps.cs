@@ -37,7 +37,7 @@
         /// 成功返回本体受理回执 JSON；失败以 ERR| 开头（本体错误码直通，不吞）。
         /// </summary>
         /// <param name="catId">调用者猫 key（宿主注入保留键）</param>
-        /// <param name="action">动作名（speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone）</param>
+        /// <param name="action">动作名（speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone / guard / shoot）</param>
         /// <param name="target">目标座位名（空 = 不带 target 字段；指人一律用名字，不传号）</param>
         /// <param name="text">正文（空 = 不带 text 字段）</param>
         /// <returns>受理回执 JSON 文本或 ERR| 文本</returns>

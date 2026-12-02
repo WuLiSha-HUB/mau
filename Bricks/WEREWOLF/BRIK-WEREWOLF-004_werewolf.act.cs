@@ -2,7 +2,7 @@
 // 积木: werewolf.act
 // ID:   BRIK-WEREWOLF-004
 // 类别: WEREWOLF
-// 作用: 提交一个动作——speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone
+// 作用: 提交一个动作——speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone / guard / shoot
 // 依赖: 无
 // 引用: Mau.Contracts（IWerewolfOps）/ Mau.Runtime（DataBox/JsonArgs）
 // 原理: DataBox.TryResolve<IWerewolfOps> → Act(catId, action, target, text)
@@ -32,7 +32,7 @@ namespace Mau.Bricks
         {
             result = "";
             string allowed = "catId action target text";
-            string enums = "speak|vote|abstain|lastWords|wolfChat|wolfKill|seerCheck|witchSave|witchPoison|witchNone";
+            string enums = "speak|vote|abstain|lastWords|wolfChat|wolfKill|seerCheck|witchSave|witchPoison|witchNone|guard|shoot";
             string badArgs = JsonArgs.Validate(argsJson, allowed, "action", "action", enums);
             if (badArgs.Length > 0)
             {
@@ -64,4 +64,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:CCFAC63284F48D0F14FD461334CCB936A93124593601010E679B8D801FDA82EF
+// #MAU_CHECKSUM:SHA256:A053016B8256F212A79676512B76956B2ADB24152A81B12FDD74AB2F48D1E04D
