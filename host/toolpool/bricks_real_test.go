@@ -41,11 +41,12 @@ func TestLoadRealBricks(t *testing.T) {
 		t.Fatalf("池内工具 = %d，期望 >11（内置 11 + 组工具）", pool.MemberCount())
 	}
 	// 执行序未登记——C# 侧既有缺口（2026-11-04 日志：ts-* 5 件；GroupCat 8 件为后续新增，
-	// 两侧同为「落默认档 0 + WARN 出声」）。守卫：只允许这 13 件，超出即移植漂移。
+	// A396 group-clear 同族沿用「落默认档 0 + WARN 出声」）。守卫：只允许这 14 件，超出即移植漂移。
 	knownGaps := map[string]bool{
 		"ts-check": true, "ts-list": true, "ts-read": true, "ts-find-ref": true, "ts-patch": true,
 		"group-info": true, "group-inbox": true, "group-post": true, "group-delegate": true,
 		"group-newsession": true, "group-catinfo": true, "group-catcfg-get": true, "group-catcfg-set": true,
+		"group-clear": true,
 	}
 	for _, name := range FindUnregistered(pool.AllNames()) {
 		if !knownGaps[name] {

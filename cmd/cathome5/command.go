@@ -217,13 +217,13 @@ func (r *commandRouter) HandleFor(catID string, sess *session.Session, text stri
 		}
 		return sess.PostUser(content, "user", "", "")
 	case text == "cat.pause":
-		// 本地猫控·中止（对齐 C# InputRoutes RoutePause / LocalCatControlOnly）——无参形式仅每猫端口可命中，
-		// 作用于本端口绑定的会话；主入口裸 cat.pause 仍归管理族报「用法: cat.pause <key>」。
+		// 本地猫控·停止续推（A393 语义，对齐 C# InputRoutes RoutePause）——不打断在途请求与工具批，
+		// 只抑制下一次 LLM 请求；本轮自然收尾。无参形式仅每猫端口可命中；主入口裸 cat.pause 仍归管理族报「用法」。
 		if sess == nil {
 			return false
 		}
-		sess.RequestPause()
-		r.log(1, "cat.pause | 已投递中止（本端口会话）: "+catID, "CMD")
+		sess.RequestStop()
+		r.log(1, "cat.pause | 已投递停止续推（本端口会话）: "+catID, "CMD")
 		return true
 	case text == "cat.continue":
 		// 本地猫控·继续（对齐 C# InputRoutes RouteContinue）——同上，仅每猫端口无参形式。
@@ -1015,13 +1015,13 @@ func (r *commandRouter) catDeleteCommand(key string) string {
 	return "cat.delete | 未找到猫: " + key
 }
 
-// catPauseCommand cat.pause——按猫投递中止（majordomo 不可自查）。
+// catPauseCommand cat.pause——按猫投递停止续推（A393：不打断在途，只停自动续推；majordomo 不可自查）。
 func (r *commandRouter) catPauseCommand(key string) string {
 	if key == "" {
 		return "cat.pause | 用法: cat.pause <key>"
 	}
 	if key == "majordomo" {
-		return "cat.pause | majordomo 为特殊会话——不可自查（主干会话不能对自己下中止指令）"
+		return "cat.pause | majordomo 为特殊会话——不可自查（主干会话不能对自己下停止指令）"
 	}
 	inst := r.catInstanceOf(key)
 	if inst == nil {
@@ -1030,8 +1030,8 @@ func (r *commandRouter) catPauseCommand(key string) string {
 	if inst.session == nil {
 		return "cat.pause | 猫已停机（无会话）: " + inst.displayName
 	}
-	inst.session.RequestPause()
-	return "cat.pause | 已投递中止: " + inst.displayName
+	inst.session.RequestStop()
+	return "cat.pause | 已投递停止续推: " + inst.displayName
 }
 
 // catContinueCommand cat.continue——按猫投递继续（majordomo 不可自查）。

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // newBuiltinSession 建立接入落盘面的会话（pack / delay 数据面按用例单独接线）。
@@ -237,16 +238,24 @@ func TestPumpSleepWaitTimeout(t *testing.T) {
 	}
 }
 
-// TestExecuteTimerArgs timer 参数面——内容必填 / 未知 / 布尔 / 时长区间。
+// TestExecuteTimerArgs timer 参数面——内容必填 / 未知 / 布尔 / 时长区间 / A394 路径互斥。
 func TestExecuteTimerArgs(t *testing.T) {
 	s := newBuiltinSession(t)
 	cases := []struct{ args, want string }{
 		{`{"seconds":10}`, "ERR|BAD_ARGS|timer 内容为空（content 必填——到点注入的指令文本）"},
 		{`{"content":"  ","seconds":10}`, "ERR|BAD_ARGS|timer 内容为空（content 必填——到点注入的指令文本）"},
-		{`{"content":"x","foo":1}`, "ERR|BAD_ARGS|未知参数: foo（支持 content / hours / minutes / seconds / loop）"},
+		{`{"content":"x","foo":1}`, "ERR|BAD_ARGS|未知参数: foo（支持 content / at / repeat / hours / minutes / seconds / loop）"},
 		{`{"content":"x","loop":"yes"}`, "ERR|BAD_ARGS|loop 需为布尔"},
-		{`{"content":"x","seconds":0}`, "ERR|BAD_ARGS|timer 时长需在 1..86400 秒之间（当前 0 秒）"},
-		{`{"content":"x","seconds":86401}`, "ERR|BAD_ARGS|timer 时长需在 1..86400 秒之间（当前 86401 秒）"},
+		{`{"content":"x","seconds":0}`, "ERR|BAD_ARGS|timer 时长需在 1..86400 秒之间（当前 0 秒；绝对时刻请用 at）"},
+		{`{"content":"x","seconds":86401}`, "ERR|BAD_ARGS|timer 时长需在 1..86400 秒之间（当前 86401 秒；绝对时刻请用 at）"},
+		// A394 路径校验
+		{`{"content":"x","at":"09:00","seconds":10}`, "ERR|BAD_ARGS|at 与 hours/minutes/seconds 互斥——绝对时刻用 at，相对时长用 hours/minutes/seconds"},
+		{`{"content":"x","at":"09:00","loop":true}`, "ERR|BAD_ARGS|at 不支持 loop——按天循环请用 repeat=daily"},
+		{`{"content":"x","repeat":"daily"}`, "ERR|BAD_ARGS|repeat 需配合 at 使用（当前无绝对时刻起点）"},
+		{`{"content":"x","at":"09:00","repeat":"weekly"}`, "ERR|BAD_ARGS|repeat 只支持 once|daily（当前 weekly）"},
+		{`{"content":"x","at":"25:99"}`, "ERR|BAD_ARGS|at 需为 HH:mm 或 yyyy-MM-dd HH:mm（当前 25:99）"},
+		{`{"content":"x","at":"2020-01-01 09:00"}`, "ERR|BAD_ARGS|at 需为未来时刻（2020-01-01 09:00 已过）"},
+		{`{"content":"x","at":123}`, "ERR|BAD_ARGS|at 需为字符串（HH:mm 或 yyyy-MM-dd HH:mm）"},
 	}
 	for _, item := range cases {
 		if got := s.ExecuteBuiltin("timer", item.args); got != item.want {
@@ -265,13 +274,53 @@ func TestExecuteTimerSuccess(t *testing.T) {
 	if !strings.HasPrefix(got, `{"ok":true,"tool":"timer","hours":0,"minutes":0,"seconds":10,"loop":true,"dueAt":2000010000}`) {
 		t.Fatalf("timer 头不符: %s", got)
 	}
-	if !strings.Contains(got, "排程 | ") || !strings.Contains(got, "（10 秒后 · 循环（每 10 秒））") {
+	if !strings.Contains(got, "排程 | ") || !strings.Contains(got, "（10 秒后 · 每 10 秒循环）") {
 		t.Fatalf("timer 正文不符: %s", got)
 	}
 	fragment := dq.BuildEntriesFragment("cat-builtin")
 	if !strings.Contains(fragment, `"content":"巡检","dueAt":2000010000`) ||
 		!strings.Contains(fragment, `"source":"timer","loop":true,"intervalMs":10000`) {
 		t.Fatalf("timer 未入队: %s", fragment)
+	}
+}
+
+// TestExecuteTimerAtRepeat A394 绝对时刻 + 按天循环——固定时钟下换算 / 头字段 / 队列条目。
+func TestExecuteTimerAtRepeat(t *testing.T) {
+	s := newBuiltinSession(t)
+	dq := NewDelayQueue("")
+	// 固定时钟：本地 2033-05-18 12:34:00
+	nowLocal := time.Date(2033, 5, 18, 12, 34, 0, 0, time.Local)
+	nowMs := nowLocal.UnixMilli()
+	dq.SetNowProvider(func() int64 { return nowMs })
+	s.SetDelayQueue(dq)
+
+	// HH:mm 今日已过 → 顺延明日（闹钟直觉）
+	got := s.ExecuteBuiltin("timer", `{"content":"晨检","at":"12:00"}`)
+	expectDue := time.Date(2033, 5, 19, 12, 0, 0, 0, time.Local).UnixMilli()
+	if !strings.Contains(got, `"dueAt":`+itoa64(expectDue)) || !strings.Contains(got, `"at":"12:00"`) {
+		t.Fatalf("HH:mm 顺延不符: %s", got)
+	}
+	if !strings.Contains(got, "· 单次") {
+		t.Fatalf("单次文案不符: %s", got)
+	}
+	// HH:mm 未来 → 今日
+	got = s.ExecuteBuiltin("timer", `{"content":"午餐","at":"13:00"}`)
+	expectDue = time.Date(2033, 5, 18, 13, 0, 0, 0, time.Local).UnixMilli()
+	if !strings.Contains(got, `"dueAt":`+itoa64(expectDue)) {
+		t.Fatalf("HH:mm 今日不符: %s", got)
+	}
+	// 带日期 + repeat=daily → 按天循环（loop=true / intervalMs=86400000 / 每天 HH:mm · 循环）
+	got = s.ExecuteBuiltin("timer", `{"content":"晚报","at":"2033-06-01 21:07","repeat":"daily"}`)
+	expectDue = time.Date(2033, 6, 1, 21, 7, 0, 0, time.Local).UnixMilli()
+	if !strings.Contains(got, `"dueAt":`+itoa64(expectDue)) || !strings.Contains(got, `"loop":true`) {
+		t.Fatalf("按天循环头不符: %s", got)
+	}
+	if !strings.Contains(got, `"repeat":"daily"`) || !strings.Contains(got, "每天 21:07 · 循环") {
+		t.Fatalf("按天循环文案不符: %s", got)
+	}
+	fragment := dq.BuildEntriesFragment("cat-builtin")
+	if !strings.Contains(fragment, `"loop":true,"intervalMs":86400000`) || !strings.Contains(fragment, `"content":"晚报"`) {
+		t.Fatalf("按天循环未入队: %s", fragment)
 	}
 }
 

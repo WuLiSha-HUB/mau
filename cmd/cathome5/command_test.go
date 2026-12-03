@@ -136,7 +136,7 @@ func TestCommandRouterCatTexts(t *testing.T) {
 	}{
 		{"cat.stop majordomo", "cat.stop | majordomo 为特殊会话——强制自启，不可停止"},
 		{"cat.delete majordomo", "cat.delete | majordomo 为特殊会话——不可删除"},
-		{"cat.pause majordomo", "cat.pause | majordomo 为特殊会话——不可自查（主干会话不能对自己下中止指令）"},
+		{"cat.pause majordomo", "cat.pause | majordomo 为特殊会话——不可自查（主干会话不能对自己下停止指令）"},
 		{"cat.continue majordomo", "cat.continue | majordomo 为特殊会话——不可自查（主干会话不能对自己下继续指令）"},
 		{"cat.chat majordomo 你好", "cat.chat | majordomo 为特殊会话——不可自查（主干会话不能对自己投递对话）"},
 		{"cat.stop other", "cat.stop | 未找到猫: other"},
@@ -457,7 +457,7 @@ func TestHandleForLocalCatControl(t *testing.T) {
 	if !router.HandleFor("majordomo", sess, "cat.pause") {
 		t.Fatal("每猫端口无参 cat.pause 应受理")
 	}
-	if len(*logs) != 1 || !strings.Contains((*logs)[0], "CMD|cat.pause | 已投递中止（本端口会话）: majordomo") {
+	if len(*logs) != 1 || !strings.Contains((*logs)[0], "CMD|cat.pause | 已投递停止续推（本端口会话）: majordomo") {
 		t.Fatalf("无参 cat.pause 日志不符: %v", *logs)
 	}
 

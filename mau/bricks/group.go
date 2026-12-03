@@ -2,7 +2,7 @@ package bricks
 
 import "strings"
 
-// GROUP 八件积木——GroupCat 工具执行面（对齐 C# Bricks/GROUP/BRIK-GROUP-001..008）。
+// GROUP 九件积木——GroupCat 工具执行面（对齐 C# Bricks/GROUP/BRIK-GROUP-001..009）。
 //
 // 语义：薄壳只做「服务未注入报 GROUP_NO_SERVICE → 空回执报 EMPTY_RESULT → 交服务层」；
 // 权限（组成员 / 组管理员）与参数校验归宿主实现（IGroupService），Runtime 不认识。
@@ -10,12 +10,13 @@ import "strings"
 //
 //	group-info=Info · group-inbox=Inbox · group-post=Say · group-delegate=Send
 //	group-newsession=NewSession · group-catinfo=CatInfo · group-catcfg-get=CatCfgGet · group-catcfg-set=CatCfgSet
+//	group-clear=Clear（A396——清空组消息流，旧流归档 .bak 可恢复，仅组管理员）
 //
 // 回执格式（A214 头 / 摘要行 / 正文行，或 ERR|）由服务层按 C# 出口逐字拼装。
 
-// GroupService 群组服务面（对齐 C# Mau.Runtime.IGroupService）——八方法各收工具参数 JSON、回文本。
+// GroupService 群组服务面（对齐 C# Mau.Runtime.IGroupService）——九方法各收工具参数 JSON、回文本。
 //
-// 宿主注入实现（cmd/cathome5 的 hostGroupService）；nil = 未接线（八件积木一律 GROUP_NO_SERVICE）。
+// 宿主注入实现（cmd/cathome5 的 hostGroupService）；nil = 未接线（九件积木一律 GROUP_NO_SERVICE）。
 type GroupService interface {
 	// Info 组信息——组行（成员 / 管理员 / 统计）。
 	Info(argsJSON string) string
@@ -33,6 +34,8 @@ type GroupService interface {
 	CatCfgGet(argsJSON string) string
 	// CatCfgSet 每猫配置写入——仅组管理员发起且目标不含调用者自己。
 	CatCfgSet(argsJSON string) string
+	// Clear 清空组消息流（group-clear）——旧流原地归档为 .bak 后重建空流，仅组管理员发起。
+	Clear(argsJSON string) string
 }
 
 // groupShell 统一薄壳——服务寻址 + 空回执保护 + ERR| 判定（C# 八件逐字同构）。
@@ -87,4 +90,12 @@ func GroupCatCfgGet(svc GroupService, argsJSON string) (string, bool) {
 // GroupCatCfgSet 执行 group.catcfg_set——每猫配置写入（BRIK-GROUP-008）。
 func GroupCatCfgSet(svc GroupService, argsJSON string) (string, bool) {
 	return groupShell(svc, GroupService.CatCfgSet, argsJSON)
+}
+
+// GroupClear 执行 group.clear——清空组消息流（BRIK-GROUP-009）。
+//
+// 权限（组管理员名单）、旧流归档与统计 / 订阅游标归零语义归宿主实现
+// （IGroupService.Clear → GroupStore.ClearMessages，与面板清空按钮同一单点）。
+func GroupClear(svc GroupService, argsJSON string) (string, bool) {
+	return groupShell(svc, GroupService.Clear, argsJSON)
 }

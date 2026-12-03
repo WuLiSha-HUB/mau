@@ -390,6 +390,7 @@ func buildToolRuntime(workspace *config.WorkspaceConfig, bricksIndex, corpusDir,
 		Go:        goSvc,
 		Mau:       mauSvc,
 		Group:     groupSvc,
+		Werewolf:  newWerewolfService(),
 	})
 
 	if corpusDir == "" {

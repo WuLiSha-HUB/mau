@@ -233,11 +233,18 @@ func (s *Session) executeSleep(argsJSON string) string {
 // executeTimer timer 执行体——登记延迟指令注入（design-ch4-delay §5.4）：
 // 本轮正常继续（不挂起、不阻塞），到点由延迟队列泵注入登记内容。
 //
-// 参数面：content（必填，非空）+ hours/minutes/seconds（合计 1..86400 秒）+ loop（可缺省=false）。
+// 两条路径（互斥，A394）：
+//   - 相对时长：content + hours/minutes/seconds（合计 1..86400 秒）+ loop（可缺省=false；true 按周期重排）
+//   - 绝对时刻：content + at（HH:mm / yyyy-MM-dd HH:mm）+ repeat（once|daily；daily 按天循环）
+//
+// 校验链（对齐 C# ValidateTimerArgs）：at 与相对时长互斥 · at 不接 loop · repeat 只随 at · repeat ∈ once|daily。
 func (s *Session) executeTimer(argsJSON string) string {
 	content := ""
 	var hours, minutes, seconds int64
 	loop := false
+	relativeSeen := false
+	atText := ""
+	repeatText := ""
 	if strings.HasPrefix(argsJSON, "{") {
 		fields, err := parseOrderedObject(argsJSON)
 		if err != nil {
@@ -247,69 +254,187 @@ func (s *Session) executeTimer(argsJSON string) string {
 			if field.Key == "catId" {
 				continue
 			}
-			if field.Key == "content" {
+			switch field.Key {
+			case "content":
 				var text string
 				if err := json.Unmarshal(field.Value, &text); err != nil {
 					return "ERR|BAD_ARGS|content 需为字符串"
 				}
 				content = text
-				continue
-			}
-			if field.Key == "loop" {
+			case "loop":
 				var flag bool
 				if err := json.Unmarshal(field.Value, &flag); err != nil {
 					return "ERR|BAD_ARGS|loop 需为布尔"
 				}
 				loop = flag
-				continue
-			}
-			if field.Key != "hours" && field.Key != "minutes" && field.Key != "seconds" {
-				return "ERR|BAD_ARGS|未知参数: " + field.Key + "（支持 content / hours / minutes / seconds / loop）"
-			}
-			value, ok := jsonInt64(field.Value)
-			if !ok {
-				return "ERR|BAD_ARGS|" + field.Key + " 需为整数"
-			}
-			if value < 0 {
-				return "ERR|BAD_ARGS|" + field.Key + " 不能为负"
-			}
-			switch field.Key {
-			case "hours":
-				hours = value
-			case "minutes":
-				minutes = value
+			case "at":
+				var text string
+				if err := json.Unmarshal(field.Value, &text); err != nil {
+					return "ERR|BAD_ARGS|at 需为字符串（HH:mm 或 yyyy-MM-dd HH:mm）"
+				}
+				atText = text
+			case "repeat":
+				var text string
+				if err := json.Unmarshal(field.Value, &text); err != nil {
+					return "ERR|BAD_ARGS|repeat 需为字符串（once|daily）"
+				}
+				repeatText = text
+			case "hours", "minutes", "seconds":
+				value, ok := jsonInt64(field.Value)
+				if !ok {
+					return "ERR|BAD_ARGS|" + field.Key + " 需为整数"
+				}
+				if value < 0 {
+					return "ERR|BAD_ARGS|" + field.Key + " 不能为负"
+				}
+				relativeSeen = true
+				switch field.Key {
+				case "hours":
+					hours = value
+				case "minutes":
+					minutes = value
+				default:
+					seconds = value
+				}
 			default:
-				seconds = value
+				return "ERR|BAD_ARGS|未知参数: " + field.Key + "（支持 content / at / repeat / hours / minutes / seconds / loop）"
 			}
 		}
 	}
+	// [段1] 路径与内容校验——内容必填；at 与相对时长互斥；repeat 只随 at；at 不接 loop
 	if strings.TrimSpace(content) == "" {
 		return "ERR|BAD_ARGS|timer 内容为空（content 必填——到点注入的指令文本）"
 	}
-	total := hours*3600 + minutes*60 + seconds
-	if total < DelayMinSleepSeconds || total > maxTimerSeconds {
-		return "ERR|BAD_ARGS|timer 时长需在 " + itoa(DelayMinSleepSeconds) + ".." + itoa(maxTimerSeconds) + " 秒之间（当前 " + itoa64(total) + " 秒）"
+	if errText := validateTimerArgs(atText, relativeSeen, loop, repeatText); errText != "" {
+		return errText
+	}
+	// [段2a] 参数面预检（参数错误优先于装配错误——与旧口径一致）：
+	// 相对时长区间校验 + at 形态与未来时刻校验（用系统时钟试算，结果丢弃；正式换算用队列时钟）
+	var total int64
+	if atText == "" {
+		total = hours*3600 + minutes*60 + seconds
+		if total < DelayMinSleepSeconds || total > maxTimerSeconds {
+			return "ERR|BAD_ARGS|timer 时长需在 " + itoa(DelayMinSleepSeconds) + ".." + itoa(maxTimerSeconds) + " 秒之间（当前 " + itoa64(total) + " 秒；绝对时刻请用 at）"
+		}
+	} else {
+		if _, errText := resolveAtTime(atText, time.Now().UnixMilli()); errText != "" {
+			return errText
+		}
 	}
 	if s.Delays == nil {
 		return "ERR|DELAY_NOT_WIRED|延迟队列未接线（宿主装配缺失）"
 	}
-	dueAt := s.Delays.Now() + total*1000
-	added := s.Delays.Add(s.CatKey, content, SysKindTimer, dueAt, total*1000, loop)
+	// [段2b] 换算——绝对时刻（at）或相对时长（hours/minutes/seconds）
+	nowMs := s.Delays.Now()
+	var dueAt int64
+	var intervalMs int64
+	var loopFlag bool
+	planText := ""
+	if atText != "" {
+		resolved, errText := resolveAtTime(atText, nowMs)
+		if errText != "" {
+			return errText
+		}
+		dueAt = resolved
+		if repeatText == "daily" {
+			loopFlag = true
+			intervalMs = dayIntervalMs
+			planText = "每天 " + formatDelayClock(dueAt) + " · 循环"
+		} else {
+			planText = FormatDelayTime(dueAt) + " · 单次"
+		}
+	} else {
+		dueAt = nowMs + total*1000
+		intervalMs = total * 1000
+		loopFlag = loop
+		if loop {
+			planText = FormatDelayTime(dueAt) + "（" + itoa64(total) + " 秒后 · 每 " + itoa64(total) + " 秒循环）"
+		} else {
+			planText = FormatDelayTime(dueAt) + "（" + itoa64(total) + " 秒后 · 单次）"
+		}
+	}
+	// [段3] 登记——到点由调度器注入登记内容（本轮正常继续）
+	added := s.Delays.Add(s.CatKey, content, SysKindTimer, dueAt, intervalMs, loopFlag)
 	if strings.HasPrefix(added, "ERR|") {
 		return added
 	}
-	loopText := "单次"
-	if loop {
-		loopText = "循环（每 " + itoa64(total) + " 秒）"
-	}
-	body := "排程 | " + FormatDelayTime(dueAt) + "（" + itoa64(total) + " 秒后 · " + loopText + "）——到点自动注入本指令，本轮正常继续。"
-	return metaHead("timer", true, "", -1, []metaField{
+	fields := []metaField{
 		{"hours", hours},
 		{"minutes", minutes},
 		{"seconds", seconds},
-		{"loop", loop},
+		{"loop", loopFlag},
 		{"dueAt", dueAt},
-	}, body)
+	}
+	if atText != "" {
+		fields = append(fields, metaField{"at", atText})
+		if repeatText != "" {
+			fields = append(fields, metaField{"repeat", repeatText})
+		}
+	}
+	body := "排程 | " + planText + "——到点自动注入本指令，本轮正常继续。"
+	return metaHead("timer", true, "", -1, fields, body)
+}
+
+// dayIntervalMs 一天的毫秒数——按天循环（repeat=daily）的固定周期；不做夏令时修正（本机无 DST）。
+const dayIntervalMs = int64(86400000)
+
+// formatDelayClock 时刻文本的 HH:mm 部分（按天循环回执用）。
+func formatDelayClock(unixMs int64) string {
+	return time.UnixMilli(unixMs).Local().Format("15:04")
+}
+
+// resolveAtTime 绝对时刻换算——at 参数（HH:mm 或 yyyy-MM-dd HH:mm）→ Unix 毫秒（本机时区）。
+//
+// HH:mm 语义 = 今日该时刻，已过则顺延明日（闹钟直觉）；带日期形态必须是未来时刻。
+// 返回（dueAt, 错误文本）：错误文本空 = 成功。
+func resolveAtTime(atText string, nowMs int64) (int64, string) {
+	text := strings.TrimSpace(atText)
+	if text == "" {
+		return 0, "ERR|BAD_ARGS|at 为空"
+	}
+	hasDate := len(text) > 5
+	var parsed time.Time
+	var err error
+	if hasDate {
+		parsed, err = time.ParseInLocation("2006-01-02 15:04", text, time.Local)
+	} else {
+		parsed, err = time.ParseInLocation("15:04", text, time.Local)
+	}
+	if err != nil {
+		return 0, "ERR|BAD_ARGS|at 需为 HH:mm 或 yyyy-MM-dd HH:mm（当前 " + text + "）"
+	}
+	now := time.UnixMilli(nowMs).Local()
+	var local time.Time
+	if hasDate {
+		local = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), parsed.Hour(), parsed.Minute(), 0, 0, time.Local)
+	} else {
+		local = time.Date(now.Year(), now.Month(), now.Day(), parsed.Hour(), parsed.Minute(), 0, 0, time.Local)
+	}
+	millis := local.UnixMilli()
+	if !hasDate && millis <= nowMs {
+		millis += dayIntervalMs
+	}
+	if millis <= nowMs {
+		return 0, "ERR|BAD_ARGS|at 需为未来时刻（" + text + " 已过）"
+	}
+	return millis, ""
+}
+
+// validateTimerArgs timer 路径校验——相对时长与绝对时刻两条路径互斥；repeat 只随 at 且值域受限；at 不接 loop。
+func validateTimerArgs(atText string, relativeSeen, loop bool, repeatText string) string {
+	if atText != "" && relativeSeen {
+		return "ERR|BAD_ARGS|at 与 hours/minutes/seconds 互斥——绝对时刻用 at，相对时长用 hours/minutes/seconds"
+	}
+	if atText != "" && loop {
+		return "ERR|BAD_ARGS|at 不支持 loop——按天循环请用 repeat=daily"
+	}
+	if repeatText != "" && atText == "" {
+		return "ERR|BAD_ARGS|repeat 需配合 at 使用（当前无绝对时刻起点）"
+	}
+	if repeatText != "" && repeatText != "once" && repeatText != "daily" {
+		return "ERR|BAD_ARGS|repeat 只支持 once|daily（当前 " + repeatText + "）"
+	}
+	return ""
 }
 
 // executePack pack 执行体——加载包注入：池定义与猫级挂载经数据面 provider 取，路径解析与前文注入同源。

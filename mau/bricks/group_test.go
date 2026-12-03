@@ -63,7 +63,13 @@ func (s *stubGroupService) CatCfgSet(argsJSON string) string {
 	return s.reply
 }
 
-// TestGroupBricksNoService GROUP 八件——服务未注入一律 GROUP_NO_SERVICE（C# 同字面量）。
+// Clear 记录 group.clear 调用。
+func (s *stubGroupService) Clear(argsJSON string) string {
+	s.method, s.args = "Clear", argsJSON
+	return s.reply
+}
+
+// TestGroupBricksNoService GROUP 九件——服务未注入一律 GROUP_NO_SERVICE（C# 同字面量）。
 func TestGroupBricksNoService(t *testing.T) {
 	cases := []struct {
 		name string
@@ -77,6 +83,7 @@ func TestGroupBricksNoService(t *testing.T) {
 		{"group.catinfo", func(a string) (string, bool) { return GroupCatInfo(nil, a) }},
 		{"group.catcfg_get", func(a string) (string, bool) { return GroupCatCfgGet(nil, a) }},
 		{"group.catcfg_set", func(a string) (string, bool) { return GroupCatCfgSet(nil, a) }},
+		{"group.clear", func(a string) (string, bool) { return GroupClear(nil, a) }},
 	}
 	for _, tc := range cases {
 		reply, ok := tc.call(`{"group":"g1","catId":"majordomo"}`)
@@ -86,7 +93,7 @@ func TestGroupBricksNoService(t *testing.T) {
 	}
 }
 
-// TestGroupBricksEmptyResult GROUP 八件——空回执一律 EMPTY_RESULT（不静默当成功）。
+// TestGroupBricksEmptyResult GROUP 九件——空回执一律 EMPTY_RESULT（不静默当成功）。
 func TestGroupBricksEmptyResult(t *testing.T) {
 	svc := &stubGroupService{reply: ""}
 	if reply, ok := GroupInfo(svc, `{}`); ok || reply != "ERR|EMPTY_RESULT|群组服务无回执" {
@@ -95,9 +102,12 @@ func TestGroupBricksEmptyResult(t *testing.T) {
 	if reply, ok := GroupCatCfgSet(svc, `{}`); ok || reply != "ERR|EMPTY_RESULT|群组服务无回执" {
 		t.Fatalf("空回执应报 EMPTY_RESULT：%q/%v", reply, ok)
 	}
+	if reply, ok := GroupClear(svc, `{}`); ok || reply != "ERR|EMPTY_RESULT|群组服务无回执" {
+		t.Fatalf("空回执应报 EMPTY_RESULT：%q/%v", reply, ok)
+	}
 }
 
-// TestGroupBricksPassThrough GROUP 八件——ERR| 原文回传且 ok=false；成功回执 ok=true 且参数透传。
+// TestGroupBricksPassThrough GROUP 九件——ERR| 原文回传且 ok=false；成功回执 ok=true 且参数透传。
 func TestGroupBricksPassThrough(t *testing.T) {
 	fail := &stubGroupService{reply: "ERR|GROUP_NOT_FOUND|组不存在: g1"}
 	if reply, ok := GroupInbox(fail, `{"group":"g1"}`); ok || reply != fail.reply {
@@ -112,7 +122,7 @@ func TestGroupBricksPassThrough(t *testing.T) {
 	}
 }
 
-// TestGroupBricksMethodRouting GROUP 八件——积木名到服务方法的映射（BRIK-GROUP-001..008 逐件）。
+// TestGroupBricksMethodRouting GROUP 九件——积木名到服务方法的映射（BRIK-GROUP-001..009 逐件）。
 func TestGroupBricksMethodRouting(t *testing.T) {
 	cases := []struct {
 		want string
@@ -126,6 +136,7 @@ func TestGroupBricksMethodRouting(t *testing.T) {
 		{"CatInfo", func(s *stubGroupService) (string, bool) { return GroupCatInfo(s, "{}") }},
 		{"CatCfgGet", func(s *stubGroupService) (string, bool) { return GroupCatCfgGet(s, "{}") }},
 		{"CatCfgSet", func(s *stubGroupService) (string, bool) { return GroupCatCfgSet(s, "{}") }},
+		{"Clear", func(s *stubGroupService) (string, bool) { return GroupClear(s, "{}") }},
 	}
 	for _, tc := range cases {
 		svc := &stubGroupService{reply: "ok"}

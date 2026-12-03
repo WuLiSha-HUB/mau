@@ -423,6 +423,55 @@ func (s *hostGroupService) CatCfgSet(argsJSON string) string {
 	return groupBuildReply("group-catcfg-set", groupName, -1, extras, "配置已写入："+target+" / "+field, body)
 }
 
+// Clear 清空组消息流（group-clear）——仅组管理员：旧流原地归档为 .bak 后重建空流，统计与订阅游标归零。
+//
+// 与面板清空按钮共用同一单点（group.Store.ClearMessages），工具面只加权限层与 A214 回执。
+func (s *hostGroupService) Clear(argsJSON string) string {
+	groupName, catID, errText := groupReadCommon(argsJSON)
+	if errText != "" {
+		return errText
+	}
+	g := s.Store.GetGroup(groupName)
+	if g == nil {
+		return "ERR|GROUP_NOT_FOUND|组不存在: " + groupName
+	}
+	if !groupIsMember(g, catID) {
+		return "ERR|GROUP_NOT_MEMBER|调用者不是本组成员: " + catID
+	}
+	if !g.Running {
+		return "ERR|GROUP_NOT_RUNNING|组未启用: " + groupName
+	}
+	// [段1] 权限——清空是破坏性写面，只认 adminKeys 名单（组成员不足）
+	if !groupIsAdmin(g, catID) {
+		return "ERR|GROUP_NOT_ADMIN|调用者不是本组管理员: " + catID
+	}
+	beforeSeq := g.LastSeq
+	beforeCount := g.MsgCount
+	// [段2] 执行——同一单点：归档 .bak + 统计与订阅游标归零（新流从 #1 起）
+	result := s.Store.ClearMessages(g.Name)
+	if !strings.HasPrefix(result, "ok|") {
+		return result
+	}
+	archived := ""
+	if parts := strings.Split(result, "|"); len(parts) >= 3 {
+		archived = parts[2]
+	}
+	archiveText := archived
+	if archiveText == "" {
+		archiveText = "（无消息文件）"
+	}
+	extras := [][2]any{
+		{"archived", archived},
+		{"clearedCount", beforeCount},
+		{"clearedSeq", beforeSeq},
+	}
+	body := []string{
+		"旧流 " + strconv.Itoa(beforeCount) + " 条（最新 #" + strconv.FormatInt(beforeSeq, 10) + "）已归档：" + archiveText,
+		"新流从 #1 起；订阅游标已归零（归档文件保留在同组目录）",
+	}
+	return groupBuildReply("group-clear", g.Name, beforeCount, extras, g.Name+" | 已清空 "+strconv.Itoa(beforeCount)+" 条 · 归档 "+archiveText, body)
+}
+
 // groupReadTarget 目标猫解析——组内成员精确匹配（不把组 key 直接喂给 cat.cfg 寻址，防 id 前缀误配）。
 //
 // requireAdmin = 须组管理员（写面）；denySelf = 拒绝目标是调用者自己（改自己请由人操作）。

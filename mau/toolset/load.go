@@ -80,11 +80,13 @@ type BrickOptions struct {
 	Go *bricks.GoService
 	// Mau Mau 工具链执行面（mau-* 四件的执行面；nil = 报 MAU_NO_SERVICE）
 	Mau *bricks.MauService
-	// Group 群组服务面（GroupCat 八件的执行面；nil = 报 GROUP_NO_SERVICE）
+	// Group 群组服务面（GroupCat 九件的执行面；nil = 报 GROUP_NO_SERVICE）
 	Group bricks.GroupService
+	// Werewolf 狼人杀本体对接面（WwCat 四件的执行面；nil = 报 WW_NO_SERVICE）
+	Werewolf bricks.WerewolfService
 }
 
-// BuildBrickSet 构造积木表——107 件积木 = 工具 93（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 4 / mau 4 / temp 2 / host 3 / probe 3 / group 8）+ 公共十四积木。
+// BuildBrickSet 构造积木表——113 件积木 = 工具 99（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 4 / mau 4 / temp 2 / host 3 / probe 3 / group 9 / sh 1 / werewolf 4）+ 公共十四积木。
 //
 // 工具积木名与语料一致（text.read / file.tree / ps.exec …），参数是语料求值后的字符串切片：
 // 单动作积木取 args[0]（整包工具参数 JSON）；公共积木按各自签名取参。
@@ -242,7 +244,7 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		"probe.sink_slow": func(args []string) (string, bool) {
 			return bricks.ProbeSinkSlow(argAt(args, 0), argAt(args, 1))
 		},
-		// ── GROUP（GroupCat 八件认领线共用——权限与业务语义归宿主服务层，积木只做服务寻址）──
+		// ── GROUP（GroupCat 九件认领线共用——权限与业务语义归宿主服务层，积木只做服务寻址）──
 		"group.info": func(args []string) (string, bool) {
 			return bricks.GroupInfo(opts.Group, argAt(args, 0))
 		},
@@ -266,6 +268,26 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		},
 		"group.catcfg_set": func(args []string) (string, bool) {
 			return bricks.GroupCatCfgSet(opts.Group, argAt(args, 0))
+		},
+		"group.clear": func(args []string) (string, bool) {
+			return bricks.GroupClear(opts.Group, argAt(args, 0))
+		},
+		// ── SH（ShCat 一件——Linux bash -lc；Windows 侧 Available=false 具名 ERR）──
+		"sh.exec": func(args []string) (string, bool) {
+			return bricks.ShellExec(argAt(args, 0))
+		},
+		// ── WEREWOLF（WwCat 四件——本体 HTTP 对接，零业务判断；凭证由服务层注入 catId）──
+		"werewolf.state": func(args []string) (string, bool) {
+			return bricks.WerewolfState(opts.Werewolf, argAt(args, 0))
+		},
+		"werewolf.whoami": func(args []string) (string, bool) {
+			return bricks.WerewolfWhoAmI(opts.Werewolf, argAt(args, 0))
+		},
+		"werewolf.events": func(args []string) (string, bool) {
+			return bricks.WerewolfEvents(opts.Werewolf, argAt(args, 0))
+		},
+		"werewolf.act": func(args []string) (string, bool) {
+			return bricks.WerewolfAct(opts.Werewolf, argAt(args, 0))
 		},
 		// ── PowerShell（PsCat 两条解释器线共用——shell 由语料第二参给）──
 		"ps.exec": func(args []string) (string, bool) {

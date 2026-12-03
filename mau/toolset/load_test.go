@@ -238,13 +238,19 @@ func (s *toolsetGroupStub) CatCfgSet(argsJSON string) string {
 	return `{"ok":true,"tool":"group-catcfg-set"}`
 }
 
-// TestGroupBricksWiring GROUP 八件接线——BuildBrickSet 闭包 → 服务；nil 服务报 GROUP_NO_SERVICE。
+// Clear 记录 group.clear。
+func (s *toolsetGroupStub) Clear(argsJSON string) string {
+	s.method = "Clear"
+	return `{"ok":true,"tool":"group-clear"}`
+}
+
+// TestGroupBricksWiring GROUP 九件接线——BuildBrickSet 闭包 → 服务；nil 服务报 GROUP_NO_SERVICE。
 //
 // 与 bricks 包单测的分工：单测验薄壳语义，本测试验「BuildBrickSet → 闭包 → 服务」这条接线。
 func TestGroupBricksWiring(t *testing.T) {
-	names := []string{"group.info", "group.inbox", "group.say", "group.send", "group.new_session", "group.catinfo", "group.catcfg_get", "group.catcfg_set"}
+	names := []string{"group.info", "group.inbox", "group.say", "group.send", "group.new_session", "group.catinfo", "group.catcfg_get", "group.catcfg_set", "group.clear"}
 	args := []string{`{"group":"g1","catId":"majordomo"}`}
-	// nil 服务——八件统一 GROUP_NO_SERVICE（GroupCat 缺件时的诚实失败面）
+	// nil 服务——九件统一 GROUP_NO_SERVICE（GroupCat 缺件时的诚实失败面）
 	set := BuildBrickSet(&fs.Service{}, runtime.NewOA(nil), runtime.NewDataBox(), BrickOptions{})
 	for _, name := range names {
 		brick, exists := set[name]
@@ -267,6 +273,7 @@ func TestGroupBricksWiring(t *testing.T) {
 		"group.catinfo":     "CatInfo",
 		"group.catcfg_get":  "CatCfgGet",
 		"group.catcfg_set":  "CatCfgSet",
+		"group.clear":       "Clear",
 	}
 	for _, name := range names {
 		brick := set[name]

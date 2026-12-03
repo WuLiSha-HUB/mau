@@ -53,7 +53,7 @@ func (s *hostCommandStub) Last() string {
 
 // groupProbeStub 是组服务探针替身——记录最后调用的方法与参数，按 A214 形态回执。
 //
-// 定位与 hostCommandStub 相同：只验「GroupCat 语料链 + 八件积木接线」；
+// 定位与 hostCommandStub 相同：只验「GroupCat 语料链 + 九件积木接线」；
 // 真实权限 / 组数据语义由 cmd/cathome5 单测（hostGroupService）与宿主实机覆盖。
 type groupProbeStub struct {
 	mu     sync.Mutex
@@ -101,10 +101,13 @@ func (s *groupProbeStub) CatCfgGet(argsJSON string) string { return s.record("ca
 // CatCfgSet 记录 group.catcfg_set。
 func (s *groupProbeStub) CatCfgSet(argsJSON string) string { return s.record("catcfg-set", argsJSON) }
 
+// Clear 记录 group.clear。
+func (s *groupProbeStub) Clear(argsJSON string) string { return s.record("clear", argsJSON) }
+
 // main 执行一次链路验证。
 func main() {
 	corpusDir := flag.String("corpus", "", "语料根（corpus/ch4）")
-	toolName := flag.String("tool", "majordomo-cmd", "工具名（restart-full / restart-incr / restart-host / majordomo-cmd / majordomo-catinfo / group-info / group-inbox / group-post / group-delegate / group-newsession / group-catinfo / group-catcfg-get / group-catcfg-set）")
+	toolName := flag.String("tool", "majordomo-cmd", "工具名（restart-full / restart-incr / restart-host / majordomo-cmd / majordomo-catinfo / group-info / group-inbox / group-post / group-delegate / group-newsession / group-catinfo / group-catcfg-get / group-catcfg-set / group-clear）")
 	args := flag.String("args", "{}", "工具参数 JSON")
 	viaFlow := flag.Bool("flow", true, "走 OA + Flow 全链（false = 直调积木层）")
 	maxFrames := flag.Int("frames", 3000, "Flow 模式最大 tick 次数")
@@ -192,7 +195,7 @@ func main() {
 	fmt.Println("flow 未在限定 tick 内完成")
 }
 
-// executeDirect 直调积木层——HOST 三件 + GROUP 八件（与语料消费同一实现）。
+// executeDirect 直调积木层——HOST 三件 + GROUP 九件（与语料消费同一实现）。
 func executeDirect(box *runtime.DataBox, stub *hostCommandStub, groupStub *groupProbeStub, tool, argsJSON string) (string, bool) {
 	switch tool {
 	case "restart-full", "restart-incr", "restart-host":
@@ -217,6 +220,8 @@ func executeDirect(box *runtime.DataBox, stub *hostCommandStub, groupStub *group
 		return bricks.GroupCatCfgGet(groupStub, argsJSON)
 	case "group-catcfg-set":
 		return bricks.GroupCatCfgSet(groupStub, argsJSON)
+	case "group-clear":
+		return bricks.GroupClear(groupStub, argsJSON)
 	}
 	return "ERR|BAD_ARGS|未知工具: " + tool, false
 }

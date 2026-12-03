@@ -242,6 +242,68 @@ func TestGroupCatCfg(t *testing.T) {
 	}
 }
 
+// TestGroupClear 清空消息流——管理员门槛 / 归档 .bak / 统计与游标归零 / 新流从 #1 起。
+func TestGroupClear(t *testing.T) {
+	svc, _, store, dataRoot := newGroupTestService(t)
+	if reply := svc.Clear(""); reply != "ERR|BAD_ARGS|工具参数 JSON 为空" {
+		t.Fatalf("空参数文案不符：%q", reply)
+	}
+	if reply := svc.Clear(`{"group":"nope","catId":"majordomo"}`); reply != "ERR|GROUP_NOT_FOUND|组不存在: nope" {
+		t.Fatalf("组不存在文案不符：%q", reply)
+	}
+	if reply := svc.Clear(`{"group":"g1","catId":"outsider"}`); reply != "ERR|GROUP_NOT_MEMBER|调用者不是本组成员: outsider" {
+		t.Fatalf("非成员文案不符：%q", reply)
+	}
+	if reply := svc.Clear(`{"group":"g1","catId":"worker"}`); reply != "ERR|GROUP_NOT_ADMIN|调用者不是本组管理员: worker" {
+		t.Fatalf("非管理员文案不符：%q", reply)
+	}
+	// 造两条消息并推进订阅游标——清空后应全部归零
+	if result := store.AppendMessage("g1", "majordomo", "note", "第一条", "", ""); !strings.HasPrefix(result, "ok|") {
+		t.Fatalf("追加失败：%s", result)
+	}
+	if result := store.AppendMessage("g1", "majordomo", "note", "第二条", "", ""); !strings.HasPrefix(result, "ok|") {
+		t.Fatalf("追加失败：%s", result)
+	}
+	if result := store.SetSubscriberCursor("g1", "worker", 2); !strings.HasPrefix(result, "ok|") {
+		t.Fatalf("推进游标失败：%s", result)
+	}
+	reply := svc.Clear(`{"group":"g1","catId":"majordomo"}`)
+	if !strings.HasPrefix(reply, `{"ok":true,"tool":"group-clear","target":"g1","items":2,"archived":`) {
+		t.Fatalf("头行不符：%q", reply)
+	}
+	if !strings.Contains(reply, `"clearedCount":2,"clearedSeq":2`) {
+		t.Fatalf("头行应带清空统计：%q", reply)
+	}
+	if !strings.Contains(reply, "g1 | 已清空 2 条 · 归档 messages.") {
+		t.Fatalf("摘要行不符：%q", reply)
+	}
+	if !strings.Contains(reply, "旧流 2 条（最新 #2）已归档：messages.") {
+		t.Fatalf("正文应带归档说明：%q", reply)
+	}
+	if !strings.Contains(reply, "新流从 #1 起；订阅游标已归零（归档文件保留在同组目录）") {
+		t.Fatalf("正文应带游标归零说明：%q", reply)
+	}
+	// 归档文件在盘、统计与游标归零、新流从 #1 起
+	dir := filepath.Join(dataRoot, "group", "g1")
+	baks, globErr := filepath.Glob(filepath.Join(dir, "messages.*.jsonl.bak"))
+	if globErr != nil || len(baks) != 1 {
+		t.Fatalf("应有 1 个归档文件：%v %v", baks, globErr)
+	}
+	g := store.GetGroup("g1")
+	if g == nil || g.MsgCount != 0 || g.LastSeq != 0 || len(g.SubscribeCursors) != 0 {
+		t.Fatalf("清空后统计与游标应归零：%+v", g)
+	}
+	// 无消息文件时再清一次——archived 空、正文给占位
+	empty := svc.Clear(`{"group":"g1","catId":"majordomo"}`)
+	if !strings.Contains(empty, `"archived":""`) || !strings.Contains(empty, "已归档：（无消息文件）") {
+		t.Fatalf("无消息文件应给占位：%q", empty)
+	}
+	// 新流从 #1 起
+	if result := store.AppendMessage("g1", "majordomo", "note", "清空后第一条", "", ""); !strings.HasPrefix(result, "ok|g1|seq=1") {
+		t.Fatalf("新流应从 #1 起：%s", result)
+	}
+}
+
 // TestGroupRequestSessionRebuild 挂起重建登记——首个请求保留 first/origin，重复登记拒绝。
 func TestGroupRequestSessionRebuild(t *testing.T) {
 	router, _, _ := newCommandRouter(t)
@@ -343,7 +405,7 @@ func TestGroupSessionOrigin(t *testing.T) {
 	}
 }
 
-// TestGroupShellHostService 八方法在路由未就绪时的统一明示（除读面外）。
+// TestGroupShellHostService 九方法在路由未就绪时的统一明示（除读面外）。
 func TestGroupShellHostService(t *testing.T) {
 	empty := &hostGroupService{Store: group.New("", nil)}
 	empty.Store.Load()

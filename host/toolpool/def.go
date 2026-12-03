@@ -3,6 +3,8 @@ package toolpool
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"strings"
 	"sync/atomic"
 )
 
@@ -18,6 +20,8 @@ type Def struct {
 	Group string
 	// Privileged 组级特权声明——true = 仅主干会话可见可调
 	Privileged bool
+	// Platforms 暴露面平台声明——空 = 全平台；非空只入含 runtime.GOOS 的平台（sh-exec = ["linux"]）
+	Platforms []string
 }
 
 // Defect 是工具组定义缺陷条目——定义自曝链路的失败记录（A107）。
@@ -117,6 +121,9 @@ func RebuildAll(groups []GroupSource, builtinJSON string) {
 
 // addFromJSON 解析工具定义 JSON 并加入目标快照。
 //
+// platforms 字段（design-ch4-platform §五）：非空时不匹配当前平台（runtime.GOOS）的条目跳过——
+// Windows 侧 sh-exec 不入池（宿主 ToolPool 单点过滤）。
+//
 // 四条静默路径全部出声（空串 / 缺 tools / 结构不符 / 解析异常）。
 func addFromJSON(target *Pool, raw string, groupHint string) {
 	if raw == "" {
@@ -156,11 +163,16 @@ func addFromJSON(target *Pool, raw string, groupHint string) {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			Parameters  json.RawMessage `json:"parameters"`
+			Platforms   []string        `json:"platforms"`
 		}
 		if err := json.Unmarshal(item, &one); err != nil {
 			continue
 		}
 		if one.Name == "" {
+			continue
+		}
+		// 平台过滤——不匹配当前平台的工具不入池（如 Windows 侧 sh-exec）
+		if !platformMatches(one.Platforms) {
 			continue
 		}
 		def := &Def{
@@ -169,6 +181,7 @@ func addFromJSON(target *Pool, raw string, groupHint string) {
 			ParametersJSON: string(one.Parameters),
 			Group:          group,
 			Privileged:     privileged,
+			Platforms:      one.Platforms,
 		}
 		addTo(target, def)
 		accepted++
@@ -318,4 +331,17 @@ func trimBOM(data []byte) []byte {
 		return data[3:]
 	}
 	return data
+}
+
+// platformMatches 平台声明匹配——空声明恒匹配；非空要求含当前 GOOS（大小写不敏感）。
+func platformMatches(platforms []string) bool {
+	if len(platforms) == 0 {
+		return true
+	}
+	for _, platform := range platforms {
+		if strings.EqualFold(strings.TrimSpace(platform), runtime.GOOS) {
+			return true
+		}
+	}
+	return false
 }
