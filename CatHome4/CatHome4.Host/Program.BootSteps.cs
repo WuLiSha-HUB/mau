@@ -918,7 +918,7 @@ namespace CH4
                     ReportNodeAutostartDegrade(nodeResult);
                 }
             }
-            // 非交互模式到此为止——外观层与常驻附属（多猫 / 前端测试服务 / QQ）不启动（A74：端口零占用）
+            // 非交互模式到此为止——外观层与常驻附属（多猫 / QQ）不启动（A74：端口零占用）
             if (ctx.Headless)
             {
                 return;
@@ -967,8 +967,7 @@ namespace CH4
                     LogStore.Add("QQBot", 1, "QQBot | 收信拉起完成 " + qqStarted.ToString() + " / " + qqCfgs.Length.ToString(), "QQBOT");
                 }
             }
-            // [段6c] 前端测试服务拉起——开发流程（改前端 → 跑测试 → 刷新生效）；未监听则启动 node server.js
-            EnsureFrontendTestService();
+            // [段6c] 前端测试服务不再随启动拉起（A413）——开发辅助功能，比照 SetUp.exe / Mau.exe 只在依赖检测面可见（DependencyProbe dev 级「前端测试依赖」）；需要时手动 `node server.js`（html/tests 目录）
             // A260 启动健康面收口——报告落盘 + 独立提示窗（有降级才弹；关窗不改运行态）
             // 配置池读取校验：外观池在启动期未必被消费，此处主动读一次，让损坏在启动面可见
             CH_AppearanceConfigStore appearanceStore = ctx.AppearanceStore;

@@ -212,7 +212,7 @@ namespace Mau.Providers
             string message = "";
             string stateJson = "";
             string parseError;
-            JsonDocument doc = JsonUtil.Parse(body, "狼人杀本体", out parseError);
+            JsonDocument? doc = JsonUtil.Parse(body, "狼人杀本体", out parseError);
             if (doc != null)
             {
                 using (doc)
