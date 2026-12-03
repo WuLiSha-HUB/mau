@@ -117,6 +117,8 @@ type Session struct {
 	modelOverrideHook func(value string)
 	// roundSummary 轮末总结服务状态（开关 / 在途工单 / 本轮缓冲）
 	roundSummary roundSummaryState
+	// tokenUsageDir 用量流水目录解析（猫 key → 目录绝对路径；A388——nil = 不落盘）
+	tokenUsageDir func(catKey string) string
 	// Delays 延迟队列（timer 排程注入 + state.delay 段数据源；nil = 未接线——timer 明示、状态段空 entries）
 	Delays *DelayQueue
 	// packPayload 加载包数据面（catKey + key → 结果 JSON；nil = 未接线）

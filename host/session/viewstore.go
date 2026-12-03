@@ -268,17 +268,12 @@ func (v *ViewStore) AppendRoundSummary(payloadJSON string, timestamp int64) {
 // AppendRoundSummaryNote 追加轮末总结条目——roundsummary（LLMSimpleRequest 产出一句话总结）。
 //
 // 与 roundsum 同属轮末条目族（同容器承载、type 区分——复用车、落盘、合并、补差全链）；写入即落盘。
-// text 为总结文本（失败侧为 ERR| 文本——失败可见）；timestamp = roundsum ts + 1（固定插在轮末统计之后）；
-// audioName 为拼接后单文件名（仅供前端点播，空 = 不写该字段）。
-func (v *ViewStore) AppendRoundSummaryNote(text string, timestamp int64, audioName string) {
+// text 为总结文本（失败侧为 ERR| 文本——失败可见）；timestamp = roundsum ts + 1（固定插在轮末统计之后）。
+func (v *ViewStore) AppendRoundSummaryNote(text string, timestamp int64) {
 	if text == "" {
 		return
 	}
-	payload := `{"text":` + jsonStr(text)
-	if audioName != "" {
-		payload += `,"audio":` + jsonStr(audioName)
-	}
-	payload += "}"
+	payload := `{"text":` + jsonStr(text) + `}`
 	block := v.newBlock(TypeRoundSummary, payload, timestamp, -1)
 	v.mu.Lock()
 	v.roundSums = append(v.roundSums, block)

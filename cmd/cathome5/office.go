@@ -148,15 +148,13 @@ type toolRuntime struct {
 	Ts *bricks.TsService
 	// Proc 进程槽服务（ProcCat 四件——同步执行 / 脱手起进程 / 台账）
 	Proc *bricks.ProcService
-	// Audio 音频播放服务（AudioCat 两件——per-Key 串行 + 组间并发）
-	Audio *bricks.AudioService
 	// Cs cs 桥执行面（CsCat 十三件——首次调用按需拉起 MauCsBridge.exe）
 	Cs *bricks.CsService
 	// DBSvc 条目库服务（DbCat 五件 + DbAdmin 三件——库根取受控根 db）
 	DBSvc *maudb.Service
 	// LLMSimple 一次性 LLM 请求服务（LLMSimpleRequest 三条认领线——endpoint/apikey/model 由工单给）
 	LLMSimple *bricks.LLMSimpleService
-	// Py py 执行服务（PyCat 三件——短命脚本 + 常驻服务池；audio.speak 的合成面同源）
+	// Py py 执行服务（PyCat 三件——短命脚本 + 常驻服务池）
 	Py *bricks.PyService
 	// Go go 工具链执行面（GoCat 四件——go build / test / vet / fmt；工具链路径读 go.path）
 	Go *bricks.GoService
@@ -272,30 +270,6 @@ func buildToolRuntime(workspace *config.WorkspaceConfig, bricksIndex, corpusDir,
 		report(level, message)
 	})
 	result.Proc = procSvc
-	// 音频播放服务——AudioCat 两件（audio.play / audio.speak）：per-Key 串行 + 组间并发；
-	// 音量读 audio.volume；根寻址展开走文件服务同一实现（失败原样，最终由存在性判定）
-	expandPath := func(path string) string {
-		if svc == nil {
-			return ""
-		}
-		full, err := svc.Resolve(path, false)
-		if err != nil {
-			return ""
-		}
-		return full
-	}
-	audioSvc := bricks.NewAudioService(expandPath, func(key, def string) string {
-		if cfgGet == nil {
-			return def
-		}
-		if value := cfgGet(key); value != "" {
-			return value
-		}
-		return def
-	}, func(level int, message string) {
-		report(level, message)
-	})
-	result.Audio = audioSvc
 	// py 执行服务——PyCat 三件（py.run / py.list / py.service）：短命脚本起-跑-退 + 常驻服务池
 	// （stdio 严格协议）；解释器读 py.python_path（服务级 py.service.<name>.python 可覆盖），
 	// 脚本 / 扫描目录只认可写受控根。池归服务持有（宿主退出统一 Shutdown）。
@@ -318,24 +292,6 @@ func buildToolRuntime(workspace *config.WorkspaceConfig, bricksIndex, corpusDir,
 		report(level, message)
 	})
 	result.Go = goSvc
-	// audio.speak 合成面——py 服务（kokoro）同源注入；未配 py.service.kokoro.script 时按服务层 ERR 明示
-	audioTTS := bricks.AudioTTSConfig{
-		Voice: func() string {
-			if cfgGet == nil {
-				return ""
-			}
-			return cfgGet("audio.voice")
-		},
-		OutDir: func() string {
-			if cfgGet == nil {
-				return ""
-			}
-			return cfgGet("py.service.kokoro.out_dir")
-		},
-		Resolve: expandPath,
-		// Py py 服务（kokoro 合成）——audio.speak 的合成面；nil 时按 PY_NO_SERVICE 明示
-		Py: pySvc,
-	}
 	// cs 桥执行面——CsCat 十三件（csharp.bridge）：首次调用探 127.0.0.1:8130/health，
 	// 不通则按候选路径拉起 MauCsBridge.exe（--root 逐根拼），成功缓存复用；退出关停自管进程
 	var csRoots []fs.Root
@@ -419,8 +375,6 @@ func buildToolRuntime(workspace *config.WorkspaceConfig, bricksIndex, corpusDir,
 		ImageGate:   llm.ImageChannelState,
 		Ts:          tsSvc,
 		Proc:        procSvc,
-		Audio:       audioSvc,
-		AudioTTS:    audioTTS,
 		Config:      configSvc,
 		HostCommand: hostCmd,
 		HostTarget:  hostTarget,

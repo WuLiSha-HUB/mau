@@ -90,6 +90,10 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	reconcileViewOnLoad(views, messages)
 	sess := session.NewSession(catID, ctx, sessionStore, views)
 	sess.SetDisplayName(wiring.DisplayName)
+	// Token 用量流水（A388）——每请求一行落 <data>/tokennumber/<catKey>/<yyyyMMdd>.jsonl（统计面 A389 扫它）
+	sess.SetTokenUsageDir(func(key string) string {
+		return filepath.Join(dataRoot, "tokennumber", key)
+	})
 	// 完整前文留档（design-ch4-fullctx）——落盘 <data>/sessions_ctx；采集源 = 本会话前文。
 	// 份数读 chat.full_ctx_keep（读取器实时取值，立即生效）；比值取会话实测（usage 帧反推）。
 	sess.SetFullContext(session.NewFullContextStore(
@@ -147,19 +151,10 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	wiring.LLMStore = llmStore
 	pool := llm.NewPoolFromStore(llmStore)
 	// 轮末总结——开关取外观池条目（cat.cfg appearanceId 零值跟随默认外观）；LLM 配置取 apiConfigId → 端点池。
-	// 工单面（OA）与播报执行体（py / audio）在机制面构造之后建立，由 main 回填（对齐 DBSvc 的回填口径）。
+	// 工单面（OA）在机制面构造之后建立，由 main 回填（对齐 DBSvc 的回填口径）。
 	sess.SetRoundSummary(config.ResolveRoundSummary(appearancePool, cfg.AppearanceID))
 	sess.SetRoundSummaryLlm(func() []string {
 		return resolveRoundSummaryLlm(llmStore, cfg.APIConfigID)
-	})
-	// 总结出声配置（A247）——外观池同一套生效解析：[启用标志, 音色槽位]（与 C# SummaryAudioProvider 同形）
-	sess.SetRoundSummaryAudioProvider(func(catKey string) []string {
-		enabled, voice := config.ResolveSummaryAudio(appearancePool, cfg.AppearanceID)
-		flag := "0"
-		if enabled {
-			flag = "1"
-		}
-		return []string{flag, voice}
 	})
 	// 会话端点角色（c-3）——会话与客户端共享同一实例：手动对调 / 自动故障转移窗口都只改这一份状态
 	apiRole := &llm.EndpointRole{}
@@ -399,13 +394,8 @@ func attachSessionRuntime(w *sessionWiring, toolRT *toolRuntime, store *config.S
 	if toolRT.Reloader != nil {
 		sess.SetFlowRuntime(toolRT.ReloadFlow, toolRT.Reloader.FlowsReport)
 	}
-	// 轮末总结工单面（SVC/LLMSimpleRequest）与播报面（kokoro → audio.Join → Enqueue）
+	// 轮末总结工单面（SVC/LLMSimpleRequest）——播报面已随 audio 退役（2026-12-03）
 	sess.SetRoundSummaryOffice(&oaRoundSummaryOffice{oa: toolRT.OA})
-	sess.SetRoundSummarySpeaker(newSummarySpeaker(toolRT.Py, toolRT.Audio, func(key string) string {
-		return store.Resolve(schema, key).Value
-	}, func(level int, message string) {
-		logs.Add("CatHome5", level, message, "CHAT", "", "", 0, frame.Current(), false)
-	}))
 	// 浏览器生命周期——timeback 开锚预热（browser_vision）/ 域回收关闭（有头实例保活）
 	sess.Timeback.Browser = toolRT.Browser
 	// 图片注入路径规范化——`<rootId>:<rel>` → 绝对路径（与 text-* / cs-* 同一根解析实现）

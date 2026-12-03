@@ -216,7 +216,7 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			return session.ApplyFileEnvelopeToLine(line, files, sess.Context.Count())
 		})
 		if deps.Admin != nil {
-			// 对话页路由——静态三件（chat-images / cache-image / audio）+ 项目挂载四件。
+			// 对话页路由——静态四件（chat-images / cache-image / chat-files / cache-file）+ 项目挂载四件。
 			// C# 每猫 hostoptions 注入了 InjectProjectsBuilder / InjectProjectSetter / InjectAutoGetter /
 			// InjectAutoSetter（Cats.cs:2078-2081），故每猫端口须挂 inject 三件；
 			// routes.go 的 inject 条件面在 adminRegister 非空时不补挂（避免与段 12 重复注册），

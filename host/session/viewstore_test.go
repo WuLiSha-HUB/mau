@@ -149,13 +149,13 @@ func TestViewStoreInjectReport(t *testing.T) {
 	}
 }
 
-// TestViewStoreRoundSummaryNote 轮末总结条目——与 roundsum 同容器、type 区分、audio 可选、空文本不落。
+// TestViewStoreRoundSummaryNote 轮末总结条目——与 roundsum 同容器、type 区分、空文本不落。
 func TestViewStoreRoundSummaryNote(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v7.view.jsonl")
 	vs := NewViewStore(path)
 	vs.AppendRoundSummary(`{"data":{"prompt":1}}`, 100)
-	vs.AppendRoundSummaryNote("本轮做了 X", 101, "summary-1.wav")
-	vs.AppendRoundSummaryNote("", 102, "")
+	vs.AppendRoundSummaryNote("本轮做了 X", 101)
+	vs.AppendRoundSummaryNote("", 102)
 	blocks := vs.Blocks()
 	if len(blocks) != 2 {
 		t.Fatalf("应 2 块（roundsum + roundsummary；空文本不落），实得 %d: %+v", len(blocks), blocks)
@@ -163,12 +163,12 @@ func TestViewStoreRoundSummaryNote(t *testing.T) {
 	if blocks[1].RenderType != TypeRoundSummary || blocks[1].MsgIndex != -1 {
 		t.Fatalf("总结块型 / 定位不符: %+v", blocks[1])
 	}
-	if blocks[1].Payload != `{"text":"本轮做了 X","audio":"summary-1.wav"}` {
+	if blocks[1].Payload != `{"text":"本轮做了 X"}` {
 		t.Fatalf("总结载荷不符: %s", blocks[1].Payload)
 	}
-	vs.AppendRoundSummaryNote("失败侧", 103, "")
+	vs.AppendRoundSummaryNote("失败侧", 103)
 	if got := vs.Blocks()[2].Payload; got != `{"text":"失败侧"}` {
-		t.Fatalf("无音频不应写 audio 字段: %s", got)
+		t.Fatalf("失败侧载荷不符: %s", got)
 	}
 	// 载入分流——roundsummary 与 roundsum 同容器（归并序保持）
 	reloaded := NewViewStore(path)

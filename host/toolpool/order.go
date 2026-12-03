@@ -53,7 +53,6 @@ var writeNames = []string{
 	"image-inject",
 	"browser-eval", "browser-tabs",
 	"web-fetch", "web-fetch-jobs",
-	"audio-play",
 	"db-put", "db-update", "db-delete",
 	"dbAdmin-create", "dbAdmin-drop",
 	"http-post",
@@ -72,7 +71,7 @@ var buildNames = []string{
 	"powershell", "powershell7",
 	"mau-gen", "mau-proj", "host-reload", "mau-setup",
 	"restart-full", "restart-incr", "restart-host", "majordomo-cmd",
-	"py-run", "py-service", "audio-speak",
+	"py-run", "py-service",
 	"temp-exec", "proc-run",
 }
 

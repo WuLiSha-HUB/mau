@@ -129,8 +129,9 @@ func Register(mux *http.ServeMux, d *Deps) {
 	// [段9b] 对话文件附件——任意类型文件上传 + 取文件（只服务文件缓存目录裸名）
 	mux.HandleFunc("POST /api/v1/chat-files", d.handleChatFilesUpload)
 	mux.HandleFunc("GET /api/v1/cache-file/{file...}", d.handleCacheFileGet)
-	// [段10] 音频资产——轮末总结拼接音频取回（产物目录裸名 + .wav）
-	mux.HandleFunc("GET /api/v1/audio/{file...}", d.handleAudioGet)
+	// [段10] Token 用量统计面——A389 快照读取 + 手动重算（数据源 tokennumber/；页面 A390）
+	mux.HandleFunc("GET /api/v1/token-stats", d.handleTokenStatsGet)
+	mux.HandleFunc("POST /api/v1/token-stats/refresh", d.handleTokenStatsRefresh)
 	// [段11] 数据库（Smriti）——库清单 / 建库 / 条目查询 / 条目全文（条目库服务未接入，占位回执归 P4）
 	mux.HandleFunc("GET /api/v1/db/libs", d.handleDbLibsGet)
 	mux.HandleFunc("POST /api/v1/db/libs", d.handleDbLibsPost)
@@ -154,13 +155,12 @@ func Register(mux *http.ServeMux, d *Deps) {
 
 // RegisterChatPageRoutes 对话页静态路由注册——chat.html 专用（不含管理 CRUD），可安全下发到每猫端口。
 //
-// 对齐 C# `AdminService.ChatImages.RegisterChatPageRoutes`：图片上传 / 取图 / 音频点播三件；
+// 对齐 C# `AdminService.ChatImages.RegisterChatPageRoutes`：图片上传 / 取图两件；
 // 2026-11-20 增补文件附件两件（上传 / 取文件——任意类型，只服务文件缓存目录裸名）。
 // 每猫独立对话端口（d-1b）经 BindAdmin 注入本注册面——管理端 RouteRegistrar 不随实例下发。
 func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("POST /api/v1/chat-images", d.handleChatImagesUpload)
 	mux.HandleFunc("GET /api/v1/cache-image/{file...}", d.handleCacheImageGet)
-	mux.HandleFunc("GET /api/v1/audio/{file...}", d.handleAudioGet)
 	mux.HandleFunc("POST /api/v1/chat-files", d.handleChatFilesUpload)
 	mux.HandleFunc("GET /api/v1/cache-file/{file...}", d.handleCacheFileGet)
 }

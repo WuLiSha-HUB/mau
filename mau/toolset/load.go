@@ -1,5 +1,5 @@
 // Package toolset 把语料组（corpus/ch4/<组>/<组>.mau）装配成可驱动的运行时图：
-// 工具积木映射（95 件）+ 公共十四积木（oa.* 九件 / self.* 两件 / data.box_* 两件 / log.write）+ 组加载门禁。
+// 工具积木映射（93 件）+ 公共十四积木（oa.* 九件 / self.* 两件 / data.box_* 两件 / log.write）+ 组加载门禁。
 //
 // 分层：bricks（工具执行体）← 本包（积木表 + 组装配）→ graph（图）/ runtime（帧序）。
 // 门禁口径：组内引用的积木全部在本包积木表里才注册；缺件组逐条出声跳过（不静默）。
@@ -51,10 +51,6 @@ type BrickOptions struct {
 	Ts *bricks.TsService
 	// Proc 进程槽服务执行面（nil = proc-* 报 PROC_NO_SERVICE）
 	Proc *bricks.ProcService
-	// Audio 音频播放服务（nil = audio-* 报 AUDIO_NO_SERVICE）
-	Audio *bricks.AudioService
-	// AudioTTS audio.speak 的依赖面（音色 / 产物目录 / py 服务；nil 字段按未配置口径）
-	AudioTTS bricks.AudioTTSConfig
 	// Config 配置面（config.bridge 的宿主依赖；nil = config-* 报 CONFIG_NO_STORE）
 	Config bricks.ConfigService
 	// HostCommand 宿主指令服务（catcfg.bridge 的执行底座；nil = 报 HOSTCMD_NO_SERVICE）
@@ -88,7 +84,7 @@ type BrickOptions struct {
 	Group bricks.GroupService
 }
 
-// BuildBrickSet 构造积木表——109 件积木 = 工具 95（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / audio 2 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 4 / mau 4 / temp 2 / host 3 / probe 3 / group 8）+ 公共十四积木。
+// BuildBrickSet 构造积木表——107 件积木 = 工具 93（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 4 / mau 4 / temp 2 / host 3 / probe 3 / group 8）+ 公共十四积木。
 //
 // 工具积木名与语料一致（text.read / file.tree / ps.exec …），参数是语料求值后的字符串切片：
 // 单动作积木取 args[0]（整包工具参数 JSON）；公共积木按各自签名取参。
@@ -367,13 +363,6 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		},
 		"proc.list": func(args []string) (string, bool) {
 			return bricks.ProcList(opts.Proc, argAt(args, 0))
-		},
-		// ── Audio（AudioCat 两条认领线——播放服务 + py 合成；参数面与回执归积木层）──
-		"audio.play": func(args []string) (string, bool) {
-			return bricks.AudioPlay(opts.Audio, argAt(args, 0))
-		},
-		"audio.speak": func(args []string) (string, bool) {
-			return bricks.AudioSpeak(opts.AudioTTS, opts.Audio, argAt(args, 0))
 		},
 		// ── PY（PyCat 三条认领线——短命脚本 / 脚本发现 / 常驻服务启停查；进程归服务层）──
 		"py.run": func(args []string) (string, bool) {

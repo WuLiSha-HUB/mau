@@ -98,16 +98,6 @@ func ResolveRoundSummary(pool []AppearanceConfig, appearanceID string) bool {
 	return cfg.RoundSummary
 }
 
-// ResolveSummaryAudio 解析猫的总结自动出声配置——返回 [启用, 音色槽位]；
-// 无生效外观 = 保守关闭（不出声）；音色空 = 服务默认音色（与 C# AdminService.ResolveSummaryAudio 同口径）。
-func ResolveSummaryAudio(pool []AppearanceConfig, appearanceID string) (bool, string) {
-	cfg, ok := resolveEffectiveAppearance(pool, appearanceID)
-	if !ok {
-		return false, ""
-	}
-	return cfg.SummaryAudio, cfg.TtsStyle
-}
-
 // SortAppearancePool 按 C# Guid.CompareTo 语义排序（a → b → c → 尾 8 字节；前三段按有符号整数比较）。
 func SortAppearancePool(pool []AppearanceConfig) {
 	sort.SliceStable(pool, func(i, j int) bool {

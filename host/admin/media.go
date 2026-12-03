@@ -31,9 +31,6 @@ const imageWriteDir = "chat-images"
 // maxImageBytes 是单图体积上限——10 MiB（与 QQ 文件通道口径对齐）。
 const maxImageBytes = 10 * 1024 * 1024
 
-// kokoroOutDirKey 是 TTS 产物目录配置键。
-const kokoroOutDirKey = "py.service.kokoro.out_dir"
-
 // chatImageResponse 是上传回执（ok / name / path / bytes / dedup）。
 type chatImageResponse struct {
 	// OK 恒 true
@@ -199,35 +196,6 @@ func (d *Deps) handleCacheImageGet(w http.ResponseWriter, r *http.Request) {
 	notFound(w)
 }
 
-// handleAudioGet 服务 GET /api/v1/audio/{file...}——只认 tts 产物目录下的裸文件名（.wav）。
-//
-// 不认路径分隔符 / 不认受控根寻址 / 不认绝对路径——避免成为任意文件读取面。
-func (d *Deps) handleAudioGet(w http.ResponseWriter, r *http.Request) {
-	file := r.PathValue("file")
-	if !isSafeAudioName(file) {
-		notFound(w)
-		return
-	}
-	dir := ""
-	if d.Store != nil {
-		dir = d.Store.Resolve(d.Schema, kokoroOutDirKey).Value
-	}
-	if dir == "" {
-		notFound(w)
-		return
-	}
-	full := filepath.Join(dir, file)
-	data, err := os.ReadFile(full)
-	if err != nil {
-		notFound(w)
-		return
-	}
-	// 文件名按轮次唯一（summary_<轮次戳>_<猫>.wav）——内容不可变，可长缓存
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("Content-Type", "audio/wav")
-	_, _ = w.Write(data)
-}
-
 // serveImage 图片响应单一出口——存在性检查 + 扩展名白名单 + 缓存头 + 字节响应。
 //
 // 缓存语义：受控根内产物同名覆盖是常态（跑测出图）→ 禁缓存；
@@ -297,17 +265,6 @@ func isSafeImageName(file string) bool {
 		return false
 	}
 	return filepath.Base(file) == file
-}
-
-// isSafeAudioName 音频文件名安全检查——裸名 + .wav 扩展 + 长度上限。
-func isSafeAudioName(name string) bool {
-	if name == "" || len(name) > 128 {
-		return false
-	}
-	if strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
-		return false
-	}
-	return strings.HasSuffix(strings.ToLower(name), ".wav")
 }
 
 // imageExtOf Content-Type → 扩展名（白名单；未命中返回空串 = 拒绝上传）。

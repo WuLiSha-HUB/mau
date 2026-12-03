@@ -189,6 +189,12 @@ type roundState struct {
 	usageCompletion int64
 	// usageCacheHit 本轮累计 cacheHit
 	usageCacheHit int64
+	// reqBasePrompt 本次请求 token 基线——prompt（launchLlm 记起点，流末差分出本次请求真实消耗；A388）
+	reqBasePrompt int64
+	// reqBaseCompletion 本次请求 token 基线——completion（A388）
+	reqBaseCompletion int64
+	// reqBaseCacheHit 本次请求 token 基线——cache hit（A388）
+	reqBaseCacheHit int64
 
 	// sawRetry 本轮发生过重试
 	sawRetry bool
@@ -568,6 +574,10 @@ func (s *Session) launchLlm() {
 	r.phaseFrames = 0
 	r.requestStartedAt = time.Now()
 	r.requestCount++
+	// A388 Token 用量流水——记本次请求起点（流末差分出本次请求真实消耗）
+	r.reqBasePrompt = r.usagePrompt
+	r.reqBaseCompletion = r.usageCompletion
+	r.reqBaseCacheHit = r.usageCacheHit
 	streamer := r.streamer
 	cacheUserID := r.cacheUserID
 	tools := s.ToolSpecs()
@@ -583,7 +593,13 @@ func (s *Session) launchLlm() {
 		return
 	}
 	go func() {
-		defer func() { r.mu.Lock(); r.llmBusy = false; r.mu.Unlock() }()
+		defer func() {
+			r.mu.Lock()
+			r.llmBusy = false
+			r.mu.Unlock()
+			// A388 Token 用量流水——流结束即落本次请求一行（含重试重发 / 空回复续传各算一次请求）
+			s.appendTokenUsage()
+		}()
 		streamer.Stream(ctx, messages, tools, cacheUserID, func(ev StreamEvent) {
 			s.consumeStreamEvent(ev)
 		})

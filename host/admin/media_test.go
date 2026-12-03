@@ -137,31 +137,6 @@ func TestCacheImageRootAddress(t *testing.T) {
 	}
 }
 
-// TestAudioGet 音频端点——未配置产物目录 404 / 裸名 .wav 命中 200。
-func TestAudioGet(t *testing.T) {
-	deps, _ := newTestDeps(t)
-	rec := do(t, deps, "GET", "/api/v1/audio/summary_1_majordomo.wav", "")
-	if rec.Code != 404 {
-		t.Fatalf("未配置目录状态码 = %d，预期 404", rec.Code)
-	}
-	dir := t.TempDir()
-	deps.Store.Set(kokoroOutDirKey, dir)
-	if err := os.WriteFile(filepath.Join(dir, "summary_1_majordomo.wav"), []byte("RIFF"), 0o644); err != nil {
-		t.Fatalf("写音频失败: %v", err)
-	}
-	rec = do(t, deps, "GET", "/api/v1/audio/summary_1_majordomo.wav", "")
-	if rec.Code != 200 || rec.Header().Get("Content-Type") != "audio/wav" {
-		t.Fatalf("音频取回 = %d / %s", rec.Code, rec.Header().Get("Content-Type"))
-	}
-	// 非 .wav 与未命中
-	if rec = do(t, deps, "GET", "/api/v1/audio/summary_1_majordomo.mp3", ""); rec.Code != 404 {
-		t.Fatalf("非 wav 状态码 = %d", rec.Code)
-	}
-	if rec = do(t, deps, "GET", "/api/v1/audio/none.wav", ""); rec.Code != 404 {
-		t.Fatalf("未命中状态码 = %d", rec.Code)
-	}
-}
-
 // TestOpenDataDir 打开数据目录——回执带数据根路径（OpenDir 替身不弹窗）。
 func TestOpenDataDir(t *testing.T) {
 	deps, root := newTestDeps(t)
