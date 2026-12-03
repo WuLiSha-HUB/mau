@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+// TestDelayQueuePruneOrphans 孤儿清理——归属会话不存在的条目出表（循环条目不再无限重排）。
+func TestDelayQueuePruneOrphans(t *testing.T) {
+	q := NewDelayQueue("")
+	q.SetNowProvider(func() int64 { return 1_000_000 })
+	q.Add("cat-a", "留着的", "delay", 2_000_000, 0, false)
+	q.Add("cat-b", "孤儿循环", "timer", 2_000_000, 600_000, true)
+	if got := q.PruneOrphans(nil); got != 0 {
+		t.Fatalf("nil 判据应零清理，实得 %d", got)
+	}
+	if got := q.PruneOrphans(func(catKey string) bool { return catKey == "cat-a" }); got != 1 {
+		t.Fatalf("清理条数 = %d，want 1", got)
+	}
+	if frag := q.BuildEntriesFragment("cat-b"); frag != "[]" {
+		t.Fatalf("孤儿条目未清理: %s", frag)
+	}
+	if frag := q.BuildEntriesFragment("cat-a"); !strings.Contains(frag, `"content":"留着的"`) {
+		t.Fatalf("存活条目被误删: %s", frag)
+	}
+}
+
 // TestDelayQueueAddFails 登记失败面——缺归属 / 空内容 / 非法时刻三条文案逐字。
 func TestDelayQueueAddFails(t *testing.T) {
 	q := NewDelayQueue("")

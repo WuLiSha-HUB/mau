@@ -18,12 +18,20 @@ const delayMaxSecondsAhead = 315360000
 
 // HandleDelay 识别并执行 delay.* 指令——true = 已识别（无论成败）。
 //
-// 日志口径对齐 C# DelayCommand.Handle：「延迟指令: <行> → <结果>」，ERR| 前缀升 2 级。
+// 默认猫口径（主入口 / 管理面）：catKey 与队列取本路由的默认会话。
+// 每猫端口按本猫执行走 HandleDelayFor（条目归属 = 本猫 catKey）。
 func (r *commandRouter) HandleDelay(line string) bool {
+	return r.HandleDelayFor(r.delayCatKey(), r.delayQueue(), line)
+}
+
+// HandleDelayFor 按猫执行 delay.* 指令——catKey / queue 由调用方给（每猫端口传本猫）。
+//
+// 日志口径对齐 C# DelayCommand.Handle：「延迟指令: <行> → <结果>」，ERR| 前缀升 2 级。
+func (r *commandRouter) HandleDelayFor(catKey string, queue *session.DelayQueue, line string) bool {
 	if !strings.HasPrefix(line, "delay.") {
 		return false
 	}
-	result := r.executeDelay(line)
+	result := executeDelayOn(queue, catKey, line)
 	level := 1
 	if strings.HasPrefix(result, "ERR|") {
 		level = 2
@@ -32,13 +40,16 @@ func (r *commandRouter) HandleDelay(line string) bool {
 	return true
 }
 
-// executeDelay 指令分发——前缀识别 + 参数解析（逐条对齐 C# DelayCommand.Execute）。
+// executeDelay 指令分发（默认猫形态）——测试与既有调用面保留。
 func (r *commandRouter) executeDelay(line string) string {
-	queue := r.delayQueue()
+	return executeDelayOn(r.delayQueue(), r.delayCatKey(), line)
+}
+
+// executeDelayOn 指令分发实干体——前缀识别 + 参数解析（逐条对齐 C# DelayCommand.Execute）。
+func executeDelayOn(queue *session.DelayQueue, catKey, line string) string {
 	if queue == nil {
 		return "ERR|DELAY_NO_SERVICE|延迟队列未接线（宿主未注入）"
 	}
-	catKey := r.delayCatKey()
 	switch {
 	case line == "delay.list":
 		return queue.BuildListText(catKey)
@@ -50,12 +61,14 @@ func (r *commandRouter) executeDelay(line string) string {
 		return delayAddAbsoluteLoop(queue, catKey, line)
 	case strings.HasPrefix(line, "delay.set|"):
 		return delaySetDue(queue, catKey, line)
+	case strings.HasPrefix(line, "delay.content|"):
+		return delaySetContent(queue, catKey, line)
 	case strings.HasPrefix(line, "delay.cancel|"):
 		return delayCancel(queue, catKey, line)
 	case strings.HasPrefix(line, "delay.loop|"):
 		return delaySetLoop(queue, catKey, line)
 	}
-	return "ERR|BAD_ARGS|未知延迟指令（支持 delay.add|<秒>|<内容> · delay.addat|<unixms>|<内容> · delay.addatloop|<unixms>|<内容> · delay.set|<id>|<unixms> · delay.cancel|<id> · delay.loop|<id>|<0|1> · delay.list）"
+	return "ERR|BAD_ARGS|未知延迟指令（支持 delay.add|<秒>|<内容> · delay.addat|<unixms>|<内容> · delay.addatloop|<unixms>|<内容> · delay.set|<id>|<unixms> · delay.content|<id>|<内容> · delay.cancel|<id> · delay.loop|<id>|<0|1> · delay.list）"
 }
 
 // delayAddRelative delay.add|<秒>|<内容>——相对时长登记（0 = 立即；已过时刻按立即注入处理）。
@@ -144,6 +157,19 @@ func delaySetDue(q *session.DelayQueue, catKey, line string) string {
 		return "ERR|BAD_ARGS|时刻非法: " + dueText
 	}
 	return q.SetDueAt(catKey, id, dueAt)
+}
+
+// delaySetContent delay.content|<id>|<新内容>——改注入内容（内容可含 |，取首个分隔）。
+func delaySetContent(q *session.DelayQueue, catKey, line string) string {
+	head, tail, ok := splitDelayPair(line[len("delay.content|"):])
+	if !ok {
+		return "ERR|BAD_ARGS|delay.content 需要 <id>|<内容>"
+	}
+	id, err := strconv.ParseInt(head, 10, 64)
+	if err != nil {
+		return "ERR|BAD_ARGS|条目序号非法: " + head
+	}
+	return q.SetContent(catKey, id, tail)
 }
 
 // delayCancel delay.cancel|<id>——取消条目。

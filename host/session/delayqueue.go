@@ -341,6 +341,67 @@ func (q *DelayQueue) SetDueAt(catKey string, id, dueAt int64) string {
 	return "ERR|DELAY_NOT_FOUND|条目不存在: #" + itoa64(id)
 }
 
+// PruneOrphans 清理归属会话不存在的条目——返回清理条数。
+//
+// 孤儿循环条目若留在表里会每轮重排（Fired++ 且不出表）：界面上没有任何入口能取消它，
+// 宿主日志每 10 分钟一条「归属会话不存在」，条目永远活着。判据：valid(catKey)==false 即孤儿；
+// valid 由调用方给（cats 注册表查询），队列不自持归属知识。锁序：q.mu → valid 内部锁，无反向路径。
+func (q *DelayQueue) PruneOrphans(valid func(catKey string) bool) int {
+	if q == nil || valid == nil {
+		return 0
+	}
+	q.mu.Lock()
+	if len(q.entries) == 0 {
+		q.mu.Unlock()
+		return 0
+	}
+	kept := make([]*DelayEntry, 0, len(q.entries))
+	removed := make([]*DelayEntry, 0, 1)
+	for _, entry := range q.entries {
+		if valid(entry.CatKey) {
+			kept = append(kept, entry)
+			continue
+		}
+		removed = append(removed, entry)
+	}
+	if len(removed) == 0 {
+		q.mu.Unlock()
+		return 0
+	}
+	q.entries = kept
+	q.saveLocked()
+	q.mu.Unlock()
+	for _, entry := range removed {
+		logAt(LogModuleHost, 2, "延迟条目归属会话不存在——已清理: id=#"+itoa64(entry.ID)+" | cat="+entry.CatKey, "DELAY")
+	}
+	return len(removed)
+}
+
+// SetContent 改注入内容——前端列表内容格就地编辑（trim 后空内容拒绝）。
+func (q *DelayQueue) SetContent(catKey string, id int64, content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return "ERR|BAD_ARGS|内容不能为空"
+	}
+	q.mu.Lock()
+	for _, entry := range q.entries {
+		if entry.ID != id {
+			continue
+		}
+		if entry.CatKey != catKey {
+			q.mu.Unlock()
+			return "ERR|DELAY_NOT_FOUND|条目不属于本会话: #" + itoa64(id)
+		}
+		entry.Content = trimmed
+		q.saveLocked()
+		q.mu.Unlock()
+		logAt(LogModuleHost, 1, "延迟条目改内容: id=#"+itoa64(id)+" | cat="+catKey, "DELAY")
+		return "ok|#" + itoa64(id) + " 内容已更新"
+	}
+	q.mu.Unlock()
+	return "ERR|DELAY_NOT_FOUND|条目不存在: #" + itoa64(id)
+}
+
 // Cancel 取消条目——越权校验（非本会话条目拒绝）。
 func (q *DelayQueue) Cancel(catKey string, id int64) string {
 	q.mu.Lock()

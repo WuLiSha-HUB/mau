@@ -251,6 +251,18 @@ func (r *commandRouter) HandleFor(catID string, sess *session.Session, text stri
 		return r.sessionEditOn(sess, strings.TrimSpace(strings.TrimPrefix(text, sessionEditRewindPrefix)), "editrewind")
 	case strings.HasPrefix(text, sessionEditReasonRewindPrefix):
 		return r.sessionEditOn(sess, strings.TrimSpace(strings.TrimPrefix(text, sessionEditReasonRewindPrefix)), "reasonrewind")
+	case strings.HasPrefix(text, "delay."):
+		// 延迟指令族按本猫执行（改时刻 / 取消 / 循环开关 / 新建全走本猫队列的 catKey）。
+		// 旧实现落 r.Handle → 默认猫 catKey：非默认猫页面的 delay.* 静默失败——本猫条目点 × 回到
+		// 「条目不属于本会话」、新建条目跑到主干队列（表现 = 循环取消不掉）。
+		if sess == nil {
+			return r.Handle(text)
+		}
+		key := sess.CatKey
+		if key == "" {
+			key = catID
+		}
+		return r.HandleDelayFor(key, sess.DelayQueue(), text)
 	}
 	return r.Handle(text)
 }

@@ -228,6 +228,9 @@ func (r *catRegistry) pumpDelays(delays *session.DelayQueue) {
 	if delays == nil {
 		return
 	}
+	// 孤儿清理——归属会话不存在的条目（猫已删除）直接出表：旧行为把「丢弃」当「已受理」，
+	// 循环条目照样重排（Fired++ 不出表），界面上无任何入口能取消（用户侧表现「循环停不掉」）。
+	delays.PruneOrphans(func(catKey string) bool { return r.sessionByKey(catKey) != nil })
 	delays.Pump(func(catKey, content, source string) bool {
 		if session.HostRestarting() {
 			return false

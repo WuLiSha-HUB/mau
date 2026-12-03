@@ -66,9 +66,11 @@ func TestCommandRouterDelay(t *testing.T) {
 		{"set 序号非法", "delay.set|abc|1000", "ERR|BAD_ARGS|条目序号非法: abc"},
 		{"set 时刻非法", "delay.set|1|abc", "ERR|BAD_ARGS|时刻非法: abc"},
 		{"cancel 序号非法", "delay.cancel|abc", "ERR|BAD_ARGS|条目序号非法: abc"},
+		{"content 分隔符", "delay.content|1", "ERR|BAD_ARGS|delay.content 需要 <id>|<内容>"},
+		{"content 序号非法", "delay.content|abc|x", "ERR|BAD_ARGS|条目序号非法: abc"},
 		{"loop 分隔符", "delay.loop|1", "ERR|BAD_ARGS|delay.loop 需要 <id>|<0|1>"},
 		{"loop 标记非法", "delay.loop|1|2", "ERR|BAD_ARGS|loop 标记需为 0 或 1（当前 2）"},
-		{"未识别", "delay.bogus", "ERR|BAD_ARGS|未知延迟指令（支持 delay.add|<秒>|<内容> · delay.addat|<unixms>|<内容> · delay.addatloop|<unixms>|<内容> · delay.set|<id>|<unixms> · delay.cancel|<id> · delay.loop|<id>|<0|1> · delay.list）"},
+		{"未识别", "delay.bogus", "ERR|BAD_ARGS|未知延迟指令（支持 delay.add|<秒>|<内容> · delay.addat|<unixms>|<内容> · delay.addatloop|<unixms>|<内容> · delay.set|<id>|<unixms> · delay.content|<id>|<内容> · delay.cancel|<id> · delay.loop|<id>|<0|1> · delay.list）"},
 	}
 	for _, item := range cases {
 		if got := router.executeDelay(item.line); got != item.want {
@@ -84,6 +86,12 @@ func TestCommandRouterDelay(t *testing.T) {
 	}
 	if got := router.executeDelay("delay.loop|1|1"); got != "ok|#1 循环开" {
 		t.Fatalf("循环开失败: %q", got)
+	}
+	if got := router.executeDelay("delay.content|1|提醒一下-改"); got != "ok|#1 内容已更新" {
+		t.Fatalf("改内容失败: %q", got)
+	}
+	if got := router.executeDelay("delay.content|1|   "); got != "ERR|BAD_ARGS|内容不能为空" {
+		t.Fatalf("空内容应拒绝: %q", got)
 	}
 	if got := router.executeDelay("delay.cancel|2"); got != "ok|#2 已取消" {
 		t.Fatalf("取消失败: %q", got)
@@ -266,6 +274,44 @@ func TestCatChatAutoMountWiring(t *testing.T) {
 	}
 	if userCount, _ := sess.Pending.Len(); userCount != 1 {
 		t.Fatalf("投递应入队 1 条用户消息，实得 %d", userCount)
+	}
+}
+
+// TestHandleForDelayPerCat 每猫端口 delay.* 按本猫执行——新建入本猫 catKey、取消本猫条目成功。
+//
+// 回归：旧实现落 r.Handle（默认猫 catKey）——本猫条目点 × 回「条目不属于本会话」，
+// 前端只看到 ok=true（静默失败），循环条目永远取消不掉。
+func TestHandleForDelayPerCat(t *testing.T) {
+	dir := t.TempDir()
+	queue := session.NewDelayQueue(filepath.Join(dir, "delays.json"))
+	queue.SetNowProvider(func() int64 { return 1_000_000 })
+	major := session.NewSession("majordomo", session.NewContext(), nil, nil)
+	major.SetDelayQueue(queue)
+	other := session.NewSession("cat-b", session.NewContext(), nil, nil)
+	other.SetDelayQueue(queue)
+	router := &commandRouter{
+		DataRoot:    dir,
+		CatID:       "majordomo",
+		DisplayName: "majordomo",
+		Session:     major,
+		Pool:        &toolpool.Pool{},
+		Registry:    &toolpool.Registry{},
+		Logf:        func(level int, message, category string) {},
+	}
+	if !router.HandleFor("cat-b", other, "delay.add|3600|B猫的循环") {
+		t.Fatal("delay.add 应识别")
+	}
+	if frag := queue.BuildEntriesFragment("cat-b"); !strings.Contains(frag, `"content":"B猫的循环"`) {
+		t.Fatalf("条目未入本猫队列: %s", frag)
+	}
+	if fragMajor := queue.BuildEntriesFragment("majordomo"); fragMajor != "[]" {
+		t.Fatalf("默认猫不应有该条目: %s", fragMajor)
+	}
+	if !router.HandleFor("cat-b", other, "delay.cancel|1") {
+		t.Fatal("delay.cancel 应识别")
+	}
+	if fragAfter := queue.BuildEntriesFragment("cat-b"); fragAfter != "[]" {
+		t.Fatalf("取消后本猫队列应为空: %s", fragAfter)
 	}
 }
 
