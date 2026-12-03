@@ -30,7 +30,7 @@ namespace Mau.Bricks
         public static bool Send(string argsJson, out string result)
         {
             result = "";
-            string badArgs = JsonArgs.Validate(argsJson, "bot group text", "text", "", "");
+            string badArgs = JsonArgs.Validate(argsJson, "bot group text", "text bot", "", "");
             if (badArgs.Length > 0)
             {
                 result = badArgs;
@@ -67,4 +67,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:FB72153237477B62345C03248C549F6DDBAD2C2F91BB51F41B3E5094B586E743
+// #MAU_CHECKSUM:SHA256:F4E8282B694B6825FB49FCDE5F16A89586F883AF43F9C507609E50A794DE026B

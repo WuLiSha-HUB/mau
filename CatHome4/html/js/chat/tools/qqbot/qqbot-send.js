@@ -11,7 +11,8 @@ toolDecl('qqbot-send', {
     icon: '📤',
     inputLines: function (a) {
         var group = (a.group === undefined || a.group === '') ? '（目录内唯一群）' : ovText(a.group);
-        return ['群 ' + group, '正文 ' + ovPeek(a.text)];
+        var bot = (a.bot === undefined || a.bot === '') ? '（缺失——必填）' : ovText(a.bot);
+        return ['机器人 ' + bot, '群 ' + group, '正文 ' + ovPeek(a.text)];
     },
     headline: function (a, r) {
         var target = (a.group === undefined || a.group === '') ? '默认群' : ovText(a.group);

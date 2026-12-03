@@ -68,12 +68,11 @@ namespace CH4
             return text.ToString();
         }
 
-        /// <summary>
-        /// findings 骨架——按域类型类别分派（原 `ChatSession.FindingsSkeletonFor` 迁入 · §十一 单一承载处）。
-        /// **审查类**（browser_vision / text_search / code_review）给「成果位置」——主干按位置回读；
+        /// <summary>findings 骨架——按域类型类别分派（原 `ChatSession.FindingsSkeletonFor` 迁入 · §十一 单一承载处）。
+        /// **审查类**（browser_vision / code_review）给「成果位置」——主干按位置回读；
+        /// **引用类**（text_search）给「位置 + 原文摘录」——主干先核摘录，够则不必回读（摘录逐字，可按行号抽验）；
         /// **实现类**（code_write）给「变更 + 可复跑跑测」——主干按位置回读改动、照命令复跑，`变更` 段须与宿主工具台账对得上；
-        /// **识图类**（image_vision）给「ASCII 图证 + 结论」——图无法按位置回读（再看一眼 = 再开一域），证据只能随回执带回。
-        /// </summary>
+        /// **识图类**（image_vision）给「ASCII 图证 + 结论」——图无法按位置回读（再看一眼 = 再开一域），证据只能随回执带回。</summary>
         /// <param name="type">域类型（TimebackProfile 枚举）</param>
         /// <returns>骨架文本（含引导句 / 段定义 / 硬约束句）</returns>
         public static string Findings(string type)
@@ -102,6 +101,18 @@ namespace CH4
                     + "🔴 每行只写下方台账里有对应调用的——`变更` 段逐条对台账里的写操作条目：台账有而未提 = 漏报；提了台账没有 = 幻觉；台账为空而 findings 非空 = 必红。\n"
                     + "例：变更：mau:CatHome4/CatHome4.Core/TimebackProfile.cs:120-140 — 新增白名单对账出口；跑测：dotnet test <csproj> --filter <名> → 期望 12 绿";
             }
+            if (TimebackProfile.Kind(type) == TimebackProfile.KindQuote)
+            {
+                return "findings 只写「成果在哪 + 原文怎么说的」，不写「结论是什么」——域内不下判断；主干先核摘录，够则不必回读（段内无内容写「（无）」）：\n"
+                    + "  成果：<逐条：位置（文件:行区间 / URL）+ 一句话说那里是什么——主干据此回读>\n"
+                    + "  摘录：<逐条：文件:行区间 — 「逐字原文，≤3 行 / ≤120 字」，只摘能直接支撑主干问题的那句>\n"
+                    + "  未竟：<没查完 / 没覆盖的>\n"
+                    + "  卡点：<被什么挡住 / 读不通的地方>\n"
+                    + "  失败：<失败原因>\n"
+                    + "每条 ≤1 行 · 每段 ≤5 条；位置必须是这趟真实读到 / 打开过的；摘录必须逐字照抄——改写 / 概括不算证据（主干按行号抽一条比对即验）；摘录总量 ≤600 字，超出按重要性取舍，未摘的在未竟写「另有 N 处未摘」。\n"
+                    + "🔴 每行只写下方台账里有对应调用的——写完自问「这行来自哪次调用」，答不出即删；台账为空而 findings 非空 = 必红。\n"
+                    + "例：摘录：ccbp:Project/CH4/todo.md:49-50 — 「| A417 | timeback text_search 回收文本改为部分重要信息抽样 | 未开始 |」";
+            }
             return "findings 只写「成果在哪」，不写「结论是什么」——域内不下判断；主干按位置回读，以回读到的真实内容为准（段内无内容写「（无）」）：\n"
                 + "  成果：<逐条：位置（文件:行区间 / URL / 截图路径）+ 一句话说那里是什么——主干据此回读>\n"
                 + "  未竟：<没查完 / 没覆盖的>\n"
@@ -111,6 +122,7 @@ namespace CH4
                 + "🔴 每行只写下方台账里有对应调用的——写完自问「这行来自哪次调用」，答不出即删；台账为空而 findings 非空 = 必红。\n"
                 + "例：成果：mau:CatHome4/Program.Tools.cs 的 timeback 描述块——findings 参数说明所在行（行号以你实读到的为准）";
         }
+
         /// <summary>
         /// 收域后回读规范——附于 back 返回体的 findings **之后**（载体注 §十一 同源 · 2026-10-10 莎裁止血）。
         /// 动机：findings 是域内自述，主干须按位置回读实况才算收域完成；规范原先只在开域的域规范卡里
@@ -129,6 +141,10 @@ namespace CH4
             if (TimebackProfile.Kind(type) == TimebackProfile.KindWrite)
             {
                 return "🔴 收域回读（主干动作）——findings 是自述不是实况：按 `变更` 的位置逐条读回改动面、照 `跑测` 行复跑——回读完毕再判断是否需要新的域内取证：需要就开下一个域，不需要就继续手头工作";
+            }
+            if (TimebackProfile.Kind(type) == TimebackProfile.KindQuote)
+            {
+                return "🔴 收域回读（主干动作）——findings 是自述不是实况：先核 `摘录` 是否足以支撑判断（抽一条按行号对原文，验是否逐字照抄）——够则不必回读；不够、或判断需要上下文时按 `成果` 位置回读——回读完毕再判断是否需要新的域内取证：需要就开下一个域，不需要就继续手头工作";
             }
             return "🔴 收域回读（主干动作）——findings 是自述不是实况：按 `成果` 的位置逐条读回原文（域内不下判断，以回读到的真实内容为准）——回读完毕再判断是否需要新的域内取证：需要就开下一个域，不需要就继续手头工作";
         }

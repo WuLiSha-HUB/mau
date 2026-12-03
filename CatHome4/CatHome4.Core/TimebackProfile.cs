@@ -97,12 +97,13 @@ namespace CH4
         /// <summary>回执类别·识图类——findings 给「ASCII 图证 + 结论」（图无法按位置回读：证据必须随回执带回主干）。</summary>
         public const string KindImage = "image";
 
-        /// <summary>
-        /// 域类型的回执类别——决定 findings 骨架形态（design-ch4-timeback-type §四）。
-        /// 审查类给「成果位置」（读到的才算数）；实现类给「变更 + 跑测」（改过的、跑过的才算数）。
-        /// </summary>
+        /// <summary>回执类别·引用类——findings 给「位置 + 原文摘录」（主干先核摘录，够则不必回读）。</summary>
+        public const string KindQuote = "quote";
+
+        /// <summary>域类型的回执类别——决定 findings 骨架形态（design-ch4-timeback-type §四）。
+        /// 审查类给「成果位置」（读到的才算数）；引用类（text_search）给「位置 + 原文摘录」（摘录逐字，主干先核摘录够不够）；实现类给「变更 + 跑测」（改过的、跑过的才算数）。</summary>
         /// <param name="type">域类型</param>
-        /// <returns>类别（`KindReview` / `KindWrite`）</returns>
+        /// <returns>类别（`KindReview` / `KindQuote` / `KindWrite` / `KindImage`）</returns>
         public static string Kind(string type)
         {
             if (type == CodeWrite)
@@ -112,6 +113,10 @@ namespace CH4
             if (type == ImageVision)
             {
                 return KindImage;
+            }
+            if (type == TextSearch)
+            {
+                return KindQuote;
             }
             return KindReview;
         }

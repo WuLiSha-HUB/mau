@@ -1,6 +1,6 @@
 ﻿# Mau 积木索引 — INDEX
 
-> 版本：v3.3 | 更新：2026-12-02（mau bricks index --update 源码驱动重建）
+> 版本：v3.3 | 更新：2026-12-03（mau bricks index --update 源码驱动重建）
 > 全量积木登记——一行一条。ID 永不重用。
 
 ## 全部积木
@@ -126,9 +126,8 @@
 | BRIK-WEB-004 | web.ds.search | WEB | WEB/BRIK-WEB-004_web.ds.search.cs | 无 | active |  |
 | BRIK-WEREWOLF-001 | werewolf.state | WEREWOLF | WEREWOLF/BRIK-WEREWOLF-001_werewolf.state.cs | 无 | active |  |
 | BRIK-WEREWOLF-002 | werewolf.whoami | WEREWOLF | WEREWOLF/BRIK-WEREWOLF-002_werewolf.whoami.cs | 无 | active |  |
-| BRIK-WEREWOLF-003 | werewolf.events | WEREWOLF | WEREWOLF/BRIK-WEREWOLF-003_werewolf.events.cs | 无 | active |  |
 | BRIK-WEREWOLF-004 | werewolf.act | WEREWOLF | WEREWOLF/BRIK-WEREWOLF-004_werewolf.act.cs | 无 | active |  |
 
 ---
 
-_版本：v3.3 | 2026-12-02 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_
+_版本：v3.3 | 2026-12-03 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_

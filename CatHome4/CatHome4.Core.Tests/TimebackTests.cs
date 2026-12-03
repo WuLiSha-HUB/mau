@@ -356,7 +356,8 @@ namespace CatHome4.Core.Tests
             session2.PostUserMessage("审查类骨架");
             PumpUntilIdle(session2);
             Assert.True(HasMessage(session2, LlmRole.User, "成果："));
-            Assert.True(HasMessage(session2, LlmRole.User, "按位置回读"));
+            Assert.True(HasMessage(session2, LlmRole.User, "摘录："));
+            Assert.True(HasMessage(session2, LlmRole.User, "够则不必回读"));
             Assert.False(HasMessage(session2, LlmRole.User, "跑测："));
         }
 
@@ -442,7 +443,7 @@ namespace CatHome4.Core.Tests
             Assert.True(CH4.TimebackProfile.Allows(CH4.TimebackProfile.CodeWrite, "ts-format"));
             Assert.True(CH4.TimebackProfile.Allows(CH4.TimebackProfile.CodeWrite, "ts-find-ref"));
             Assert.False(CH4.TimebackProfile.Allows(CH4.TimebackProfile.CodeWrite, "file-delete"));
-            Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind(CH4.TimebackProfile.TextSearch));
+            Assert.Equal(CH4.TimebackProfile.KindQuote, CH4.TimebackProfile.Kind(CH4.TimebackProfile.TextSearch));
             Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind(CH4.TimebackProfile.CodeReview));
             Assert.Equal(CH4.TimebackProfile.KindWrite, CH4.TimebackProfile.Kind(CH4.TimebackProfile.CodeWrite));
         }
@@ -534,7 +535,7 @@ namespace CatHome4.Core.Tests
             Assert.Equal(CH4.TimebackProfile.KindImage, CH4.TimebackProfile.Kind("image_vision"));
             Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind("code_review"));
             Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind("browser_vision"));
-            Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind("text_search"));
+            Assert.Equal(CH4.TimebackProfile.KindQuote, CH4.TimebackProfile.Kind("text_search"));
         }
 
         /// <summary>
@@ -710,7 +711,7 @@ namespace CatHome4.Core.Tests
             Assert.True(HasMessage(session, LlmRole.User, "未竟："));
             Assert.True(HasMessage(session, LlmRole.User, "卡点："));
             Assert.True(HasMessage(session, LlmRole.User, "失败："));
-            Assert.True(HasMessage(session, LlmRole.User, "只写「成果在哪」"));
+            Assert.True(HasMessage(session, LlmRole.User, "只写「成果在哪 + 原文怎么说的」"));
             Assert.True(HasMessage(session, LlmRole.User, "位置必须是这趟真实读到"));
             Assert.True(HasMessage(session, LlmRole.User, "⑥ 出域流程（四段：开域 → 域内 → 收域 → 回读）"), "全部 type 的卡都带出域流程段");
             Assert.False(HasMessage(session, LlmRole.User, "⑦ 浏览器操作"), "text_search 卡不应含浏览器段");

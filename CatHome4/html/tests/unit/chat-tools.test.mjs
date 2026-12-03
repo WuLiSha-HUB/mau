@@ -740,13 +740,21 @@ describe('GroupCat——群聊 / 派单工具（A306）', () => {
 describe('QqBotCat——QQ 机器人通道四件（A392）', () => {
     it('qqbot-send——目标群进意图行，折叠行读投递结果，正文逐行', () => {
         const res = '猫窝 · CCAEC46C | 主动消息已投递\n机器人: CatHome · 群内主动发言权限: 允许';
-        const node = window.buildToolBlock(card('qqbot-send', { text: '今天继续推进 A392', group: '猫窝' }, res), 'toolcard');
+        const node = window.buildToolBlock(card('qqbot-send', { text: '今天继续推进 A392', group: '猫窝', bot: 'CatHome' }, res), 'toolcard');
         const text = node.textContent;
+        expect(text).toContain('机器人 CatHome');
         expect(text).toContain('群 猫窝');
         expect(text).toContain('正文 今天继续推进 A392');
         expect(text).toContain('QQ 发言 猫窝 · 已投递');
         expect(text).toContain('主动消息已投递');
         expect(text).toContain('机器人: CatHome');
+    });
+
+    it('qqbot-send——缺 bot 时意图行显式标注必填（A415 去默认机器人）', () => {
+        const node = window.buildToolBlock(card('qqbot-send', { text: 'hi', group: '猫窝' }, 'ERR|BAD_ARGS|缺参数 bot（必填：text bot）'), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('机器人 （缺失——必填）');
+        expect(text).toContain('缺参数 bot');
     });
 
     it('qqbot-send——失败态机器码可见（不静默成空白）', () => {

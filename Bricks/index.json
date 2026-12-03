@@ -1,6 +1,6 @@
 ﻿{
   "version": 3,
-  "generatedAt": "2026-12-02T05:47:08Z",
+  "generatedAt": "2026-12-03T09:14:55Z",
   "packages": ["Microsoft.CodeAnalysis.CSharp@4.11.0"],
   "bricks": [
     {"id":"BRIK-BROWSER-001","name":"browser.open","category":"BROWSER","path":"BROWSER/BRIK-BROWSER-001_browser.open.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.BrowserOpenBrick.Open","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
@@ -122,7 +122,6 @@
     {"id":"BRIK-WEB-004","name":"web.ds.search","category":"WEB","path":"WEB/BRIK-WEB-004_web.ds.search.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WebDsSearchBrick.Search","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEREWOLF-001","name":"werewolf.state","category":"WEREWOLF","path":"WEREWOLF/BRIK-WEREWOLF-001_werewolf.state.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WerewolfStateBrick.State","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEREWOLF-002","name":"werewolf.whoami","category":"WEREWOLF","path":"WEREWOLF/BRIK-WEREWOLF-002_werewolf.whoami.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WerewolfWhoAmIBrick.WhoAmI","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
-    {"id":"BRIK-WEREWOLF-003","name":"werewolf.events","category":"WEREWOLF","path":"WEREWOLF/BRIK-WEREWOLF-003_werewolf.events.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WerewolfEventsBrick.Events","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEREWOLF-004","name":"werewolf.act","category":"WEREWOLF","path":"WEREWOLF/BRIK-WEREWOLF-004_werewolf.act.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WerewolfActBrick.Act","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"}
   ]
 }
