@@ -45,7 +45,7 @@ function toolDeclOf(name) {
 
 // ── 骨架落位表（工具名 → 骨架 id）──────────────────────────
 // 未登记的工具走形态探测回落（结果可解析 { → json 骨架，否则 text 骨架）——禁止空白、禁止静默。
-// 口径：本表是数据不是逻辑；94 件与运行态工具池同步（基准 = 宿主 `ToolOrderTable` 全量登记表）。
+// 口径：本表是数据不是逻辑；105 件与运行态工具池同步（基准 = 宿主 `ToolOrderTable` 全量登记表）。
 var TOOL_SKELETONS = {
     // exec——进程 / 命令执行
     'powershell': 'exec',
@@ -157,6 +157,10 @@ var TOOL_SKELETONS = {
     'qqbot-info': 'text',
     'qqbot-botinfo': 'listing',
     'qqbot-groups': 'listing',
+    // ww——狼人杀（WwCat · A422）
+    'ww-state': 'json',
+    'ww-whoami': 'json',
+    'ww-act': 'text',
     // ts——TypeScript 编码工具面（TsCat · A294）
     'ts-check': 'diagnostics',
     'ts-list': 'listing',

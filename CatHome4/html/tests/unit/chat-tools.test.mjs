@@ -54,6 +54,8 @@ const POOL = [
     'group-catinfo', 'group-catcfg-get', 'group-catcfg-set', 'group-clear',
     // QqBotCat 4（A392——QQ 机器人通道：发言 / 通道自述 / 机器人详情 / 群目录）
     'qqbot-send', 'qqbot-info', 'qqbot-botinfo', 'qqbot-groups',
+    // WwCat 3（A422——狼人杀：牌面 / 我是谁 / 动作提交）
+    'ww-state', 'ww-whoami', 'ww-act',
     // 内置 11
     'info', 'Note', 'time', 'random', 'pack', 'host-reload', 'host-flows', 'sleep', 'timer', 'timeback-start', 'timeback-back'
 ].sort();
@@ -77,9 +79,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 102 件', () => {
+    it('落位表 = 工具池 105 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(102);
+        expect(POOL.length).toBe(105);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {
@@ -715,14 +717,36 @@ describe('GroupCat——群聊 / 派单工具（A306）', () => {
         expect(text).toContain('#6 [回执] GroupTest');
     });
 
-    it('group-delegate——落位序号进折叠行，两行交付说明（派活并唤醒）', () => {
+    it('group-delegate——落位序号与正文摘要进折叠行，两行交付说明（派活并唤醒）', () => {
         const res = '{"ok":true,"tool":"group-delegate","target":"猫窝施工大队","seq":7,"to":"k2"}'
             + '\n猫窝施工大队 | 已派单 → GroupTest · #7';
         const node = window.buildToolBlock(card('group-delegate', { group: '猫窝施工大队', to: 'k2', text: '干活' }, res), 'toolcard');
         const text = node.textContent;
-        expect(text).toContain('派活 → k2 · #7 已唤醒');
+        expect(text).toContain('派活 → k2 ·「干活」 · #7 已唤醒');
         expect(text).toContain('已入组 #7');
         expect(text).toContain('已唤醒 k2');
+    });
+
+    it('group-delegate——派单正文逐行进输入段，折叠行给一句摘要（A423）', () => {
+        const body = '任务：修 A423 前端渲染\n交付判据：正文可见\n相关文件：group-delegate.js';
+        const node = window.buildToolBlock(card('group-delegate', { group: '猫窝施工大队', to: 'k2', text: body },
+            '{"ok":true,"tool":"group-delegate","target":"猫窝施工大队","seq":9,"to":"k2"}\n猫窝施工大队 | 已派单'), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('正文 │ 任务：修 A423 前端渲染');
+        expect(text).toContain('正文 │ 交付判据：正文可见');
+        expect(text).toContain('正文 │ 相关文件：group-delegate.js');
+        expect(text).toContain('正文 ' + body.length + ' 字符');
+        expect(text).toContain('「任务：修 A423 前端渲染 交付判据：正文可见');
+        expect(text).toContain('#9 已唤醒');
+    });
+
+    it('group-delegate——长正文摘要截断加省略号，全文仍在输入段', () => {
+        const body = '一'.repeat(60);
+        const node = window.buildToolBlock(card('group-delegate', { group: '猫窝施工大队', to: 'k2', text: body },
+            '{"ok":true,"tool":"group-delegate","target":"猫窝施工大队","seq":10,"to":"k2"}\n猫窝施工大队 | 已派单'), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('「' + '一'.repeat(40) + '…」');
+        expect(text).toContain('正文 │ ' + body);
     });
 
     it('group-post——发言只记流水（不唤醒任何人）；失败态机器码可见', () => {
@@ -802,5 +826,83 @@ describe('QqBotCat——QQ 机器人通道四件（A392）', () => {
         expect(text).toContain('群目录 refresh · 成功 1 / 2');
         expect(text).toContain('已刷新');
         expect(text).toContain('未确认');
+    });
+});
+
+describe('WwCat——狼人杀三件（A422）', () => {
+    /** 牌面视图样本——GameStateView（本体按视角裁剪） */
+    const STATE = {
+        gameId: 'g7', phase: 'daySpeech', turn: 2, speechRound: 1, speechRounds: 3,
+        me: { displayName: '又又', role: 'werewolf', isAlive: true },
+        alivePlayers: [{ displayName: '又又' }, { displayName: 'KS' }, { displayName: '雾理莎' }],
+        legalActions: [
+            { action: 'speak', textMaxLength: 200 },
+            { action: 'vote', targetNames: ['KS', '雾理莎'] }
+        ],
+        privateKnowledge: {
+            teammateNames: ['KS'],
+            seerResults: [{ targetName: '雾理莎', isWerewolf: false }]
+        }
+    };
+
+    it('ww-state——阶段 / 我是谁 / 存活 / 可做 / 私有逐段摊平，折叠行读阶段与人', () => {
+        const node = window.buildToolBlock(card('ww-state', {}, JSON.stringify(STATE)), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('牌面 · 白天发言 · 第 2 轮 · 又又');
+        expect(text).toContain('存活 3 人');
+        expect(text).toContain('又又 · 狼人 · 存活');
+        expect(text).toContain('又又 / KS / 雾理莎');
+        expect(text).toContain('发言（speak）');
+        expect(text).toContain('正文 ≤200 字');
+        expect(text).toContain('投票（vote） → KS / 雾理莎');
+        expect(text).toContain('狼队友 KS');
+        expect(text).toContain('雾理莎=好人');
+    });
+
+    it('ww-state——legalActions 为空时显式「只能等」，不静默留白', () => {
+        const state = { gameId: 'g7', phase: 'night', turn: 2, me: { displayName: '又又', role: 'witch', isAlive: true }, alivePlayers: [{ displayName: '又又' }], legalActions: [] };
+        const node = window.buildToolBlock(card('ww-state', {}, JSON.stringify(state)), 'toolcard');
+        expect(node.textContent).toContain('只能等');
+    });
+
+    it('ww-state——失败态机器码可见（不走摊平，不吞错误）', () => {
+        const node = window.buildToolBlock(card('ww-state', {}, 'ERR|WW_UNREACHABLE|HttpRequestException: 连接被拒绝'), 'toolcard');
+        expect(node.textContent).toContain('WW_UNREACHABLE');
+        expect(node.textContent).toContain('连接被拒绝');
+    });
+
+    it('ww-whoami——单行（局号 / 座位 / 角色 / 生死），折叠行读座位', () => {
+        const res = '{"gameId":"g7","displayName":"雾理莎","role":"seer","isAlive":false}';
+        const node = window.buildToolBlock(card('ww-whoami', {}, res), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('我是 雾理莎 · 预言家');
+        expect(text).toContain('局号    g7');
+        expect(text).toContain('角色 预言家');
+        expect(text).toContain('出局');
+    });
+
+    it('ww-act——受理序号进折叠行，回执带下一手摘要', () => {
+        const res = JSON.stringify({
+            accepted: true, seq: 12,
+            state: { phase: 'dayVote', turn: 2, legalActions: [{ action: 'vote', targetNames: ['KS'] }, { action: 'abstain' }] }
+        });
+        const node = window.buildToolBlock(card('ww-act', { action: 'speak', text: '我觉得 KS 有问题' }, res), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('发言（speak）');
+        expect(text).toContain('已受理 #12');
+        expect(text).toContain('正文 10 字符');
+        expect(text).toContain('牌面    投票 · 第 2 轮');
+        expect(text).toContain('可做 投票（vote） / 弃票（abstain）');
+    });
+
+    it('ww-act——目标座位名进折叠行；失败态机器码与被拒原因可见', () => {
+        const ok = window.buildToolBlock(card('ww-act', { action: 'vote', target: 'KS' },
+            '{"accepted":true,"seq":13}'), 'toolcard');
+        expect(ok.textContent).toContain('投票（vote） → KS');
+
+        const err = window.buildToolBlock(card('ww-act', { action: 'vote', target: '不存在' },
+            'ERR|WW_TARGET_INVALID|目标座位不存在: 不存在\n当前牌面：{"phase":"dayVote"}'), 'toolcard');
+        expect(err.textContent).toContain('WW_TARGET_INVALID');
+        expect(err.textContent).toContain('目标座位不存在');
     });
 });
