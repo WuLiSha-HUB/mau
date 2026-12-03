@@ -104,9 +104,6 @@ const (
 	autoContinueDelay = 15 * time.Second
 )
 
-// stopNoticeText 停止续推提示语——A393：停止按钮只停自动续推，本轮自然收尾。
-const stopNoticeText = "已终止续推，可用继续按钮续推"
-
 // roundState 是会话的轮执行状态——相位 / 流槽 / 工具批 / 统计（主线程推进 + 后台流写）。
 type roundState struct {
 	// mu 保护轮状态（后台流消费与主线程 Pump 并发）
@@ -220,8 +217,6 @@ type roundState struct {
 
 	// paused 中止请求（HTTP 线程置位，主线程消费）
 	paused bool
-	// stopRequested 停止续推（A393）——不打断在途请求与工具批，只抑制下一次 LLM 请求发起；轮末自然收尾
-	stopRequested bool
 	// roundContinuing 本轮未结算被自动拉起（Note / timeback）——下次轮首按续接复位，轮起表与累计不动（A416）
 	roundContinuing bool
 	// drainFrozen 停机态冻结——重启登记后本轮停在批末 / 工具决策处，不发出新的 LLM 请求与工具批；
@@ -342,9 +337,6 @@ func (s *Session) RequestContinue() {
 }
 
 // RequestPause 中止当前回合——后台流取消 + 主线程收尾（物理取消 + 已生成内容保留）。
-//
-// A393 起「停止」入口（cat.pause / 每猫端口）改走 RequestStop（停续推、不打断在途）；
-// 本方法保留为物理取消能力面（内部用途 / 测试），不再由停止按钮触达。
 func (s *Session) RequestPause() {
 	r := s.roundState()
 	r.mu.Lock()
@@ -354,24 +346,6 @@ func (s *Session) RequestPause() {
 	if cancel != nil {
 		cancel()
 	}
-}
-
-// RequestStop 停止续推（A393）——不打断在途请求与工具批，只抑制下一次 LLM 请求发起；
-// 本轮自然收尾并推提示气泡（「已终止续推，可用继续按钮续推」）。
-//
-// 线程安全：仅置位（消费在 launchLlm 闸门与轮末）；Idle 态下防御性不受理（不静默——出声）。
-func (s *Session) RequestStop() {
-	r := s.roundState()
-	r.mu.Lock()
-	phase := r.phase
-	if phase == chatPhaseIdle {
-		r.mu.Unlock()
-		logAt(LogModuleHost, 1, "停止指令未受理——无进行中对话（"+s.DisplayName+"）", LogCategoryChat)
-		return
-	}
-	r.stopRequested = true
-	r.mu.Unlock()
-	logAt(LogModuleHost, 1, "收到停止指令——本轮跑完后不再自动续推（可用继续按钮续推）", LogCategoryChat)
 }
 
 // freezeForRestart 停机态冻结本轮——不发出新的 LLM 请求 / 不启动新工具批（重启后续跑接管）。
@@ -574,8 +548,6 @@ func (s *Session) resetRoundCounters() {
 	r.phaseAccum = [PhaseCount]int64{}
 	r.phaseKind = -1
 	r.phaseStart = time.Time{}
-	// A393 新一轮开始 = 用户主动发起（继续 / 新消息），解除停止续推抑制
-	r.stopRequested = false
 	// A416 新轮起点——续接标记不跨轮残留（拉起消息被停机态丢弃时也自洽）
 	r.roundContinuing = false
 	r.mu.Unlock()
@@ -603,7 +575,6 @@ func (s *Session) resetRoundCountersForContinuation() {
 	r.toolDone = false
 	r.sleepDueFrame = -1
 	r.sleepReply = ""
-	r.stopRequested = false
 	// 相位——拉起前 phaseSettle 已结清当前段；此处保证无悬挂活跃段后进入 link
 	r.phaseKind = -1
 	r.phaseStart = time.Time{}
@@ -615,18 +586,6 @@ func (s *Session) resetRoundCountersForContinuation() {
 // launchLlm 启动 LLM 流——消息序列固化 + 后台消费 + 链路态。
 func (s *Session) launchLlm() {
 	r := s.roundState()
-	// A393 停止续推——抑制本次请求：不发请求，本轮转入收尾（提示气泡由 closeRound 推）
-	r.mu.Lock()
-	stopRequested := r.stopRequested
-	if stopRequested {
-		r.phase = chatPhaseDone
-		r.phaseFrames = 0
-	}
-	r.mu.Unlock()
-	if stopRequested {
-		logAt(LogModuleHost, 1, "停止续推已生效——本次请求未发出，本轮转入收尾（"+s.DisplayName+"）", LogCategoryChat)
-		return
-	}
 	messages := s.Context.Messages()
 	// 前文巡检（design-ch4-ctx-rebuild §二）：首段与留档不一致 → 按留档重建；节流 60 s 见 ctxPatrolInterval
 	messages = s.PatrolFullContext(messages)
@@ -1071,15 +1030,7 @@ func (s *Session) finishReasoningOnlyRound(reasoning string) {
 
 // retryEmptyReply 空回复续传——同上下文重发（无上限）。
 func (s *Session) retryEmptyReply(reason string) {
-	// A393 停止续推——已点停止：不再续传（不推 retry 气泡），交由 launchLlm 闸门转入本轮收尾
 	r := s.roundState()
-	r.mu.Lock()
-	stopRequested := r.stopRequested
-	r.mu.Unlock()
-	if stopRequested {
-		s.launchLlm()
-		return
-	}
 	r.mu.Lock()
 	r.emptyReplyRetry++
 	r.streamClosedRetry = false
@@ -1153,22 +1104,8 @@ func (s *Session) buildRunStateSummary() string {
 
 // closeRound 轮末收尾——timeback / Note 拉起优先，roundsum 落盘，状态复位。
 func (s *Session) closeRound() {
-	// A393 停止续推——本轮因停止而收尾：提示气泡 + 让位两侧自动拉起（不再发起请求）
 	r := s.roundState()
-	r.mu.Lock()
-	stopRequested := r.stopRequested
-	if stopRequested {
-		r.stopRequested = false
-		r.pullCount = 0
-	}
-	r.mu.Unlock()
-	if stopRequested {
-		if s.Views != nil {
-			s.Views.AppendGapText(stopNoticeText, s.ViewTimestamp())
-		}
-		logAt(LogModuleHost, 1, "停止续推生效——本轮自然收尾，未再发起请求（"+s.DisplayName+"）", LogCategoryChat)
-	}
-	if !stopRequested && s.Timeback.Active() {
+	if s.Timeback.Active() {
 		r.mu.Lock()
 		pull := r.pullCount
 		r.mu.Unlock()
@@ -1190,18 +1127,16 @@ func (s *Session) closeRound() {
 		r.pullCount = 0
 		r.mu.Unlock()
 	}
-	if !stopRequested {
-		if remain, current, pull := notePullInfo(s.Note); pull {
-			s.phaseSettle()
-			s.PostSystemMessage(SysKindSystemAuto, "[Note 未完成] 剩余 "+strconv.Itoa(remain)+" 条\n当前任务："+current, "")
-			r.mu.Lock()
-			// A416 本轮未结算——下一次轮首按续接复位（轮起表与累计不动）
-			r.roundContinuing = true
-			r.round = 0
-			r.phase = chatPhaseIdle
-			r.mu.Unlock()
-			return
-		}
+	if remain, current, pull := notePullInfo(s.Note); pull {
+		s.phaseSettle()
+		s.PostSystemMessage(SysKindSystemAuto, "[Note 未完成] 剩余 "+strconv.Itoa(remain)+" 条\n当前任务："+current, "")
+		r.mu.Lock()
+		// A416 本轮未结算——下一次轮首按续接复位（轮起表与累计不动）
+		r.roundContinuing = true
+		r.round = 0
+		r.phase = chatPhaseIdle
+		r.mu.Unlock()
+		return
 	}
 	s.phaseSettle()
 	sumTs := s.ViewTimestamp()
