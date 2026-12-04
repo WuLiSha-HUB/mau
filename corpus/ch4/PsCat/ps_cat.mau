@@ -9,7 +9,7 @@
 //   —— 回投由主线程 Drain 应用（代际守卫：超时作废后迟到的结果按代际丢弃）
 //   —— 超时 1200 帧（120s）：后台未回投则主动按失败结算（T_ExecAbort 回执 ERR 可见）
 // 观测：trace 埋点生成器内建 + OA 机制专属 Log（帧号回溯）+ trace.timeout / trace.late_discard
-// 拦截语义：写文件/Start-Process/ReadKey 在 PsService 侧词法拦截（ERR| 回执——错误可见性）
+// 拦截语义：写文件/Start-Process/ReadKey 在积木层 BRIK-PS-001 ps.exec 的 DetectForbidden 词法拦截（A228 已下沉积木层；ERR| 回执——错误可见性）
 // 变更（2026-09-14 A48）：exec 导线 par 化——self.desc 挪至 args 导线（par 导线单动作约束）
 // 变更（2026-09-14 A20）：powershell7 线并入——shell 解释器线标识（powershell=默认 5.1 / powershell7=PowerShell 7，路径读配置 ps.pwsh_path）
 

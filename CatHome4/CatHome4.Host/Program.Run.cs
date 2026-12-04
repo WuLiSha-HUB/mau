@@ -61,6 +61,8 @@ namespace CH4
             DataBox.Set<string>("global", RunModeKey, "interactive");
             // 外壳就绪——出口自持（桌面：自启对齐 + 托盘线程 + 总控窗；headless：常驻无 UI）；仅交互模式启用
             HostAccess.Shell.OnHostReady();
+            // A427——超帧告警节流时刻（每秒最多一条，含最慢段归因）
+            long lastOverrunWarnMs = 0;
             while (true)
             {
                 long loopStartTicks = Stopwatch.GetTimestamp();
@@ -82,7 +84,9 @@ namespace CH4
                 _chatBridge.PumpSessions();
                 LoopTiming.Accumulate("sessions", ElapsedMsSince(segTicks));
                 // 组订阅巡检——静默窗口到期且订阅者有未读时汇总推送（内部 1 秒节流，开销可忽略）
+                segTicks = Stopwatch.GetTimestamp();
                 CatHome4.Admin.GroupAutoForward.PumpIdle();
+                LoopTiming.Accumulate("group", ElapsedMsSince(segTicks));
                 segTicks = Stopwatch.GetTimestamp();
                 AdminService.PumpInputQueue();
                 LoopTiming.Accumulate("catqueue", ElapsedMsSince(segTicks));
@@ -102,6 +106,32 @@ namespace CH4
                 // [段2a] 主循环帧耗时采样（A254）——整帧工作实际耗时（不含节拍余量）+ 逐段分解，窗口统计供资源页签
                 double loopWorkMs = (Stopwatch.GetTimestamp() - loopStartTicks) * 1000.0 / Stopwatch.Frequency;
                 LoopTiming.EndFrame(loopWorkMs, FrameTargetMs);
+                // A427——超帧告警：上一完整秒超帧率 ≥50% 即出声（L2 · PERF），附最慢段，解决「只有事后计数、说不出谁卡住」
+                long nowWarnMs = Environment.TickCount64;
+                if (nowWarnMs - lastOverrunWarnMs >= 1000)
+                {
+                    double warnAvgMs;
+                    double warnPeakMs;
+                    int warnSamples;
+                    List<LoopTiming.SegmentStat> warnSegments;
+                    LoopTiming.OverrunStat warnOverrun;
+                    LoopTiming.Read(out warnAvgMs, out warnPeakMs, out warnSamples, out warnSegments, out warnOverrun);
+                    if (warnOverrun.SecFrames > 0 && warnOverrun.SecOverruns * 2 >= warnOverrun.SecFrames)
+                    {
+                        string slowName = "";
+                        double slowAvg = 0;
+                        for (int ws = 0; ws < warnSegments.Count; ws = ws + 1)
+                        {
+                            if (warnSegments[ws].AvgMs > slowAvg)
+                            {
+                                slowAvg = warnSegments[ws].AvgMs;
+                                slowName = warnSegments[ws].Name;
+                            }
+                        }
+                        LogStore.Add("CatHome4", 2, "主循环超帧——上秒 " + warnOverrun.SecOverruns.ToString() + "/" + warnOverrun.SecFrames.ToString() + " 帧超预算(" + warnOverrun.BudgetMs.ToString() + "ms) | 窗口帧均 " + warnAvgMs.ToString("F1") + "ms 峰值 " + warnPeakMs.ToString("F1") + "ms | 最慢段 " + slowName + " avg=" + slowAvg.ToString("F1") + "ms", "PERF");
+                        lastOverrunWarnMs = nowWarnMs;
+                    }
+                }
                 // [段2b] 补足式节拍（2026-10-16）——睡「帧预算 − 本帧工作时长」的差额；工作已超预算则不睡
                 //（该帧即「超帧」——LoopTiming 计数；固定睡会被工作时长叠加成实际周期 work + 预算）
                 int loopSleepMs = FrameTargetMs - (int)loopWorkMs;

@@ -8,7 +8,7 @@ namespace Mau.Runtime
 {
     /// <summary>
     /// 产物目录热感知服务（D5-D10）——监听 Flows/*.dll 指纹轮询，检测变化标记 pending（按 FL dll 粒度）。
-    /// 与 FlowHost 同层（Mau.Runtime）；宿主接入三行：StartWatch → 查 Pending → ReloadFlows。
+    /// 与 FlowHost 同层（Mau.Runtime）；宿主接入：StartWatch → 查 Pending → 宿主自行重载（A425 起 FlowHost 不再提供 ReloadFlows，重载事务归宿主实现）。
     /// 检测自动（帧计数节流轮询）、重载主动（宿主显式调用）——失败回滚保留旧 dll。
     /// </summary>
     public sealed class FlowWatchService

@@ -362,6 +362,12 @@ namespace CH4
             AuditStore audit = new AuditStore();
             AuditStore.Default = audit;
             _runner.Audit = audit;
+            // A426 基座错误通道注入——RuntimeLog.ErrorOut（基座 FlowRunner 段级 catch）落宿主 L3 错误日志，进 err_all 排查第一入口
+            // 原状：全仓零注入 → 基座侧异常只进审计面（或双空时彻底静默），宿主观测面看不见
+            RuntimeLog.Error = delegate (string message)
+            {
+                LogStore.Add("Runtime", 3, message, "SYS");
+            };
             // 段产物交回上下文
             ctx.LlmConfig = llmConfig;
             ctx.SegmentNote = segmentNote;

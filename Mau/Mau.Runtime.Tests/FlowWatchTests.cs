@@ -6,7 +6,7 @@ using Mau.Runtime;
 namespace Mau.Runtime.Tests
 {
     /// <summary>
-    /// 热感知测试（② D5-D10）——FlowWatchService 指纹轮询 + pending 标记 + 宿主 ReloadFlows 全链路。
+    /// 热感知测试（② D5-D10）——FlowWatchService 指纹轮询 + pending 标记（A425 起不再覆盖宿主重载面）。
     /// 隔离：每测试独立临时目录 + finally 清理；AuditSerial 串行（静态态无——纯实例，可并行但保持一致）
     /// </summary>
     public sealed class FlowWatchTests
@@ -242,10 +242,10 @@ namespace Mau.Runtime.Tests
         }
 
         /// <summary>
-        /// 全链路——watcher 检测 → host.ReloadFlows 热重载（D8/D10 宿主主动刷新）
+        /// 全链路——watcher 检测变化并把变更暴露给宿主（A425 起宿主重载事务不再由 FlowHost 承载）
         /// </summary>
         [Fact]
-        public void Watch_ThenReload_EndToEnd()
+        public void Watch_ThenDetect_EndToEnd()
         {
             try
             {
@@ -270,10 +270,7 @@ namespace Mau.Runtime.Tests
                     string[] changed = watcher.Pending;
                     Assert.Contains(changed, p => p.EndsWith("FL_ValidFlow.dll"));
 
-                    // 宿主主动刷新——按 pending 重载
-                    string[] report = host.ReloadFlows(changed);
-                    Assert.Contains(report, r => r.Contains("热重载成功"));
-                    Assert.Equal(initialCount, host.Count);
+                    // A425——FlowHost.ReloadFlows 已退役（生产零引用，且其试跑走裸 Tick）；此处只断言热感知侧把变更暴露给宿主
                     watcher.ConsumePending();
                     Assert.Empty(watcher.Pending);
                 }

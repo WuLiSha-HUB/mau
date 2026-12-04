@@ -23,7 +23,7 @@ namespace CH4
         /// </summary>
         /// <param name="args">cat + 空格 + dll 路径（dll 可选）</param>
         /// <returns>reload 结果文本</returns>
-        private static string ExecuteReload(string args)
+        private static ReloadOutcome RunReload(string args)
         {
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
             string[] parts = args.Split(' ');
@@ -43,7 +43,7 @@ namespace CH4
                 string busyMsg = "reload 拒绝: 工具批次执行中（Chat 处理中）——等待完成后再试";
                 Console.WriteLine("[CMD] " + busyMsg);
                 sb.AppendLine(busyMsg);
-                return sb.ToString();
+                return ReloadOutcome.Fail(sb.ToString());
             }
             FlowHandle oldHandle;
             long oldId;
@@ -56,7 +56,7 @@ namespace CH4
                     string badMsg = "reload 目标无效——宿主句柄表中无该 Flow: " + name + "（host-flows 可查现状）";
                     Console.WriteLine("[CMD] " + badMsg);
                     sb.AppendLine(badMsg);
-                    return sb.ToString();
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
                 if (!_toolFlowIds.TryGetValue(name, out oldId))
                 {
@@ -83,7 +83,7 @@ namespace CH4
                     string backupFail = "reload " + name + " 失败: 运行区备份失败——" + ex.Message;
                     Console.WriteLine("[CMD] " + backupFail);
                     sb.AppendLine(backupFail);
-                    return sb.ToString();
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
                 _runner.UnregisterFlow(oldId);
                 oldReleased = true;
@@ -97,7 +97,7 @@ namespace CH4
                 {
                     RestoreBackup(dllPath, backupPath);
                     sb.AppendLine(ReloadRecover(name, cat, dllPath, "产物覆盖失败——" + ex.Message, sb));
-                    return sb.ToString();
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
             }
             // [段1] 加载新版本（Load 异常 = dll 损坏——失败保留旧；有备份则先还原文件再重载旧版）
@@ -112,12 +112,12 @@ namespace CH4
                 {
                     RestoreBackup(dllPath, backupPath);
                     sb.AppendLine(ReloadRecover(name, cat, dllPath, "新版本加载未通过——" + ex.Message, sb));
-                    return sb.ToString();
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
                 string failMsg = "reload " + name + " 失败: 新版本加载未通过——" + ex.Message;
                 Console.WriteLine("[CMD] " + failMsg);
                 sb.AppendLine(failMsg);
-                return sb.ToString();
+                return ReloadOutcome.Fail(sb.ToString());
             }
             // [段2] 换注册——卸旧（D1 修复：CommandBus key 同步清理 + DataBox FlowId scope 清理）→ 注册新 → 试跑帧（runner 帧序注入 FlowContext=newId——CmdPump 真实注册，无幽灵 owner）
             if (!oldReleased)
@@ -138,7 +138,7 @@ namespace CH4
                 {
                     RestoreBackup(dllPath, backupPath);
                     sb.AppendLine(ReloadRecover(name, cat, dllPath, "试跑帧异常——" + ex.Message, sb));
-                    return sb.ToString();
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
                 FlowHandle rollback;
                 long rollbackId;
@@ -156,14 +156,16 @@ namespace CH4
                     string rollbackFailMsg = "reload " + name + " 失败: 试跑异常且回滚失败——" + ex.Message + " / " + ex2.Message;
                     Console.WriteLine("[CMD] " + rollbackFailMsg);
                     sb.AppendLine(rollbackFailMsg);
-                    return sb.ToString();
+                    // A428——双败：新版本没起来、旧版本也没回来，该组已注销且无可用实现
+                    ToolRegistry.MarkGroupBroken(name, "试跑异常且回滚失败");
+                    return ReloadOutcome.Fail(sb.ToString());
                 }
                 oldHandle.TryUnload(3);
                 SetCatHandle(cat, rollback, rollbackId);
                 string rollbackMsg = "reload " + name + " 失败: 试跑帧异常已回滚（旧版本全新实例 #" + rollbackId + "）——" + ex.Message;
                 Console.WriteLine("[CMD] " + rollbackMsg);
                 sb.AppendLine(rollbackMsg);
-                return sb.ToString();
+                return ReloadOutcome.Fail(sb.ToString());
             }
             // [段3] 成功路径——换句柄 + 卸载旧 ALC + 预热帧
             oldHandle.TryUnload(3);
@@ -211,19 +213,78 @@ namespace CH4
             {
                 sb.AppendLine("定义缺陷: " + reloadDefects[d].Group + " | " + reloadDefects[d].Stage + " | " + reloadDefects[d].Reason);
             }
+            // A428——该组事务走通，清除不可用标记（若上次 reload 曾全败）
+            ToolRegistry.ClearGroupBroken(name);
             // [段4] 池化组——连带重载兄弟实例（基础名 base 的 ~2..~K；同 dll 文件、各自 ALC）
+            // A424——兄弟重载按各自成败写回执（原实现无条件写「已重载」，失败被伪装成成功）
             string[] poolSiblings = PoolSiblingNames(name);
             for (int s = 0; s < poolSiblings.Length; s = s + 1)
             {
-                ExecuteReload(poolSiblings[s]);
-                sb.AppendLine("池化兄弟实例已重载: " + poolSiblings[s]);
+                ReloadOutcome siblingOutcome = RunReload(poolSiblings[s]);
+                if (siblingOutcome.Ok)
+                {
+                    sb.AppendLine("池化兄弟实例已重载: " + poolSiblings[s]);
+                }
+                else
+                {
+                    sb.AppendLine("池化兄弟重载失败: " + poolSiblings[s]);
+                    sb.AppendLine(siblingOutcome.Text);
+                }
             }
             // 结构化返回体（design-ch4-tools 附录）——首行 JSON 元数据头 + 正文定界
             System.Collections.Generic.Dictionary<string, object> reloadFields = new System.Collections.Generic.Dictionary<string, object>();
             reloadFields["oldId"] = oldId;
             reloadFields["newId"] = newId;
             reloadFields["pid"] = Environment.ProcessId;
-            return ToolMetaHead.With("host-reload", true, name, -1, reloadFields, name + " | 已重载" + "\n" + sb.ToString());
+            return ReloadOutcome.Success(ToolMetaHead.With("host-reload", true, name, -1, reloadFields, name + " | 已重载" + "\n" + sb.ToString()));
+        }
+
+        /// <summary>
+        /// reload 文本适配壳——旧调用面保持 string 契约（--run 指令 / AdminService.ReloadHandler 委托）。
+        /// </summary>
+        /// <param name="args">cat + 空格 + dll 路径（dll 可选）</param>
+        /// <returns>reload 结果文本</returns>
+        private static string ExecuteReload(string args)
+        {
+            return RunReload(args).Text;
+        }
+
+        /// <summary>
+        /// reload 结果——成败标志 + 回执正文（A424：原实现只返回正文，池化兄弟与工具头无从判成败）。
+        /// </summary>
+        private sealed class ReloadOutcome
+        {
+            /// <summary>是否成功（false = 事务未走通，正文说明原因）</summary>
+            public bool Ok;
+
+            /// <summary>回执正文（失败时含原因；成功时为结构化头 + 摘要行）</summary>
+            public string Text = "";
+
+            /// <summary>
+            /// 成功结果。
+            /// </summary>
+            /// <param name="text">回执正文</param>
+            /// <returns>结果</returns>
+            public static ReloadOutcome Success(string text)
+            {
+                ReloadOutcome outcome = new ReloadOutcome();
+                outcome.Ok = true;
+                outcome.Text = text;
+                return outcome;
+            }
+
+            /// <summary>
+            /// 失败结果。
+            /// </summary>
+            /// <param name="text">回执正文（含原因）</param>
+            /// <returns>结果</returns>
+            public static ReloadOutcome Fail(string text)
+            {
+                ReloadOutcome outcome = new ReloadOutcome();
+                outcome.Ok = false;
+                outcome.Text = text;
+                return outcome;
+            }
         }
 
         /// <summary>
@@ -326,6 +387,8 @@ namespace CH4
                 string fatal = "reload " + name + " 失败: " + why + "；旧版本重载亦失败——" + ex.Message;
                 Console.WriteLine("[CMD] " + fatal);
                 sb.AppendLine(fatal);
+                // A428——双败：备份已还原但旧版重载不起来，该组无可用实现
+                ToolRegistry.MarkGroupBroken(name, why + "；旧版本重载亦失败");
                 return fatal;
             }
             SetCatHandle(cat, rollback, rollbackId);
@@ -398,7 +461,13 @@ namespace CH4
                 }
                 return "ERR|BAD_ARGS|host-reload cat 须为已加载 Flow 注册名（当前: " + avail.ToString() + "）——host-flows 可查";
             }
-            return ExecuteReload(cat);
+            // A424——成败随真实结果（原实现恒 ok=true，失败也报成功）
+            ReloadOutcome outcome = RunReload(cat);
+            if (outcome.Ok)
+            {
+                return outcome.Text;
+            }
+            return ToolMetaHead.With("host-reload", false, cat, -1, null, outcome.Text);
         }
 
         /// <summary>

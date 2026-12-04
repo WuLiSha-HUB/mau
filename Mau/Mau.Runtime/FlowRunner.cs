@@ -300,7 +300,7 @@ namespace Mau.Runtime
                 }
                 catch (Exception ex)
                 {
-                    RuntimeLog.ErrorOut("[FlowRunner] Inbox 回调异常: " + ex.Message);
+                    RuntimeLog.ErrorOut("FlowRunner.Inbox", ex);
                 }
             });
             // [段2] 指令分发——每实体取邮件（有指令时调宿主钩子）
@@ -320,7 +320,7 @@ namespace Mau.Runtime
                     }
                     catch (Exception ex)
                     {
-                        RuntimeLog.ErrorOut("[FlowRunner] 指令分发异常: " + ex.Message);
+                        RuntimeLog.ErrorOut("FlowRunner.Dispatch", ex);
                     }
                 }
             }
@@ -338,7 +338,7 @@ namespace Mau.Runtime
                     }
                     catch (Exception ex)
                     {
-                        RuntimeLog.ErrorOut("[FlowRunner] Flow 驱动异常: #" + flowIds[i] + " " + ex.Message);
+                        RuntimeLog.ErrorOut("FlowRunner.Drive#" + flowIds[i].ToString(), ex);
                     }
                     finally
                     {
@@ -356,7 +356,7 @@ namespace Mau.Runtime
                 }
                 catch (Exception ex)
                 {
-                    RuntimeLog.ErrorOut("[FlowRunner] 传感器壳异常: #" + _sensorLoops[i].FlowId + " " + ex.Message);
+                    RuntimeLog.ErrorOut("FlowRunner.Sensor#" + _sensorLoops[i].FlowId.ToString(), ex);
                 }
                 finally
                 {

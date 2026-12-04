@@ -2719,6 +2719,22 @@ namespace CH4
                     dog.ClosedAtMs = ViewTimestamp();
                     continue;
                 }
+                // A428——所属组不可用（reload 全败后登记）：不派单，快速失败而不是等 OA 超时 120s
+                string ownerGroup = "";
+                ToolRegistryEntry ownerEntry = ToolRegistry.Find(dog.Name);
+                if (ownerEntry != null)
+                {
+                    ownerGroup = ownerEntry.OwnerFlow;
+                }
+                string brokenReason;
+                if (ToolRegistry.TryGetBrokenGroup(ownerGroup, out brokenReason))
+                {
+                    dog.Result = "ERR|GROUP_UNAVAILABLE|工具组不可用（" + ownerGroup + "）: " + dog.Name + " | " + brokenReason + "——请修复该组后重新 host-reload";
+                    dog.IsClosed = true;
+                    dog.ClosedAtMs = ViewTimestamp();
+                    LogStore.Add("CatHome4", 3, "工具 " + dog.Name + " 所属组不可用（" + ownerGroup + "）——快速失败", "TOOL");
+                    continue;
+                }
                 dog.Post(_oa, ToolOwnerId);
                 if (dog.OfficeId == 0)
                 {

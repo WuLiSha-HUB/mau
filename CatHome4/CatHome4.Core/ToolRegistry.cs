@@ -36,6 +36,10 @@ namespace CH4
     {
         /// <summary>注册表字典——工具名 → 条目（写侧整表替换：局部构建 → 原子换引用；读侧先取局部快照再遍历——无锁并发安全，无陈旧残留）</summary>
         private static Dictionary<string, ToolRegistryEntry> _entries = new Dictionary<string, ToolRegistryEntry>(StringComparer.Ordinal);
+        /// <summary>不可用工具组——reload 事务全败后登记（组名 → 原因）；工具派发据此快速失败，不在 OA 队列里等超时（A428）</summary>
+        private static readonly Dictionary<string, string> _brokenGroups = new Dictionary<string, string>(StringComparer.Ordinal);
+        /// <summary>不可用组表锁——写侧 reload 事务、读侧工具派发，跨会话共享故加锁</summary>
+        private static readonly object _brokenGate = new object();
 
         /// <summary>注册表初始化——静态表灌入（R0.2：声明单一真相源 = 注册表；静态表仅作初始数据）。
         /// OwnerFlow 优先从 Flow 自曝元数据映射（design-ch4-flow-scan §3.3——宿主扫描 dll 后传入）；
@@ -212,6 +216,61 @@ namespace CH4
                 return "PsCat";
             }
             return "";
+        }
+        /// <summary>
+        /// 登记工具组不可用——reload 事务回滚亦失败时调用（A428）：组内工具派发即快速失败，不再等 OA 超时。
+        /// </summary>
+        /// <param name="group">工具组 Flow 名</param>
+        /// <param name="reason">不可用原因</param>
+        public static void MarkGroupBroken(string group, string reason)
+        {
+            if (group == null || group.Length == 0)
+            {
+                return;
+            }
+            lock (_brokenGate)
+            {
+                _brokenGroups[group] = reason == null ? "" : reason;
+            }
+        }
+        /// <summary>
+        /// 清除不可用标记——该组 reload 成功后调用（A428）。
+        /// </summary>
+        /// <param name="group">工具组 Flow 名</param>
+        public static void ClearGroupBroken(string group)
+        {
+            if (group == null || group.Length == 0)
+            {
+                return;
+            }
+            lock (_brokenGate)
+            {
+                _brokenGroups.Remove(group);
+            }
+        }
+        /// <summary>
+        /// 查询不可用组——工具派发前判定（A428）。
+        /// </summary>
+        /// <param name="group">工具组 Flow 名（空 = 内置工具，可用）</param>
+        /// <param name="reason">不可用原因（输出；可用时为空串）</param>
+        /// <returns>true = 该组不可用</returns>
+        public static bool TryGetBrokenGroup(string group, out string reason)
+        {
+            reason = "";
+            if (group == null || group.Length == 0)
+            {
+                return false;
+            }
+            lock (_brokenGate)
+            {
+                string got;
+                if (_brokenGroups.TryGetValue(group, out got))
+                {
+                    reason = got;
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }
