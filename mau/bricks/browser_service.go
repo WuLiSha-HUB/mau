@@ -653,7 +653,8 @@ func (s *BrowserService) launch(catID string, headful bool) (*catBrowser, string
 	}
 	args = append(args, "about:blank")
 	cmd := exec.Command(kernelPath, args...)
-	prepareBrowserCommand(cmd)
+	// 有头实例不得隐藏窗口——HideWindow 会连带藏掉浏览器主窗口（人看不见、CDP 照通）
+	prepareBrowserCommand(cmd, !headful)
 	if err := cmd.Start(); err != nil {
 		return nil, "ERR|BROWSER_LAUNCH|浏览器内核进程启动失败: " + err.Error()
 	}
