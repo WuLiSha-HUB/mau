@@ -31,7 +31,8 @@ namespace Mau.Providers.Tests
         {
             string body = "{\"ok\":false,\"code\":\"TEXT_TOO_LONG\",\"message\":\"文本超出长度上限\",\"state\":{\"phase\":\"daySpeech\",\"me\":{\"displayName\":\"圈圈\"}}}";
             HttpResponseMessage response = Build(HttpStatusCode.BadRequest, body);
-            string result = WerewolfService.Shape(response);
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
             Assert.StartsWith("ERR|WW_TEXT_TOO_LONG|文本超出长度上限", result);
             Assert.Contains("\"phase\":\"daySpeech\"", result);
             Assert.Contains("圈圈", result);
@@ -44,7 +45,8 @@ namespace Mau.Providers.Tests
         public void Shape_ErrorWithoutState_AppendsNothing()
         {
             HttpResponseMessage response = Build(HttpStatusCode.BadRequest, "{\"ok\":false,\"code\":\"PHASE_DENIED\",\"message\":\"当前阶段不允许该动作\"}");
-            string result = WerewolfService.Shape(response);
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
             Assert.Equal("ERR|WW_PHASE_DENIED|当前阶段不允许该动作", result);
         }
 
@@ -55,7 +57,8 @@ namespace Mau.Providers.Tests
         public void Shape_OkWithEmptyBody_ReportsEmpty()
         {
             HttpResponseMessage response = Build(HttpStatusCode.OK, "   ");
-            string result = WerewolfService.Shape(response);
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
             Assert.StartsWith("ERR|WW_EMPTY|", result);
         }
 
@@ -66,8 +69,48 @@ namespace Mau.Providers.Tests
         public void Shape_OkWithBody_PassesThrough()
         {
             HttpResponseMessage response = Build(HttpStatusCode.OK, "{\"phase\":\"night\"}");
-            string result = WerewolfService.Shape(response);
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
             Assert.Equal("{\"phase\":\"night\"}", result);
+        }
+
+        /// <summary>
+        /// A430——本体声明 retryable=true 时调用侧可原样重打（服务端异常通道）。
+        /// </summary>
+        [Fact]
+        public void Shape_RetryableTrue_FlagsRetry()
+        {
+            HttpResponseMessage response = Build(HttpStatusCode.InternalServerError, "{\"ok\":false,\"code\":\"INTERNAL\",\"message\":\"内部错误\",\"retryable\":true,\"state\":null}");
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
+            Assert.True(retryable);
+            Assert.StartsWith("ERR|WW_INTERNAL|", result);
+        }
+
+        /// <summary>
+        /// A430——业务拒绝（retryable=false）不重打，回执原样带回。
+        /// </summary>
+        [Fact]
+        public void Shape_RetryableFalse_NoRetry()
+        {
+            HttpResponseMessage response = Build(HttpStatusCode.BadRequest, "{\"ok\":false,\"code\":\"UNKNOWN_ACTION\",\"message\":\"未知动作\",\"retryable\":false}");
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
+            Assert.False(retryable);
+            Assert.Equal("ERR|WW_UNKNOWN_ACTION|未知动作", result);
+        }
+
+        /// <summary>
+        /// A430 向后兼容——本体未带 retryable 字段时按 false（不重打）。
+        /// </summary>
+        [Fact]
+        public void Shape_RetryableMissing_NoRetry()
+        {
+            HttpResponseMessage response = Build(HttpStatusCode.BadRequest, "{\"ok\":false,\"code\":\"TARGET_INVALID\",\"message\":\"目标非法\"}");
+            bool retryable;
+            string result = WerewolfService.Shape(response, out retryable);
+            Assert.False(retryable);
+            Assert.Equal("ERR|WW_TARGET_INVALID|目标非法", result);
         }
     }
 }

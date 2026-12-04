@@ -2,6 +2,7 @@
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Mau.Contracts;
 using Mau.Runtime;
 
@@ -18,6 +19,9 @@ namespace Mau.Providers
     {
         /// <summary>单次请求超时（毫秒）——本体为本地进程，秒级足够。</summary>
         private const int RequestTimeoutMs = 15000;
+
+        /// <summary>重打次数上限——首次之外再打 2 次（A430；工具 OA 时限 120 s，三次全超时仍在预算内）。</summary>
+        private const int MaxRetry = 2;
 
         /// <summary>
         /// 本体地址——一次性专用工具，零配置项：内定单点（本机固定端口 8765）。
@@ -45,10 +49,6 @@ namespace Mau.Providers
         public string State(string catId)
         {
             string cred = Normalize(catId);
-            if (cred.Length == 0)
-            {
-                return "ERR|WW_NO_CALLER|调用者身份缺失（宿主未注入 catId）";
-            }
             return Get(Endpoint + "/api/v1/state", cred);
         }
 
@@ -60,10 +60,6 @@ namespace Mau.Providers
         public string WhoAmI(string catId)
         {
             string cred = Normalize(catId);
-            if (cred.Length == 0)
-            {
-                return "ERR|WW_NO_CALLER|调用者身份缺失（宿主未注入 catId）";
-            }
             return Get(Endpoint + "/api/v1/whoami", cred);
         }
 
@@ -76,10 +72,6 @@ namespace Mau.Providers
         public string Events(string catId, int after)
         {
             string cred = Normalize(catId);
-            if (cred.Length == 0)
-            {
-                return "ERR|WW_NO_CALLER|调用者身份缺失（宿主未注入 catId）";
-            }
             int since = after;
             if (since < 0)
             {
@@ -99,15 +91,7 @@ namespace Mau.Providers
         public string Act(string catId, string action, string target, string text)
         {
             string name = action == null ? "" : action.Trim();
-            if (name.Length == 0)
-            {
-                return "ERR|WW_BAD_ARGS|action 为空";
-            }
             string cred = Normalize(catId);
-            if (cred.Length == 0)
-            {
-                return "ERR|WW_NO_CALLER|调用者身份缺失（宿主未注入 catId）";
-            }
             StringBuilder body = new StringBuilder();
             body.Append("{\"action\":");
             body.Append(JsonUtil.Str(name));
@@ -126,7 +110,7 @@ namespace Mau.Providers
             return Post(Endpoint + "/api/v1/action", cred, body.ToString());
         }
 
-        /// <summary>把调用者标识归一到凭证形态（Trim；空 = 身份缺失）。</summary>
+        /// <summary>把调用者标识归一到凭证形态（Trim；空 = 宿主未注入，照常出站由本体判 INVALID_KEY）。</summary>
         /// <param name="catId">调用者猫 key</param>
         /// <returns>归一后的凭证文本</returns>
         private static string Normalize(string catId)
@@ -153,7 +137,8 @@ namespace Mau.Providers
                     request.Headers.Add("X-Werewolf-Key", cred);
                     using (HttpResponseMessage response = Client.SendAsync(request).GetAwaiter().GetResult())
                     {
-                        return Shape(response);
+                        bool retryable;
+                        return Shape(response, out retryable);
                     }
                 }
             }
@@ -164,7 +149,7 @@ namespace Mau.Providers
         }
 
         /// <summary>
-        /// POST 出站——凭证 = 调用者猫 key。
+        /// POST 出站——凭证 = 调用者猫 key；按返回体 retryable 与连接故障决定是否重打（A430）。
         /// </summary>
         /// <param name="url">完整地址</param>
         /// <param name="cred">出站凭证（catId）</param>
@@ -172,6 +157,34 @@ namespace Mau.Providers
         /// <returns>响应体或 ERR| 文本</returns>
         private static string Post(string url, string cred, string body)
         {
+            string text = "";
+            for (int attempt = 0; attempt <= MaxRetry; attempt = attempt + 1)
+            {
+                bool retryable;
+                text = PostOnce(url, cred, body, out retryable);
+                if (!retryable)
+                {
+                    return text;
+                }
+                if (attempt < MaxRetry)
+                {
+                    Thread.Sleep(RetryBackoffMs(attempt));
+                }
+            }
+            return text;
+        }
+
+        /// <summary>
+        /// POST 单次出站——连接失败 / 超时与本体声明 retryable 的失败均标为可重打。
+        /// </summary>
+        /// <param name="url">完整地址</param>
+        /// <param name="cred">出站凭证（catId）</param>
+        /// <param name="body">请求体 JSON</param>
+        /// <param name="retryable">本次失败是否值得原样重打</param>
+        /// <returns>响应体或 ERR| 文本</returns>
+        private static string PostOnce(string url, string cred, string body, out bool retryable)
+        {
+            retryable = false;
             try
             {
                 using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, url))
@@ -180,23 +193,40 @@ namespace Mau.Providers
                     request.Content = new StringContent(body, Encoding.UTF8, "application/json");
                     using (HttpResponseMessage response = Client.SendAsync(request).GetAwaiter().GetResult())
                     {
-                        return Shape(response);
+                        return Shape(response, out retryable);
                     }
                 }
             }
             catch (Exception ex)
             {
+                retryable = true;
                 return "ERR|WW_UNREACHABLE|" + ex.GetType().Name + ": " + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// 重打前退避——第 1 次 300 ms / 第 2 次 1000 ms（本体为本地进程，秒级预算内）。
+        /// </summary>
+        /// <param name="attempt">已重打次数（0 起）</param>
+        /// <returns>等待毫秒数</returns>
+        private static int RetryBackoffMs(int attempt)
+        {
+            if (attempt == 0)
+            {
+                return 300;
+            }
+            return 1000;
         }
 
         /// <summary>
         /// 回执整形——200 直通响应体（结构化 JSON）；其余状态码解析本体错误体并直通错误码（不吞）。
         /// </summary>
         /// <param name="response">响应</param>
+        /// <param name="retryable">本次失败是否值得原样重打（200 恒 false；非 200 取本体 retryable，字段缺失按 false）</param>
         /// <returns>回执文本</returns>
-        internal static string Shape(HttpResponseMessage response)
+        internal static string Shape(HttpResponseMessage response, out bool retryable)
         {
+            retryable = false;
             string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             int status = (int)response.StatusCode;
             if (status == 200)
@@ -226,6 +256,15 @@ namespace Mau.Providers
                         if (doc.RootElement.TryGetProperty("state", out stateElement) && stateElement.ValueKind == JsonValueKind.Object)
                         {
                             stateJson = stateElement.GetRawText();
+                        }
+                        // A430 重打判据由本体宣告——字段缺失 / 非布尔按 false（本体 B1/B2 上线前恒缺失，不重打）
+                        JsonElement retryElement;
+                        if (doc.RootElement.TryGetProperty("retryable", out retryElement))
+                        {
+                            if (retryElement.ValueKind == JsonValueKind.True)
+                            {
+                                retryable = true;
+                            }
                         }
                     }
                 }

@@ -27,11 +27,11 @@ namespace Mau.Bricks
         public static string GetToolsJson()
         {
             return "{\"group\":\"WwCat\",\"tools\":[" +
-                "{\"name\":\"ww-state\",\"description\":\"查看当前狼人杀牌面（按你的视角裁剪）：阶段（phase）/ 轮次（turn · speechRound/speechRounds）/ 我是谁（座位名·角色·存活）/ 存活名单 / legalActions（此刻你能做的动作枚举与参数域——指人一律取 targetNames 里的座位名）/ 私有知识（狼队友 · 验人结果 · 药水）。每步动手前先看它——合法动作以 legalActions 为准，不要凭记忆猜阶段。身份由宿主注入，你不需要也不应该知道自己的凭证。消息由推送送达；仅在消息序号跳号或需要复核时调用本工具。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
-                "{\"name\":\"ww-whoami\",\"description\":\"查看「我是谁」：局号 / 座位名 / 角色 / 是否存活。排错用——怀疑自己角色时先跑这个。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
-                "{\"name\":\"ww-act\",\"description\":\"提交一个动作。action 取值与 legalActions 里的枚举同名同形：speak（发言·需 text）/ vote（投票·需 target）/ abstain（弃票）/ lastWords（遗言·需 text）/ wolfChat（狼队讨论·需 text）/ wolfKill（刀口·需 target，不带 target=空刀）/ seerCheck（查验·需 target）/ witchSave（女巫救人）/ witchPoison（女巫毒人·需 target）/ witchNone（女巫本夜不用药）/ guard（守卫守护·需 target——每夜必选一人，可守自己，不可连守同一人）/ shoot（猎人开枪·需 target——仅猎人开枪窗口可用，不带 target = 放弃开枪）。🔴 target 一律传座位名、不传号——取自 legalActions[].targetNames 或 alivePlayers[].displayName，不要自己造号。合法性由本体裁决——被拒会带回本体错误码（PHASE_DENIED / ALREADY_ACTED / TARGET_INVALID 等）与被拒原因（TARGET_INVALID 会列出本环节可选的名字），照回执改即可，不要重试同一动作。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"动作名（speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone / guard / shoot）\"},\"target\":{\"type\":\"string\",\"description\":\"目标座位名（vote / wolfKill / seerCheck / witchPoison / guard / shoot 使用；传座位名不传号，如「又又」）\"},\"text\":{\"type\":\"string\",\"description\":\"正文（speak / lastWords / wolfChat 使用）\"}},\"required\":[\"action\"]}}" +
+                "{\"name\":\"ww-state\",\"description\":\"查看当前狼人杀牌面（按你的视角裁剪）：阶段 / 轮次 / 我是谁 / 存活名单 / legalActions（此刻可执行的动作枚举与参数域）/ 私有知识。消息由推送送达；仅在消息序号跳号或需要复核时调用本工具；被拒后回执已附当前牌面，通常不必再补一次。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
+                "{\"name\":\"ww-whoami\",\"description\":\"查看「我是谁」：局号 / 座位名 / 角色 / 是否存活。排错用。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
+                "{\"name\":\"ww-act\",\"description\":\"提交一个动作——通用提交器。action 取值与参数要求以唤醒消息里的可执行项或 ww-state 的 legalActions 为准，本工具不校验、不预设动作集；target 传座位名不传号（取自 legalActions[].targetNames 或 alivePlayers[].displayName）；被拒时回执带错误码与当前牌面，按回执改，不要重试同一动作。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"动作名——以唤醒消息的可执行项或 legalActions 为准，本工具不预设\"},\"target\":{\"type\":\"string\",\"description\":\"目标座位名——需要指定对象的动作才传；取自 legalActions[].targetNames 或 alivePlayers[].displayName，不传号\"},\"text\":{\"type\":\"string\",\"description\":\"正文——需要文字的动作才传\"}},\"required\":[\"action\"]}}" +
                 "]}";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:D83DE3CFF27888A760DD2432455EA21E49E9EE768F6C9A5CE6183B5E68425605
+// #MAU_CHECKSUM:SHA256:2BD8A748D6C0E14DEC5239991A0ABEBB2F6E98A9719E5011A5EF661D2ABEDCD7

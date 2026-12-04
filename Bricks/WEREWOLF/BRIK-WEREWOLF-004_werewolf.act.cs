@@ -2,14 +2,15 @@
 // 积木: werewolf.act
 // ID:   BRIK-WEREWOLF-004
 // 类别: WEREWOLF
-// 作用: 提交一个动作——speak / vote / abstain / lastWords / wolfChat / wolfKill / seerCheck / witchSave / witchPoison / witchNone / guard / shoot
+// 作用: 提交一个动作——动作名与参数域由本体 legalActions 给出，本积木不预设动作集（A430）
 // 依赖: 无
 // 引用: Mau.Contracts（IWerewolfOps）/ Mau.Runtime（DataBox/JsonArgs）
 // 原理: DataBox.TryResolve<IWerewolfOps> → Act(catId, action, target, text)
 //       🔴 薄壳——合法性由本体裁决（PHASE_DENIED / ALREADY_ACTED / TARGET_INVALID…直通不吞），本积木零业务判断
 //       A70 名字制：target 是座位名（本体 A69 起去号），本积木只透传
 // 常用: ww_cat.mau 认领线——'werewolf.act'[@args] > @result
-// 门禁: action 枚举与本体 ActionType 同名同形；target 传座位名（不传号）、空 = 不带该字段（空刀 / 弃票由枚举表达）
+// 门禁: 无业务校验——参数键白名单（catId action target text）之外一律拒；动作名 / 参数域 / 文本长度均由本体裁决
+//       target 传座位名（不传号）、空 = 不带该字段
 // ═══════════════════════════════════════════════════
 using System;
 using Mau.Contracts;
@@ -32,8 +33,7 @@ namespace Mau.Bricks
         {
             result = "";
             string allowed = "catId action target text";
-            string enums = "speak|vote|abstain|lastWords|wolfChat|wolfKill|seerCheck|witchSave|witchPoison|witchNone|guard|shoot";
-            string badArgs = JsonArgs.Validate(argsJson, allowed, "action", "action", enums);
+            string badArgs = JsonArgs.Validate(argsJson, allowed, "", "", "");
             if (badArgs.Length > 0)
             {
                 result = badArgs;
@@ -64,4 +64,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:A053016B8256F212A79676512B76956B2ADB24152A81B12FDD74AB2F48D1E04D
+// #MAU_CHECKSUM:SHA256:0C25F6165857DEB11F90575708DD0818C095482285B5373FB6A1C0DF462CBF71
