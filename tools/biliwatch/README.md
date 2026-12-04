@@ -33,7 +33,10 @@ tools/biliwatch/
 ├── data/            运行时数据（**不入库**）
 │   ├── config.json  配置（含通道 Key）
 │   ├── state.json   场次基线（跨重启保留）
-│   └── events.jsonl 事件流水（追加）
+│   ├── run.json     启动次数（第几次启动 / 首次启动时刻）
+│   ├── events.jsonl 事件流水（追加 · 超 2 MiB 轮转 .1–.3）
+│   ├── errors.jsonl 服务错误（追加 · 同上轮转）
+│   └── sessions.jsonl 场次结束记录（追加 · 每场一行 · 不轮转）
 ├── node_modules/    编译期依赖（**不入库**，按 package.json 复现）
 └── README.md
 ```
@@ -48,7 +51,7 @@ node server.ts --selfcheck                   # 自检：起服务 → 打自己�
 node server.ts --selfcheck --room <roomId>   # 附一次真实取数探针（只读）
 ```
 
-页面里填三样：**CH4 播报端点**（默认 `http://127.0.0.1:8080/api/v1/channels/publish`）· **通道 Key** · **房间号**。保存后点「立即检查」即可看到事件流水。
+页面里填：**默认出口**（端点 + Key，未指定归属的房间走这里）· **通道清单**（每项一个 CH4「HTTP 注入通道」：备注 + 端点 + Key）· **房间**（房间号 + 备注 + 归属通道）。多个房间选同一通道即合流到同群；一房间一群则每房间一个通道。保存后点「立即检查」即可看到事件流水。
 
 ## 四、工程与校验（TS 工具面）
 
@@ -81,6 +84,14 @@ Authorization: Bearer <通道 Key>
 
 🔴 群不在本服务配置里——**群由通道白名单决定**；服务只负责「什么时候发、发什么」。要换群改 CH4 侧通道，不动本服务。
 
+### 多通道与房间路由
+
+- **通道清单**（`publish.targets[]`）：每项 = 一个 CH4 通道（`id` / `note` / `endpoint` / `key` / `enabled`），Key 决定目标群集；`endpoint` 留空继承默认出口端点。
+- **房间归属**（`rooms[].targetId`）：空串或 `default` → 默认出口；否则指向清单里的一项。
+- **合流**：多个房间指向同一 `targetId` → 各自播报都进同一群（各发各的消息，不做内容合并）；一房间一群 → 每房间一个通道。
+- **失败可见**：归属指向不存在的通道 → 该次播报落 `send-fail`（「归属通道不存在」），不静默回落默认出口；保存配置时同一情形也会告警，并把该房间回落默认出口（不留悬空引用）。
+- 事件正文带通道标签（`通道「备注(id)」`）——多通道并行时一眼可辨投递去向。
+
 ## 六、状态机口径
 
 - **场次键 = `live_time`（开播日期串）**——同一场次内恒定，天然去重（同场不重复报）。
@@ -90,17 +101,43 @@ Authorization: Bearer <通道 Key>
 - `live_time` 是 **UTC+8 日期串**（未开播时恒为 `"0000-00-00 00:00:00"`），不是 Unix 时间戳——时长按 +8 手工解析，不依赖本机时区。
 - 取数失败：指数退避（`intervalSec × 2^(n−1)`，上限 `backoffMaxSec`）并落 `check-fail` 事件——不静默。
 
+### 场次记录（`data/sessions.jsonl`）
+
+每场直播**结束**时追加一行——只记事实，与通知开关、出口开关、发送结果**无关**（关通知照样记）。
+
+```json
+{"type":"session-end","roomId":"3371237","url":"https://live.bilibili.com/3371237",
+ "startedAt":"2026-12-04T02:00:00.000Z","endedAt":"2026-12-04T12:26:38.427Z",
+ "durationSec":37598,"sessionKey":"2026-12-04 10:00:00"}
+```
+
+| 字段 | 含义 |
+|:--|:--|
+| `type` | 记录类型，本期恒为 `session-end` |
+| `startedAt` / `endedAt` | ISO 8601（UTC）——开始取自 B 站 `live_time`，结束为**检测到**下播的时刻 |
+| `durationSec` | 直播时长（秒）= `endedAt − startedAt` |
+| `sessionKey` | B 站 `live_time` 原始日期串（UTC+8）——对账 / 去重用 |
+| `roomId` / `url` | 房间号与直播间地址 |
+
+**口径与限制：**
+
+- 结束时刻精度受轮询间隔约束（误差 ≤ `poll.intervalSec`，默认 30 秒）——不是 B 站给的真实下播时刻（接口不提供）。
+- 只记「既观测到开播、又观测到下播」的完整场次：服务首次启动时若已在直播，只建基线、不记录（起点未知）；一次轮询周期内开→下（错过整场）无记录。
+- 起点缺失（基线异常）时按「未知起点」处理：`durationSec` 记 0，并在服务错误面出声。
+- 文件只追加、不清空、无轮转——解析与保留策略后续再定。
+
 ## 七、配置项（`data/config.json`，页面可编辑）
 
 | 键 | 默认 | 说明 |
 |:--|:--|:--|
-| `rooms[]` | `[]` | `{ roomId, note, enabled }`——`note` 用于正文 `{name}` |
+| `rooms[]` | `[]` | `{ roomId, note, enabled, targetId }`——`note` 用于正文 `{name}`；`targetId` 空 = 默认出口 |
 | `poll.intervalSec` | 30 | 轮询间隔（5–3600） |
 | `poll.timeoutMs` | 10000 | 单次请求超时（1000–30000） |
 | `poll.backoffMaxSec` | 300 | 失败退避上限（30–3600） |
 | `publish.endpoint` | `http://127.0.0.1:8080/api/v1/channels/publish` | CH4 播报端点 |
 | `publish.key` | 空 | 通道 Key；**页面留空 = 不修改**（防误清） |
-| `publish.enabled` | true | 关 = 只检测不发送 |
+| `publish.enabled` | true | 出口总开关——关 = 一切播报只落 `send-skip` |
+| `publish.targets[]` | `[]` | 通道清单 `{ id, note, endpoint, key, enabled }`——`id` 为房间归属引用（字母 / 数字 / `_` / `-`，≤40 字符）；`endpoint` 空 = 继承默认端点；`key` 空或掩码 = 不修改 |
 | `notify.onLive` / `onOffline` | true | 两类通知开关 |
 | `templates.live` / `offline` | 见默认 | 占位符：`{name}` `{roomId}` `{title}` `{uid}` `{url}` `{duration}` |
 
@@ -113,7 +150,7 @@ Authorization: Bearer <通道 Key>
 | `GET /api/status` | GET | 配置（Key 只回掩码）+ 房间运行态 + 事件 + 错误 |
 | `POST /api/config` | POST | 保存配置（字段级清洗，非法项出声不静默） |
 | `POST /api/check` | POST | 立即检查全部启用房间 |
-| `POST /api/test` | POST | 发一条测试消息（默认文案，可传 `{"text":"..."}`） |
+| `POST /api/test` | POST | 发一条测试消息（默认文案；可传 `{"text":"...","targetId":"..."}`——`targetId` 空 = 默认出口） |
 
 ## 九、验证判据
 
@@ -125,6 +162,12 @@ Authorization: Bearer <通道 Key>
 | 4 | 填 Key 后「发送测试消息」→ 页面显示 `sent`，目标群收到 | 出口面 |
 | 5 | 主播真实开播 → 群里出现一条；下播 → 第二条（含时长） | 端到端 |
 | 6 | 同一场次内多次轮询不产生第二条开播消息 | 去重 |
+| 7 | 两房间指向同一通道 → 两次播报都带该通道 Key（同群）；另一房间指向别的通道 → 带另一 Key | 路由 |
+| 8 | `/api/test {"targetId":"<不存在>"}` → 事件 `send-fail`「归属通道不存在」，不回落默认出口 | 失败可见 |
+| 9 | 场次结束 → `sessions.jsonl` 追加一行（`type` / `roomId` / `url` / `startedAt` / `endedAt` / `durationSec` / `sessionKey`），且关通知、关出口时同样记录 | 场次记录 |
+| 10 | `events.jsonl` 超 2 MiB → 轮转为 `.1`（主文件继续写新行），保留 `.1`–`.3` | 日志落点 |
+| 11 | 一次投递后 `/api/status` 的 `targets[]` 显示该通道 `lastResult` / `okCount` / `failCount` | 状态可见 |
+| 12 | 重启服务 → `starts` 递增 1，页面头部显示「第 N 次启动」 | 启动代际 |
 
 ## 十、已知限制
 
@@ -168,3 +211,41 @@ Authorization: Bearer <通道 Key>
 |:--|:--|:--|
 | `ReadWritePaths` | 无（纯只读） | `…/data`（`ProtectSystem=strict` 下唯一可写面） |
 | `IPAddressDeny/Allow` | 有（本机观测，不出网） | **无**——必须出站访问 `api.live.bilibili.com`；入站限制由应用层来源白名单承担 |
+
+## 十三、排障与恢复
+
+### 13.1 日志落点（出问题先看哪）
+
+| 落点 | 内容 | 轮转 / 保留 |
+|:--|:--|:--|
+| `data/events.jsonl` | 一切事件流水（`live` / `offline` / `sent` / `send-fail` / `check-fail` / `config` …），每行一条 JSON | 超 **2 MiB** 轮转为 `.1`，保留 `.1`–`.3`，最旧丢弃（下一行写到新文件） |
+| `data/errors.jsonl` | 服务级错误（`pushError`：状态写失败 / 日志写失败 / 场次记录异常等） | 同上规则 |
+| `data/sessions.jsonl` | 场次结束记录（业务数据） | **不轮转、不清空** |
+| systemd journald | `console.log` / `console.error`（进程启动、事件同步回声） | 由 journald 管，`journalctl -u biliwatch -n 200` |
+| 状态页 | 最近 40 条事件 + 最近 20 条错误（内存，重启清空） | — |
+
+> 日志写失败不静默：走 stderr（进 journald），不进 `errors.jsonl`（避免 `pushError` 递归）。
+
+### 13.2 状态可见
+
+`GET /api/status` 与页面：
+
+- `startedAt` / `starts` / `uptimeSec`——本次启动时刻、**第几次启动**、已运行时长。频繁重启看 `starts` 涨得快不快。
+- `targets[]`——每个通道（首项恒为默认出口）：`lastSentAt` / `lastResult`（`sent` / `sent-partial` / `send-fail` / `send-skip`）/ `lastDetail` / `okCount` / `failCount`。页面「通道状态」卡同源。
+- `rooms[]`——每房间取数状态、归属通道、失败计数。
+- `errors[]`——内存中最近服务错误。
+
+### 13.3 四类现象怎么处置
+
+| 现象 | 先查 | 处置 |
+|:--|:--|:--|
+| 群里没收到消息 | 状态页「通道状态」`lastResult` → `events.jsonl` 里同刻 `send-*` → CH4 侧 `mention-out.jsonl` | 「已跳过」= 出口总开关或通道开关关了 / 未配 Key；「失败」按 `lastDetail`（401 Key 错 · 403 白名单空 · 502 平台拒 · 503 CH4 停机）逐项修，修好点「发送测试消息」复验 |
+| 该报没报（漏场次） | `events.jsonl` 的 `check-fail` 与 `baseline` | 取数失败会指数退避并出声——B 站接口异常或网络断；恢复后自动继续。若服务首次启动时已在直播，只建基线不报（设计如此） |
+| 重复报 / 乱报 | `state.json` 的 `sessionKey` | 场次键 = `live_time`，同一场次不重复；若基线被手工改坏，删 `state.json` 对应房间项让下一轮重立基线（会漏掉那一场的跃迁） |
+| 服务反复重启 | `starts` 与 `journalctl -u biliwatch` | unit 已配 `Restart=on-failure`（3 秒）/ `MemoryMax=200M`；先看 journald 里的异常堆栈与 OOM 记录 |
+
+### 13.4 恢复口径（明确不做的事）
+
+- **发送失败不重投**——CH4 挂掉时这一条就是丢了，代价写在 `send-fail` 事件里。服务不设待发队列：**通道稳定性是 CH4 的事，服务这边只保证「问题当场可见」**。
+- 不改 `sessions.jsonl` / `events.jsonl` 历史；要重来就换通道或改配置页。
+- 服务不自动改配置、不自动重置基线。

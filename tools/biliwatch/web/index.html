@@ -96,8 +96,20 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
 .tag.good { background: #1e3a30; color: #8fe0c2; }
 .tag.bad { background: #3a2328; color: #f0a49d; }
 .tag.warn { background: #3a3320; color: #e8cf8a; }
-.roomline { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.roomline { display: grid; grid-template-columns: 1fr 1fr 1.1fr auto auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.targetline { display: grid; grid-template-columns: 1fr 1.4fr 1fr auto auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 .roomline input[type=text] { margin: 0; }
+select {
+    width: 100%;
+    background: #141821;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--txt);
+    padding: 6px 8px;
+    font: 12px/1.4 inherit;
+    font-family: inherit;
+}
+select:focus { outline: none; border-color: var(--acc); }
 .roomline label { margin: 0; display: flex; align-items: center; gap: 4px; color: var(--dim); white-space: nowrap; }
 .notice { margin-top: 10px; font-size: 12px; border-radius: 6px; padding: 8px 10px; display: none; white-space: pre-wrap; }
 .notice.ok { display: block; background: rgba(78, 201, 165, .1); color: #8fe0c2; border: 1px solid #2f6a56; }
@@ -127,13 +139,17 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
 <div class="grid">
     <div>
         <div class="card">
-            <h2>通道出口</h2>
-            <label>CH4 播报端点</label>
+            <h2>出口通道</h2>
+            <div class="check"><input type="checkbox" id="cfgPubEnabled"><label for="cfgPubEnabled">出口总开关（关闭 = 只检测不发送）</label></div>
+            <label>默认出口端点</label>
             <input type="text" id="cfgEndpoint" placeholder="http://127.0.0.1:8080/api/v1/channels/publish">
-            <label>通道 Key</label>
+            <label>默认出口 Key</label>
             <input type="password" id="cfgKey" placeholder="未配置">
-            <div class="hint" id="keyHint">CH4 控制台「HTTP 注入通道」区块新建通道 → 一次性明文 Key 填这里。</div>
-            <div class="check"><input type="checkbox" id="cfgPubEnabled"><label for="cfgPubEnabled">出口启用（关闭 = 只检测不发送）</label></div>
+            <div class="hint" id="keyHint">房间未指定归属时走默认出口。CH4 控制台「HTTP 注入通道」区块新建通道 → 一次性明文 Key 填这里。</div>
+            <label style="margin-top:12px">通道清单</label>
+            <div id="targetList"></div>
+            <button onclick="addTarget('', '', '', '', true)">+ 添加通道</button>
+            <div class="hint">一个通道 = CH4 一个「HTTP 注入通道」（Key 决定目标群）。多个房间选同一通道 = 合流到同群；一房间一群 = 每房间一个通道。</div>
         </div>
 
         <div class="card">
@@ -170,15 +186,26 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
                 <button onclick="checkNow()">立即检查</button>
                 <button onclick="sendTest()">发送测试消息</button>
             </div>
+            <label>测试目标通道</label>
+            <select id="testTarget"></select>
             <div class="notice" id="notice"></div>
         </div>
     </div>
 
     <div>
         <div class="card">
+            <h2>通道状态</h2>
+            <table>
+                <thead><tr><th>通道</th><th>最近投递</th><th>结果</th><th>成功</th><th>失败</th></tr></thead>
+                <tbody id="targetBody"></tbody>
+            </table>
+            <div class="hint">统计自本次启动（重启清零）· 历史见 data/events.jsonl</div>
+        </div>
+
+        <div class="card">
             <h2>房间状态</h2>
             <table>
-                <thead><tr><th>房间</th><th>状态</th><th>标题</th><th>上次检查</th><th>失败</th></tr></thead>
+                <thead><tr><th>房间</th><th>出口</th><th>状态</th><th>标题</th><th>上次检查</th><th>失败</th></tr></thead>
                 <tbody id="roomBody"></tbody>
             </table>
             <div class="empty" id="roomEmpty">尚未配置房间。</div>
@@ -282,17 +309,107 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
         $('cfgOnOffline').checked = cfg.notify.onOffline !== false;
         $('cfgTplLive').value = cfg.templates.live || '';
         $('cfgTplOffline').value = cfg.templates.offline || '';
+        $('targetList').innerHTML = '';
+        var targets = cfg.publish.targets || [];
+        for (var t = 0; t < targets.length; t = t + 1) {
+            addTarget(targets[t].id, targets[t].note, targets[t].endpoint,
+                targets[t].keySet ? targets[t].keyMasked : '', targets[t].enabled !== false);
+        }
+        rebuildTargetOptions();
         $('roomList').innerHTML = '';
         var rooms = cfg.rooms || [];
         for (var i = 0; i < rooms.length; i = i + 1) {
-            addRoom(rooms[i].roomId, rooms[i].note, rooms[i].enabled !== false);
+            addRoom(rooms[i].roomId, rooms[i].note, rooms[i].enabled !== false, rooms[i].targetId || '');
         }
         if (rooms.length === 0) {
-            addRoom('', '', true);
+            addRoom('', '', true, '');
         }
     }
 
-    function addRoom(roomId, note, enabled) {
+    var targetSeq = 0;
+
+    function nextTargetId() {
+        targetSeq = targetSeq + 1;
+        return 't' + String(Date.now()).slice(-6) + String(targetSeq);
+    }
+
+    function targetOptionsHtml() {
+        var html = '<option value="">默认出口</option>';
+        var lines = document.querySelectorAll('#targetList .targetline');
+        for (var i = 0; i < lines.length; i = i + 1) {
+            var tid = lines[i].dataset.tid || '';
+            var note = lines[i].querySelector('.tNote').value.trim();
+            var label = note ? note : '（未命名通道 ' + tid + '）';
+            html = html + '<option value="' + esc(tid) + '">' + esc(label) + '</option>';
+        }
+        return html;
+    }
+
+    function rebuildTargetOptions() {
+        var sels = document.querySelectorAll('#roomList .rTarget');
+        for (var i = 0; i < sels.length; i = i + 1) {
+            var cur = sels[i].value;
+            sels[i].innerHTML = targetOptionsHtml();
+            sels[i].value = cur;
+        }
+        var tt = $('testTarget');
+        if (tt) {
+            var c = tt.value;
+            tt.innerHTML = targetOptionsHtml();
+            tt.value = c;
+        }
+    }
+
+    function addTarget(id, note, endpoint, keyMasked, enabled) {
+        var line = document.createElement('div');
+        line.className = 'targetline';
+        line.dataset.tid = id || nextTargetId();
+
+        var noteInput = document.createElement('input');
+        noteInput.type = 'text';
+        noteInput.className = 'tNote';
+        noteInput.placeholder = '通道备注（如 猫窝大队）';
+        noteInput.value = note || '';
+        noteInput.oninput = rebuildTargetOptions;
+
+        var epInput = document.createElement('input');
+        epInput.type = 'text';
+        epInput.className = 'tEndpoint';
+        epInput.placeholder = '端点（空 = 用默认端点）';
+        epInput.value = endpoint || '';
+
+        var keyInput = document.createElement('input');
+        keyInput.type = 'password';
+        keyInput.className = 'tKey';
+        keyInput.placeholder = keyMasked ? keyMasked + '（已配置 · 留空即不改）' : '通道 Key';
+        keyInput.value = '';
+
+        var lab = document.createElement('label');
+        var on = document.createElement('input');
+        on.type = 'checkbox';
+        on.className = 'tOn';
+        on.checked = enabled !== false;
+        lab.appendChild(on);
+        lab.appendChild(document.createTextNode('启用'));
+
+        var del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = '×';
+        del.onclick = function () {
+            line.remove();
+            rebuildTargetOptions();
+        };
+
+        line.appendChild(noteInput);
+        line.appendChild(epInput);
+        line.appendChild(keyInput);
+        line.appendChild(lab);
+        line.appendChild(del);
+        $('targetList').appendChild(line);
+        rebuildTargetOptions();
+    }
+
+    function addRoom(roomId, note, enabled, targetId) {
         var line = document.createElement('div');
         line.className = 'roomline';
 
@@ -307,6 +424,12 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
         noteInput.className = 'rNote';
         noteInput.placeholder = '备注（可空）';
         noteInput.value = note || '';
+
+        var sel = document.createElement('select');
+        sel.className = 'rTarget';
+        sel.title = '归属出口';
+        sel.innerHTML = targetOptionsHtml();
+        sel.value = targetId || '';
 
         var lab = document.createElement('label');
         var on = document.createElement('input');
@@ -325,6 +448,7 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
 
         line.appendChild(idInput);
         line.appendChild(noteInput);
+        line.appendChild(sel);
         line.appendChild(lab);
         line.appendChild(del);
         $('roomList').appendChild(line);
@@ -346,6 +470,42 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
         return '<span class="tag">待首检</span>';
     }
 
+    function resultTag(r) {
+        if (!r.lastSentAt) {
+            return '<span class="tag">未投递</span>';
+        }
+        if (r.lastResult === 'sent') {
+            return '<span class="tag good">已送达</span>';
+        }
+        if (r.lastResult === 'sent-partial') {
+            return '<span class="tag warn">部分送达</span>';
+        }
+        if (r.lastResult === 'send-fail') {
+            return '<span class="tag bad">失败</span>';
+        }
+        if (r.lastResult === 'send-skip') {
+            return '<span class="tag">已跳过</span>';
+        }
+        return '<span class="tag">—</span>';
+    }
+
+    function renderTargets(targets) {
+        var html = '';
+        for (var i = 0; i < targets.length; i = i + 1) {
+            var t = targets[i];
+            var name = (t.note || t.id) + (t.enabled === false ? '（已停用）' : '');
+            var tip = (t.endpoint || '') + (t.keySet ? '' : ' · 无 Key') + (t.lastDetail ? ' · ' + t.lastDetail : '');
+            html = html + '<tr>' +
+                '<td class="ell" title="' + esc(tip) + '">' + esc(name) + '</td>' +
+                '<td>' + fmtAgo(t.lastSentAt) + '</td>' +
+                '<td>' + resultTag(t) + '</td>' +
+                '<td>' + (t.okCount || 0) + '</td>' +
+                '<td>' + (t.failCount ? '<span class="tag bad">' + t.failCount + '</span>' : '0') + '</td>' +
+                '</tr>';
+        }
+        $('targetBody').innerHTML = html;
+    }
+
     function renderRooms(rooms) {
         var html = '';
         for (var i = 0; i < rooms.length; i = i + 1) {
@@ -353,6 +513,7 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
             var name = r.note ? r.note + '（' + r.roomId + '）' : r.roomId;
             html = html + '<tr>' +
                 '<td class="ell" title="' + esc(name) + '">' + esc(name) + '</td>' +
+                '<td class="ell" title="' + esc(r.targetName || '默认出口') + '">' + esc(r.targetName || '默认出口') + '</td>' +
                 '<td>' + stateTag(r) + '</td>' +
                 '<td class="ell" title="' + esc(r.title) + '">' + esc(r.title || '—') + '</td>' +
                 '<td>' + fmtAgo(r.lastCheckAt) + '</td>' +
@@ -409,7 +570,7 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
     }
 
     function setHost(data) {
-        $('host').textContent = data.host + ' · v' + data.version + ' · 运行 ' + fmtDuration(data.uptimeSec);
+        $('host').textContent = data.host + ' · v' + data.version + ' · 第 ' + (data.starts || 0) + ' 次启动 · 运行 ' + fmtDuration(data.uptimeSec);
     }
 
     // [段3] 数据流
@@ -428,6 +589,7 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
                     formFilled = true;
                 }
                 renderRooms(data.rooms);
+                renderTargets(data.targets || []);
                 renderEvents(data.events);
                 renderErrors(data.errors);
                 setHost(data);
@@ -454,7 +616,19 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
             rooms.push({
                 roomId: rid,
                 note: note,
-                enabled: lines[i].querySelector('.rOn').checked
+                enabled: lines[i].querySelector('.rOn').checked,
+                targetId: lines[i].querySelector('.rTarget').value
+            });
+        }
+        var targets = [];
+        var tlines = document.querySelectorAll('#targetList .targetline');
+        for (var j = 0; j < tlines.length; j = j + 1) {
+            targets.push({
+                id: tlines[j].dataset.tid || '',
+                note: tlines[j].querySelector('.tNote').value.trim(),
+                endpoint: tlines[j].querySelector('.tEndpoint').value.trim(),
+                key: tlines[j].querySelector('.tKey').value.trim(),
+                enabled: tlines[j].querySelector('.tOn').checked
             });
         }
         return {
@@ -467,7 +641,8 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
             publish: {
                 enabled: $('cfgPubEnabled').checked,
                 endpoint: $('cfgEndpoint').value.trim(),
-                key: $('cfgKey').value.trim()
+                key: $('cfgKey').value.trim(),
+                targets: targets
             },
             notify: {
                 onLive: $('cfgOnLive').checked,
@@ -524,10 +699,12 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
 
     function sendTest() {
         notice('', '');
+        var tsel = $('testTarget');
+        var targetId = tsel ? tsel.value : '';
         fetch('/api/test', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
+            body: JSON.stringify({ targetId: targetId })
         })
             .then(function (r) {
                 return r.json();
@@ -538,7 +715,8 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
                 } else {
                     var last = j.events && j.events.length ? j.events[0] : null;
                     var okType = last && (last.type === 'sent' || last.type === 'sent-partial');
-                    notice(okType ? 'ok' : 'bad', '正文：' + j.text + '\n结果：' + (last ? last.type + ' · ' + last.text : '无事件'));
+                    notice(okType ? 'ok' : 'bad', '目标：' + (j.targetName || j.targetId || '默认出口') +
+                        '\n正文：' + j.text + '\n结果：' + (last ? last.type + ' · ' + last.text : '无事件'));
                 }
                 load();
             })
@@ -548,6 +726,7 @@ td.ell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spac
     }
 
     window.addRoom = addRoom;
+    window.addTarget = addTarget;
     window.save = save;
     window.checkNow = checkNow;
     window.sendTest = sendTest;

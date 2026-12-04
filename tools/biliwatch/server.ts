@@ -23,6 +23,11 @@ interface RoomConfig {
     note: string;
     /** 是否纳入轮询。 */
     enabled: boolean;
+    /**
+     * 归属出口标识——指向 publish.targets 里的一项；空串或 "default" 表示走默认出口。
+     * 多个房间指向同一标识 = 合流到同一目标群。
+     */
+    targetId: string;
 }
 
 /** 轮询参数。 */
@@ -32,11 +37,54 @@ interface PollConfig {
     backoffMaxSec: number;
 }
 
-/** 出口参数。 */
-interface PublishConfig {
+/** 出口通道——一个 CH4「HTTP 注入通道」（Key 决定目标群集）。 */
+interface TargetConfig {
+    /** 标识——房间归属引用它；字母 / 数字 / `_` / `-`，1..40 字符。 */
+    id: string;
+    /** 备注——页面显示名（如「猫窝大队」），可空。 */
+    note: string;
+    /** 播报端点。 */
+    endpoint: string;
+    /** 通道 Key（一次明文，落盘保存）。 */
+    key: string;
+    /** 通道级开关——关闭时该通道的播报只落 send-skip。 */
     enabled: boolean;
+}
+
+/** 出口参数——全局总闸 + 默认出口 + 通道清单。 */
+interface PublishConfig {
+    /** 全局总闸——关闭时一切播报只落 send-skip。 */
+    enabled: boolean;
+    /** 默认出口端点（房间未指定归属时使用）。 */
+    endpoint: string;
+    /** 默认出口 Key。 */
+    key: string;
+    /** 通道清单——多房间按 targetId 路由到这里；空数组 = 只用默认出口。 */
+    targets: TargetConfig[];
+}
+
+/** 运行时出口目标——房间归属解析后的实际投递目标。 */
+interface TargetRuntime {
+    id: string;
+    note: string;
     endpoint: string;
     key: string;
+    enabled: boolean;
+}
+
+/** 归属解析结果——target 为空即失败（error 说明原因，不静默回落）。 */
+interface TargetResolution {
+    target: TargetRuntime | null;
+    error: string;
+}
+
+/** 通道投递统计——进程内累计（重启清零，历史看 events.jsonl）。 */
+interface TargetStat {
+    lastSentAt: number;
+    lastResult: 'sent' | 'sent-partial' | 'send-fail' | 'send-skip';
+    lastDetail: string;
+    okCount: number;
+    failCount: number;
 }
 
 /** 通知开关。 */
@@ -86,6 +134,28 @@ interface BiliEvent {
     text: string;
 }
 
+/**
+ * 场次结束记录——每场直播结束时追加一行到 sessions.jsonl（只记事实，与通知开关 / 出口状态无关）。
+ * 用途：后续按需解析（时长统计 / 开播规律 / 对账），本期只负责落盘。
+ * 🔴 endedAt 取「检测到下播的时刻」，精度受轮询间隔约束（误差 ≤ poll.intervalSec）。
+ */
+interface SessionRecord {
+    /** 记录类型——本期只有场次结束一种。 */
+    type: 'session-end';
+    /** 房间号。 */
+    roomId: string;
+    /** 直播间地址。 */
+    url: string;
+    /** 开始时刻（ISO 8601 · 取自 B 站 live_time，UTC+8 换算后输出 Z 时区）。 */
+    startedAt: string;
+    /** 结束时刻（ISO 8601 · 检测到下播的时刻）。 */
+    endedAt: string;
+    /** 直播时长（秒）= endedAt − startedAt。 */
+    durationSec: number;
+    /** B 站场次键（live_time 原始日期串）——对账与去重用。 */
+    sessionKey: string;
+}
+
 /** 单房间运行态。 */
 interface RoomState {
     roomId: string;
@@ -112,6 +182,8 @@ interface Runtime {
     events: BiliEvent[];
     errors: string[];
     timer: ReturnType<typeof setTimeout> | null;
+    /** 累计启动次数（读 run.json 得，每次启动 +1）。 */
+    starts: number;
 }
 
 /** B 站房间信息接口返回体（只声明用到的字段——其余字段不取不用）。 */
@@ -154,6 +226,10 @@ interface RoomSummary {
     roomId: string;
     note: string;
     enabled: boolean;
+    /** 归属出口标识（空串 = 默认出口）。 */
+    targetId: string;
+    /** 归属出口显示名（默认出口 / 通道备注 / 标识）。 */
+    targetName: string;
     liveStatus: number | null;
     liveTimeText: string;
     live: boolean;
@@ -165,21 +241,60 @@ interface RoomSummary {
     nextPollAt: number;
 }
 
+/** 通道回显——Key 只出掩码，不出明文。 */
+interface TargetView {
+    id: string;
+    note: string;
+    endpoint: string;
+    keySet: boolean;
+    keyMasked: string;
+    enabled: boolean;
+}
+
+/** 出口回显——全局总闸 + 默认出口 + 通道清单。 */
+interface PublishView {
+    enabled: boolean;
+    endpoint: string;
+    keySet: boolean;
+    keyMasked: string;
+    targets: TargetView[];
+}
+
+/** 通道运行态回显——配置回显 + 进程内投递统计。 */
+interface TargetStatusView {
+    id: string;
+    note: string;
+    endpoint: string;
+    keySet: boolean;
+    enabled: boolean;
+    lastSentAt: number;
+    lastResult: string;
+    lastDetail: string;
+    okCount: number;
+    failCount: number;
+}
+
 /** 状态页整块载荷。 */
 interface StatusPayload {
     ok: boolean;
     tool: string;
     version: string;
     now: string;
+    /** 本次进程启动时刻（ISO）。 */
+    startedAt: string;
+    /** 累计启动次数（跨重启，读 run.json）。 */
+    starts: number;
     host: string;
     uptimeSec: number;
     config: {
         rooms: RoomConfig[];
         poll: PollConfig;
-        publish: { enabled: boolean; endpoint: string; keySet: boolean; keyMasked: string };
+        publish: PublishView;
         notify: NotifyConfig;
         templates: TemplateConfig;
     };
+    /** 通道运行态（首项恒为默认出口）——配置回显 + 投递统计。 */
+    targets: TargetStatusView[];
     rooms: RoomSummary[];
     events: BiliEvent[];
     errors: string[];
@@ -187,7 +302,7 @@ interface StatusPayload {
 
 // [段2] 常量与默认值
 
-const VERSION = '1.0.0';
+const VERSION = '1.3.0';
 const PORT: number = Number(process.env.BW_PORT || 7901);
 const BIND: string = process.env.BW_BIND || '127.0.0.1';
 const WEB_ROOT: string = path.join(import.meta.dirname, 'web');
@@ -195,6 +310,9 @@ const DATA_DIR: string = path.join(import.meta.dirname, 'data');
 const CONFIG_FILE: string = path.join(DATA_DIR, 'config.json');
 const STATE_FILE: string = path.join(DATA_DIR, 'state.json');
 const EVENTS_FILE: string = path.join(DATA_DIR, 'events.jsonl');
+const SESSIONS_FILE: string = path.join(DATA_DIR, 'sessions.jsonl');
+const ERRORS_FILE: string = path.join(DATA_DIR, 'errors.jsonl');
+const RUN_FILE: string = path.join(DATA_DIR, 'run.json');
 
 const LIVE_HOST = 'api.live.bilibili.com';
 const LIVE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) biliwatch/' + VERSION;
@@ -202,6 +320,9 @@ const LIVE_REFERER = 'https://live.bilibili.com/';
 const ROOM_URL = 'https://live.bilibili.com/';
 const MAX_EVENTS = 100;
 const MAX_ERRORS = 20;
+/** JSONL 日志轮转口径——单文件上限 2 MiB，保留 3 份归档（`<file>.1` … `<file>.3`）。 */
+const LOG_MAX_BYTES = 2 * 1024 * 1024;
+const LOG_KEEP = 3;
 const SCHED_TICK_MS = 1000;
 const SEND_TIMEOUT_MS = 15000;
 const BODY_LIMIT_BYTES = 262144;
@@ -209,11 +330,22 @@ const BODY_LIMIT_BYTES = 262144;
 /** B 站未开播时 live_time 的占位值。 */
 const NO_LIVE_TIME = '0000-00-00 00:00:00';
 
+/** 默认出口的标识——房间未指定归属时使用它。 */
+const DEFAULT_TARGET_ID = 'default';
+
+/** 通道清单上限（防配置膨胀；超出出声丢弃）。 */
+const MAX_TARGETS = 20;
+
 /** 默认配置——用户值深合并覆盖；rooms 为整组替换。 */
 const DEFAULT_CONFIG: BiliwatchConfig = {
     rooms: [],
     poll: { intervalSec: 30, timeoutMs: 10000, backoffMaxSec: 300 },
-    publish: { enabled: true, endpoint: 'http://127.0.0.1:8080/api/v1/channels/publish', key: '' },
+    publish: {
+        enabled: true,
+        endpoint: 'http://127.0.0.1:8080/api/v1/channels/publish',
+        key: '',
+        targets: []
+    },
     notify: { onLive: true, onOffline: true },
     templates: {
         live: '# 🔴 {name} 开播了\n\n> 📺 {title}\n\n[▶ 点击进入直播间]({url})',
@@ -229,8 +361,12 @@ const runtime: Runtime = {
     rooms: {},
     events: [],
     errors: [],
-    timer: null
+    timer: null,
+    starts: 0
 };
+
+/** 通道投递统计——键为通道标识（默认出口记 `default`）。 */
+const targetStats: Record<string, TargetStat> = {};
 
 // [段3] 基础工具——读写 / 合并 / 渲染 / 格式 / 记账
 
@@ -279,6 +415,56 @@ async function writeJsonAtomic(file: string, obj: unknown): Promise<void> {
     const tmp = file + '.tmp';
     await fsp.writeFile(tmp, JSON.stringify(obj, null, 2), 'utf8');
     await fsp.rename(tmp, file);
+}
+
+/**
+ * 文件是否存在（不存在 / 不可访问都按不存在处理）。
+ */
+async function fileExists(file: string): Promise<boolean> {
+    try {
+        await fsp.stat(file);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * JSONL 日志轮转——`file` → `file.1` → … → `file.<keep>`，最旧一份丢弃。
+ * 任一步失败即抛出，由调用方出声（不静默降级）。
+ */
+async function rotateFile(file: string, keep: number): Promise<void> {
+    for (let i = keep; i >= 1; i = i - 1) {
+        const from = i === 1 ? file : file + '.' + String(i - 1);
+        const to = file + '.' + String(i);
+        if (!(await fileExists(from))) {
+            continue;
+        }
+        if (await fileExists(to)) {
+            await fsp.unlink(to);
+        }
+        await fsp.rename(from, to);
+    }
+}
+
+/**
+ * 追加一行 JSONL——写前按大小判轮转；写失败出声（不抛、不阻塞主链路）。
+ * 🔴 失败不走 pushError（pushError 自身也走本函数，会递归），只走 stderr。
+ */
+function appendJsonLine(file: string, line: string, maxBytes: number, keep: number): void {
+    const append = function (): Promise<void> {
+        return fsp.appendFile(file, line + '\n', 'utf8');
+    };
+    fsp.stat(file).then(function (st): Promise<void> {
+        if (st.size < maxBytes) {
+            return append();
+        }
+        return rotateFile(file, keep).then(append);
+    }, function (): Promise<void> {
+        return append();
+    }).catch(function (err: unknown): void {
+        console.error('[error] 日志写入失败 ' + file + '：' + errText(err));
+    });
 }
 
 /**
@@ -431,14 +617,16 @@ function maskKey(key: string): string {
 }
 
 /**
- * 错误入台账（最近 MAX_ERRORS 条）。
+ * 错误入台账（最近 MAX_ERRORS 条）并追加落盘（重启不丢；写失败只走 stderr，避免递归）。
  */
 function pushError(msg: string): void {
-    runtime.errors.push(String(msg));
+    const text = String(msg);
+    runtime.errors.push(text);
     if (runtime.errors.length > MAX_ERRORS) {
         runtime.errors.splice(0, runtime.errors.length - MAX_ERRORS);
     }
-    console.error('[error] ' + msg);
+    console.error('[error] ' + text);
+    appendJsonLine(ERRORS_FILE, JSON.stringify({ ts: new Date().toISOString(), msg: text }), LOG_MAX_BYTES, LOG_KEEP);
 }
 
 /**
@@ -451,9 +639,7 @@ function pushEvent(type: EventType, roomId: string, text: string): void {
         runtime.events.splice(0, runtime.events.length - MAX_EVENTS);
     }
     console.log('[' + ev.ts + '] ' + type + (roomId ? ' room=' + roomId : '') + ' | ' + text);
-    fsp.appendFile(EVENTS_FILE, JSON.stringify(ev) + '\n', 'utf8').catch(function (err: unknown): void {
-        pushError('events.jsonl 写入失败：' + errText(err));
-    });
+    appendJsonLine(EVENTS_FILE, JSON.stringify(ev), LOG_MAX_BYTES, LOG_KEEP);
 }
 
 // [段4] 数据面——B 站房间信息
@@ -499,14 +685,14 @@ function fetchRoomInfo(roomId: string, timeoutMs: number): Promise<BiliRoomInfo>
 /**
  * POST 通道播报端点——返回 { status, body }。
  */
-function postPublish(cfg: BiliwatchConfig, text: string): Promise<HttpResult> {
+function postPublish(target: TargetRuntime, text: string): Promise<HttpResult> {
     return new Promise(function (resolve, reject) {
         const body = JSON.stringify({ text: text });
         let u: URL;
         try {
-            u = new URL(cfg.publish.endpoint);
+            u = new URL(target.endpoint);
         } catch {
-            reject(new Error('端点不是合法 URL：' + cfg.publish.endpoint));
+            reject(new Error('端点不是合法 URL：' + target.endpoint));
             return;
         }
         const lib = u.protocol === 'https:' ? https : http;
@@ -519,7 +705,7 @@ function postPublish(cfg: BiliwatchConfig, text: string): Promise<HttpResult> {
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Content-Length': String(Buffer.byteLength(body)),
-                'Authorization': 'Bearer ' + cfg.publish.key
+                'Authorization': 'Bearer ' + target.key
             },
             timeout: SEND_TIMEOUT_MS
         }, function (res: http.IncomingMessage) {
@@ -538,22 +724,94 @@ function postPublish(cfg: BiliwatchConfig, text: string): Promise<HttpResult> {
 }
 
 /**
- * 发送一条正文——成功 / 部分成功 / 失败都落事件（不静默）。
+ * 通道显示名——备注优先，带标识便于分辨。
  */
-async function sendText(cfg: BiliwatchConfig, text: string, roomId: string): Promise<void> {
+function targetLabel(target: TargetRuntime): string {
+    return target.note ? target.note + '(' + target.id + ')' : target.id;
+}
+
+/**
+ * 解析房间归属出口——空串 / default 走默认出口；标识未命中即报错（不静默回落）。
+ */
+function resolveTarget(cfg: BiliwatchConfig, targetId: string): TargetResolution {
+    const want = (targetId || '').trim();
+    if (!want || want === DEFAULT_TARGET_ID) {
+        return {
+            target: {
+                id: DEFAULT_TARGET_ID,
+                note: '',
+                endpoint: cfg.publish.endpoint,
+                key: cfg.publish.key,
+                enabled: cfg.publish.enabled !== false
+            },
+            error: ''
+        };
+    }
+    for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+        const t = cfg.publish.targets[i];
+        if (t.id === want) {
+            return {
+                target: { id: t.id, note: t.note, endpoint: t.endpoint, key: t.key, enabled: t.enabled !== false },
+                error: ''
+            };
+        }
+    }
+    return { target: null, error: '归属通道不存在（' + want + '）' };
+}
+
+/**
+ * 记一次通道投递结果——驱动状态页「通道状态」；影响成败计数（skip 只更新时间与结果）。
+ */
+function noteTargetResult(targetId: string, result: TargetStat['lastResult'], detail: string): void {
+    const key = targetId || DEFAULT_TARGET_ID;
+    let stat = targetStats[key];
+    if (!stat) {
+        stat = { lastSentAt: 0, lastResult: 'send-skip', lastDetail: '', okCount: 0, failCount: 0 };
+        targetStats[key] = stat;
+    }
+    stat.lastSentAt = Date.now();
+    stat.lastResult = result;
+    stat.lastDetail = detail;
+    if (result === 'sent' || result === 'sent-partial') {
+        stat.okCount = stat.okCount + 1;
+    } else if (result === 'send-fail') {
+        stat.failCount = stat.failCount + 1;
+    }
+}
+
+/**
+ * 发送一条正文——成功 / 部分成功 / 失败都落事件（不静默），事件标明实际投递目标。
+ */
+async function sendText(cfg: BiliwatchConfig, text: string, roomId: string, targetId: string): Promise<void> {
     if (cfg.publish.enabled === false) {
+        noteTargetResult(targetId, 'send-skip', '出口已禁用');
         pushEvent('send-skip', roomId, '出口已禁用，未发送');
         return;
     }
-    if (!cfg.publish.key) {
-        pushEvent('send-fail', roomId, '未配置通道 Key，未发送');
+    const resolved = resolveTarget(cfg, targetId);
+    if (resolved.target === null) {
+        noteTargetResult(targetId, 'send-fail', resolved.error);
+        pushEvent('send-fail', roomId, resolved.error + '——未发送');
         return;
     }
-    const res = await postPublish(cfg, text).catch(function (err: unknown): null {
-        pushEvent('send-fail', roomId, '发送异常：' + errText(err));
+    const target = resolved.target;
+    const label = targetLabel(target);
+    if (target.enabled === false) {
+        noteTargetResult(target.id, 'send-skip', '通道已停用');
+        pushEvent('send-skip', roomId, '通道「' + label + '」已停用，未发送');
+        return;
+    }
+    if (!target.key) {
+        noteTargetResult(target.id, 'send-fail', '未配置 Key');
+        pushEvent('send-fail', roomId, '通道「' + label + '」未配置 Key，未发送');
+        return;
+    }
+    const res = await postPublish(target, text).catch(function (err: unknown): null {
+        pushEvent('send-fail', roomId, '通道「' + label + '」发送异常：' + errText(err));
         return null;
     });
     if (res === null) {
+        noteTargetResult(target.id, 'send-fail', '发送异常');
         return;
     }
     let payload: PublishResult | null = null;
@@ -564,17 +822,47 @@ async function sendText(cfg: BiliwatchConfig, text: string, roomId: string): Pro
     }
     if (res.status === 200) {
         const n = payload && payload.delivered !== undefined ? payload.delivered : '?';
-        pushEvent('sent', roomId, '已发送（delivered=' + n + '）');
+        noteTargetResult(target.id, 'sent', 'delivered=' + String(n));
+        pushEvent('sent', roomId, '已发送（通道「' + label + '」· delivered=' + n + '）');
         return;
     }
     if (res.status === 207) {
         const d = payload ? payload.delivered : '?';
         const f = payload ? payload.failed : '?';
-        pushEvent('sent-partial', roomId, '部分送达（delivered=' + d + ' / failed=' + f + '）——逐群明细见 CH4 留档');
+        noteTargetResult(target.id, 'sent-partial', 'delivered=' + String(d) + ' / failed=' + String(f));
+        pushEvent('sent-partial', roomId, '部分送达（通道「' + label + '」· delivered=' + d + ' / failed=' + f + '）——逐群明细见 CH4 留档');
         return;
     }
     const detail = payload && payload.error ? payload.error : firstLine(res.body ? res.body : '');
-    pushEvent('send-fail', roomId, 'HTTP ' + res.status + '：' + detail);
+    noteTargetResult(target.id, 'send-fail', 'HTTP ' + String(res.status) + '：' + detail);
+    pushEvent('send-fail', roomId, '通道「' + label + '」HTTP ' + res.status + '：' + detail);
+}
+
+/**
+ * 追加一条场次结束记录——只记事实：不依赖通知开关、出口开关与发送结果。
+ * 起点无效（<=0）时按「未知起点」处理：起点取检测时刻、时长记 0，并出声告警。
+ */
+async function appendSessionRecord(st: RoomState, sessionKey: string, startedMs: number): Promise<void> {
+    const endedMs = Date.now();
+    let started = startedMs;
+    if (!started || started <= 0) {
+        started = endedMs;
+        pushError('场次记录缺少起始时刻（room=' + st.roomId + ' · 场次 ' + sessionKey + '）——时长按 0 记');
+    }
+    const rec: SessionRecord = {
+        type: 'session-end',
+        roomId: st.roomId,
+        url: ROOM_URL + st.roomId,
+        startedAt: new Date(started).toISOString(),
+        endedAt: new Date(endedMs).toISOString(),
+        durationSec: Math.max(0, Math.round((endedMs - started) / 1000)),
+        sessionKey: sessionKey
+    };
+    try {
+        await fsp.appendFile(SESSIONS_FILE, JSON.stringify(rec) + '\n', 'utf8');
+    } catch (err) {
+        pushError('sessions.jsonl 写入失败（room=' + st.roomId + '）：' + errText(err));
+    }
 }
 
 // [段6] 状态机——场次跃迁判定
@@ -645,6 +933,29 @@ async function saveState(): Promise<void> {
 }
 
 /**
+ * 累计启动次数——读 run.json 递增落盘（读失败按首次计并出声，写失败出声）。
+ * 用途：状态页可见「这是第几次启动」——崩溃重启频繁时一眼看出。
+ */
+async function bumpRunCount(): Promise<number> {
+    const prev = asRecord(await readJson(RUN_FILE, runtime.errors));
+    const starts = Number(prev['starts']) || 0;
+    const firstRaw = prev['firstStartAt'];
+    const first = typeof firstRaw === 'string' && firstRaw ? firstRaw : new Date().toISOString();
+    const next = starts + 1;
+    try {
+        await writeJsonAtomic(RUN_FILE, {
+            version: VERSION,
+            starts: next,
+            firstStartAt: first,
+            lastStartAt: new Date().toISOString()
+        });
+    } catch (err) {
+        pushError('run.json 写入失败：' + errText(err));
+    }
+    return next;
+}
+
+/**
  * 轮询单个房间——取数失败退避并出声；成功则判场次跃迁。
  * 🔴 场次键 = live_time（开播日期串）——同场次内不变，天然去重；
  *    live_status 非 1（未开播 / 轮播）一律视为非开播，离开即场次结束。
@@ -702,6 +1013,7 @@ async function pollRoom(roomCfg: RoomConfig): Promise<void> {
             await notifyTransition(roomCfg, st, 'live', 0);
         } else {
             const since = st.liveSince || parseBiliTime(prev);
+            await appendSessionRecord(st, prev, since);
             await notifyTransition(roomCfg, st, 'offline', since);
             st.liveSince = 0;
         }
@@ -735,7 +1047,7 @@ async function notifyTransition(roomCfg: RoomConfig, st: RoomState, kind: Transi
         return;
     }
     pushEvent(kind, st.roomId, '状态跃迁 → ' + firstLine(text));
-    await sendText(cfg, text, st.roomId);
+    await sendText(cfg, text, st.roomId, roomCfg.targetId || '');
 }
 
 // [段7] 调度
@@ -877,10 +1189,12 @@ function normalizeIncoming(user: unknown, current: BiliwatchConfig | null): Norm
             }
             seen[rid] = true;
             const noteRaw = item['note'];
+            const tgtRaw = item['targetId'];
             rooms.push({
                 roomId: rid,
                 note: noteRaw === undefined || noteRaw === null ? '' : String(noteRaw).slice(0, 40),
-                enabled: item['enabled'] !== false
+                enabled: item['enabled'] !== false,
+                targetId: tgtRaw === undefined || tgtRaw === null ? '' : String(tgtRaw).trim().slice(0, 40)
             });
         }
         cfg.rooms = rooms;
@@ -917,6 +1231,65 @@ function normalizeIncoming(user: unknown, current: BiliwatchConfig | null): Norm
                 cfg.publish.key = k;
             }
         }
+
+        // 通道清单——整组替换；标识非法 / 重复自动改名并出声，Key 与默认出口同规（空串 / 掩码 = 未修改）。
+        const rawTargets = pub['targets'];
+        if (Array.isArray(rawTargets)) {
+            const oldById: Record<string, TargetConfig> = {};
+            for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+                oldById[cfg.publish.targets[i].id] = cfg.publish.targets[i];
+            }
+            const seenT: Record<string, boolean> = {};
+            const targets: TargetConfig[] = [];
+            for (let i = 0; i < rawTargets.length; i = i + 1) {
+                if (targets.length >= MAX_TARGETS) {
+                    warnings.push('通道超过上限 ' + MAX_TARGETS + ' 个，多出的已丢弃');
+                    break;
+                }
+                const item = asRecord(rawTargets[i]);
+                const idRaw = item['id'] === undefined || item['id'] === null ? '' : String(item['id']).trim();
+                let tid = idRaw;
+                if (!/^[A-Za-z0-9_-]{1,40}$/.test(tid)) {
+                    tid = 'target' + String(i + 1);
+                    warnings.push('通道标识非法，已改为：' + tid + (idRaw ? '（原值 ' + idRaw + '）' : '（原值空）'));
+                }
+                if (tid === DEFAULT_TARGET_ID || seenT[tid]) {
+                    tid = tid + '_' + String(i + 1);
+                    warnings.push('通道标识重复或占用默认名，已改为：' + tid);
+                }
+                seenT[tid] = true;
+                const tEpRaw = item['endpoint'];
+                let endpoint = cfg.publish.endpoint;
+                if (typeof tEpRaw === 'string' && tEpRaw.trim()) {
+                    const ep = tEpRaw.trim();
+                    if (/^https?:\/\//.test(ep)) {
+                        endpoint = ep;
+                    } else {
+                        warnings.push('通道 ' + tid + ' 端点须以 http(s):// 开头，已用默认端点');
+                    }
+                }
+                const tKeyRaw = item['key'];
+                const oldKey = oldById[idRaw] === undefined ? '' : oldById[idRaw].key;
+                let key = oldKey;
+                if (typeof tKeyRaw === 'string') {
+                    const k = tKeyRaw.trim();
+                    if (k !== '' && k.indexOf('*') < 0) {
+                        key = k;
+                    }
+                }
+                const tNoteRaw = item['note'];
+                targets.push({
+                    id: tid,
+                    note: tNoteRaw === undefined || tNoteRaw === null ? '' : String(tNoteRaw).slice(0, 40),
+                    endpoint: endpoint,
+                    key: key,
+                    enabled: item['enabled'] !== false
+                });
+            }
+            cfg.publish.targets = targets;
+        } else if (rawTargets !== undefined) {
+            warnings.push('publish.targets 不是数组，已忽略');
+        }
     }
 
     const notifyRaw = src['notify'];
@@ -938,7 +1311,37 @@ function normalizeIncoming(user: unknown, current: BiliwatchConfig | null): Norm
             cfg.templates.offline = offTpl.slice(0, 500);
         }
     }
+
+    // 归属校验——房间指向不存在的通道即出声并回落到默认出口（不留悬空引用）。
+    const known: Record<string, boolean> = {};
+    for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+        known[cfg.publish.targets[i].id] = true;
+    }
+    for (let i = 0; i < cfg.rooms.length; i = i + 1) {
+        const wantId = cfg.rooms[i].targetId;
+        if (wantId && wantId !== DEFAULT_TARGET_ID && !known[wantId]) {
+            warnings.push('房间 ' + cfg.rooms[i].roomId + ' 的归属通道不存在（' + wantId + '），已回落到默认出口');
+            cfg.rooms[i].targetId = '';
+        }
+    }
     return { config: cfg, warnings: warnings };
+}
+
+/**
+ * 归属出口显示名——默认出口 / 通道备注 / 通道标识。
+ */
+function targetDisplayName(cfg: BiliwatchConfig, targetId: string): string {
+    const want = targetId || '';
+    if (!want || want === DEFAULT_TARGET_ID) {
+        return '默认出口';
+    }
+    for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+        const t = cfg.publish.targets[i];
+        if (t.id === want) {
+            return t.note ? t.note : t.id;
+        }
+    }
+    return want;
 }
 
 /**
@@ -954,6 +1357,8 @@ function statusPayload(): StatusPayload {
             roomId: String(roomCfg.roomId),
             note: roomCfg.note || '',
             enabled: roomCfg.enabled !== false,
+            targetId: roomCfg.targetId || '',
+            targetName: targetDisplayName(cfg, roomCfg.targetId || ''),
             liveStatus: st ? st.liveStatus : null,
             liveTimeText: st ? st.liveTimeText : '',
             live: !!st && st.sessionKey !== undefined && st.sessionKey !== '',
@@ -965,11 +1370,47 @@ function statusPayload(): StatusPayload {
             nextPollAt: st ? st.nextPollAt : 0
         });
     }
+    const targetViews: TargetView[] = [];
+    for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+        const t = cfg.publish.targets[i];
+        targetViews.push({
+            id: t.id,
+            note: t.note,
+            endpoint: t.endpoint,
+            keySet: !!t.key,
+            keyMasked: maskKey(t.key),
+            enabled: t.enabled !== false
+        });
+    }
+    // 通道运行态——首项恒为默认出口（房间未指定归属即走它）。
+    const targetStatus: TargetStatusView[] = [];
+    const pushStatus = function (id: string, note: string, endpoint: string, keySet: boolean, enabled: boolean): void {
+        const stat = targetStats[id];
+        targetStatus.push({
+            id: id,
+            note: note,
+            endpoint: endpoint,
+            keySet: keySet,
+            enabled: enabled,
+            lastSentAt: stat ? stat.lastSentAt : 0,
+            lastResult: stat ? stat.lastResult : '',
+            lastDetail: stat ? stat.lastDetail : '',
+            okCount: stat ? stat.okCount : 0,
+            failCount: stat ? stat.failCount : 0
+        });
+    };
+    pushStatus(DEFAULT_TARGET_ID, '默认出口', cfg.publish.endpoint, !!cfg.publish.key, cfg.publish.enabled !== false);
+    for (let i = 0; i < cfg.publish.targets.length; i = i + 1) {
+        const t = cfg.publish.targets[i];
+        pushStatus(t.id, t.note || t.id, t.endpoint, !!t.key, t.enabled !== false);
+    }
     return {
         ok: true,
         tool: 'biliwatch',
         version: VERSION,
         now: new Date().toISOString(),
+        startedAt: new Date(startedAt).toISOString(),
+        starts: runtime.starts,
         host: os.hostname(),
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
         config: {
@@ -979,11 +1420,13 @@ function statusPayload(): StatusPayload {
                 enabled: cfg.publish.enabled !== false,
                 endpoint: cfg.publish.endpoint,
                 keySet: !!cfg.publish.key,
-                keyMasked: maskKey(cfg.publish.key)
+                keyMasked: maskKey(cfg.publish.key),
+                targets: targetViews
             },
             notify: cfg.notify,
             templates: cfg.templates
         },
+        targets: targetStatus,
         rooms: rooms,
         events: runtime.events.slice(-40).reverse(),
         errors: runtime.errors.slice(-MAX_ERRORS)
@@ -1087,13 +1530,22 @@ const server = http.createServer(async function (req: http.IncomingMessage, res:
             const body = asRecord(user);
             const textRaw = body['text'];
             const text = typeof textRaw === 'string' && textRaw ? textRaw.slice(0, 500) : 'biliwatch 测试消息——通道链路正常。';
+            const tidRaw = body['targetId'];
+            const targetId = typeof tidRaw === 'string' ? tidRaw.trim() : '';
             const cfg = runtime.config;
             if (cfg === null) {
                 sendJson(res, 503, { ok: false, error: '服务尚未载入配置' });
                 return;
             }
-            await sendText(cfg, text, '(test)');
-            sendJson(res, 200, { ok: true, text: text, events: runtime.events.slice(-5).reverse() });
+            await sendText(cfg, text, '(test)', targetId);
+            const resolved = resolveTarget(cfg, targetId);
+            sendJson(res, 200, {
+                ok: true,
+                text: text,
+                targetId: targetId || DEFAULT_TARGET_ID,
+                targetName: resolved.target === null ? '' : targetLabel(resolved.target),
+                events: runtime.events.slice(-5).reverse()
+            });
             return;
         }
         await serveStatic(res, url);
@@ -1110,6 +1562,7 @@ const server = http.createServer(async function (req: http.IncomingMessage, res:
  */
 async function main(): Promise<void> {
     await fsp.mkdir(DATA_DIR, { recursive: true });
+    runtime.starts = await bumpRunCount();
     const loaded = await readJson(CONFIG_FILE, runtime.errors);
     const cfg = mergeConfig(DEFAULT_CONFIG, loaded);
     runtime.config = cfg;
@@ -1123,7 +1576,7 @@ async function main(): Promise<void> {
         console.log('biliwatch v' + VERSION + ' listening on ' + BIND + ':' + PORT);
         console.log('data: ' + DATA_DIR);
     });
-    pushEvent('service', '', '服务启动 v' + VERSION + '（' + BIND + ':' + PORT + '，' + cfg.rooms.length + ' 房间）');
+    pushEvent('service', '', '服务启动 v' + VERSION + '（第 ' + runtime.starts + ' 次 · ' + BIND + ':' + PORT + '，' + cfg.rooms.length + ' 房间）');
     runtime.timer = setTimeout(onTick, SCHED_TICK_MS);
 }
 
@@ -1180,7 +1633,8 @@ async function runSelfCheck(): Promise<void> {
         const st = await httpGet(PORT, '/api/status');
         const payload = JSON.parse(st.body) as StatusPayload;
         console.log('selfcheck /api/status → HTTP ' + st.status + ' · rooms=' + payload.rooms.length +
-            ' · keySet=' + payload.config.publish.keySet + ' · events=' + payload.events.length);
+            ' · keySet=' + payload.config.publish.keySet + ' · targets=' + payload.targets.length +
+            ' · starts=' + payload.starts + ' · events=' + payload.events.length);
         // 可选探针：--room <roomId> 打一次真实取数（只读——不写配置、不发消息）。
         const ri = process.argv.indexOf('--room');
         if (ri >= 0 && process.argv[ri + 1]) {
