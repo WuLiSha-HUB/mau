@@ -1382,6 +1382,98 @@ namespace CatHome4.Core.Tests
             Assert.Equal(1, errorCount);
             Assert.Contains("ERR|", payload);
         }
+        /// <summary>
+        /// A414 错误态置位——LLM 错误中止后 BuildStateEntry 投影 errState=true + errSince&gt;0（多猫页红色卡片数据源）。
+        /// </summary>
+        [Fact]
+        public void A414_ErrState_SetOnAbort()
+        {
+            MockLlm llm = new MockLlm();
+            llm.FailTimes = 1;
+            CH4.ChatSession session = CreateSession(llm);
+            session.PostUserMessage("错误态置位测试");
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle);
+            Dictionary<string, object> entry = session.BuildStateEntry();
+            Assert.True((bool)entry["errState"]);
+            Assert.True((long)entry["errSince"] > 0);
+        }
+        /// <summary>
+        /// A414 错误态清除——错误中止后用户重发成功、本轮正常结算，errState 归 false 且 errSince 归零。
+        /// </summary>
+        [Fact]
+        public void A414_ErrState_ClearedAfterNormalRound()
+        {
+            MockLlm llm = new MockLlm();
+            llm.FailTimes = 1;
+            llm.ReplyText = "恢复成功";
+            CH4.ChatSession session = CreateSession(llm);
+            session.PostUserMessage("第一轮失败");
+            PumpUntilIdle(session);
+            Dictionary<string, object> entryFail = session.BuildStateEntry();
+            Assert.True((bool)entryFail["errState"]);
+            session.PostUserMessage("第二轮成功");
+            PumpUntilIdle(session);
+            Dictionary<string, object> entryOk = session.BuildStateEntry();
+            Assert.False((bool)entryOk["errState"]);
+            Assert.Equal(0L, (long)entryOk["errSince"]);
+        }
+        /// <summary>把错误态计时锚回拨到 5 分钟前——A418 用例专用（真实等待不可行）。</summary>
+        /// <param name="session">会话</param>
+        private static void BackdateErrSince(CH4.ChatSession session)
+        {
+            System.Reflection.FieldInfo f = typeof(CH4.ChatSession).GetField("_errSince", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            f.SetValue(session, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 300001);
+        }
+        /// <summary>
+        /// A418 自动重连判据——纯函数边界：无错误态 / 未满 5 分钟 / 满 5 分钟。
+        /// </summary>
+        [Fact]
+        public void A418_ShouldAutoRetry_Boundary()
+        {
+            long now = 1796615000000;
+            Assert.False(CH4.ChatSession.ShouldAutoRetry(0, now));
+            Assert.False(CH4.ChatSession.ShouldAutoRetry(now - 299999, now));
+            Assert.True(CH4.ChatSession.ShouldAutoRetry(now - 300000, now));
+        }
+        /// <summary>
+        /// A418 自动重连触发——开关开 + 错误态满 5 分钟：Idle 泵自动续推一次（不追加消息），成功即清错误态。
+        /// </summary>
+        [Fact]
+        public void A418_AutoRetry_TriggersAfterInterval()
+        {
+            MockLlm llm = new MockLlm();
+            llm.FailTimes = 1;
+            llm.ReplyText = "自动恢复成功";
+            CH4.ChatSession session = CreateSession(llm);
+            session.SetAutoRetryOnError(true);
+            session.PostUserMessage("自动重连测试");
+            PumpUntilIdle(session);
+            Assert.True((bool)session.BuildStateEntry()["errState"]);
+            Assert.Equal(1, llm.CallCount);
+            BackdateErrSince(session);
+            PumpUntilIdle(session);
+            Assert.Equal(2, llm.CallCount);
+            Assert.False((bool)session.BuildStateEntry()["errState"]);
+            Assert.Contains("自动恢复成功", GetLastAssistantText(session));
+        }
+        /// <summary>
+        /// A418 默认关——未开开关时到点也不发起续推（负例对照：同一条件、开关关，请求次数不增、错误态保留）。
+        /// </summary>
+        [Fact]
+        public void A418_AutoRetry_DefaultOff()
+        {
+            MockLlm llm = new MockLlm();
+            llm.FailTimes = 1;
+            CH4.ChatSession session = CreateSession(llm);
+            session.PostUserMessage("默认关测试");
+            PumpUntilIdle(session);
+            Assert.True((bool)session.BuildStateEntry()["errState"]);
+            BackdateErrSince(session);
+            PumpUntilIdle(session);
+            Assert.Equal(1, llm.CallCount);
+            Assert.True((bool)session.BuildStateEntry()["errState"]);
+        }
 
         /// <summary>
         /// A55 重试落盘——同一重试序列原位更新（一块不堆叠）；恢复后终态 resolved。

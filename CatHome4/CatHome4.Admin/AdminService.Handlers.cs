@@ -416,6 +416,7 @@ namespace CatHome4.Admin
                 dbLibsAvailable = dbLibsAvailable,
                 allPacks = BuildAllPacks(),
                 userInjectIdleOnly = cfg.UserInjectIdleOnly,
+                autoRetryOnError = cfg.AutoRetryOnError,
                 reasoningEffort = cfg.ReasoningEffort,
                 appearanceId = cfg.AppearanceId,
                 themeColor = cfg.ThemeColor,
@@ -494,6 +495,7 @@ namespace CatHome4.Admin
             bool dbLibsPresent = false;
             bool enabledRootsPresent = false;
             bool userInjectIdleOnlyPresent = false;
+            bool autoRetryOnErrorPresent = false;
             bool reasoningEffortPresent = false;
             bool appearanceIdPresent = false;
             bool themeColorPresent = false;
@@ -511,6 +513,7 @@ namespace CatHome4.Admin
             string toolNames = "";
             string reasoningEffort = "";
             bool userInjectIdleOnly = false;
+            bool autoRetryOnError = false;
             string appearanceIdValue = "";
             int themeColorValue = 0;
             bool themeColorFormError = false;
@@ -532,6 +535,7 @@ namespace CatHome4.Admin
                     toolNamesPresent = root.TryGetProperty("toolNames", out probeEl);
                     enabledRootsPresent = root.TryGetProperty("enabledRoots", out probeEl);
                     userInjectIdleOnlyPresent = root.TryGetProperty("userInjectIdleOnly", out probeEl);
+                    autoRetryOnErrorPresent = root.TryGetProperty("autoRetryOnError", out probeEl);
                     reasoningEffortPresent = root.TryGetProperty("reasoningEffort", out probeEl);
                     appearanceIdPresent = root.TryGetProperty("appearanceId", out probeEl);
                     themeColorPresent = root.TryGetProperty("themeColor", out probeEl);
@@ -559,6 +563,7 @@ namespace CatHome4.Admin
                         return Results.Json(new { ok = false, error = toolNamesFormError });
                     }
                     userInjectIdleOnly = GetBoolProp(root, "userInjectIdleOnly");
+                    autoRetryOnError = GetBoolProp(root, "autoRetryOnError");
                     reasoningEffort = GetJsonString(root, "reasoningEffort");
                     appearanceIdValue = GetJsonString(root, "appearanceId");
                     // A381——猫级 QQ 渠道四字段取值（qqbotGroups：渠道白名单，群别名 / 群名 / OpenID）
@@ -743,6 +748,11 @@ namespace CatHome4.Admin
             if (userInjectIdleOnlyPresent)
             {
                 cfg.UserInjectIdleOnly = userInjectIdleOnly;
+            }
+            // A418——错误态自动重连开关（字段级合并：缺省保留旧值）
+            if (autoRetryOnErrorPresent)
+            {
+                cfg.AutoRetryOnError = autoRetryOnError;
             }
             if (reasoningEffortPresent)
             {

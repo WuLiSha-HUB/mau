@@ -65,6 +65,9 @@ namespace CatHome4.Admin
             /// <summary>人工输入空闲注入开关——cat.cfg 持久化（A219-3；true=人工输入仅在 Idle 时推送）</summary>
             public bool UserInjectIdleOnly;
 
+            /// <summary>错误态自动重连开关——cat.cfg 持久化（A418；true=LLM 错误中止后每满 5 分钟自动续推，不限次）</summary>
+            public bool AutoRetryOnError;
+
             /// <summary>思考强度覆盖——cat.cfg 持久化（A234；空=跟随全局 llm.reasoning_effort；low/high/max）</summary>
             public string ReasoningEffort;
 
@@ -124,6 +127,9 @@ namespace CatHome4.Admin
 
             /// <summary>人工输入空闲注入开关——缺省 false（=现状：人工输入可轮内插入）</summary>
             public bool UserInjectIdleOnly { get; set; }
+
+            /// <summary>错误态自动重连开关——缺省 false（A418：LLM 错误中止后每满 5 分钟自动续推，不限次）</summary>
+            public bool AutoRetryOnError { get; set; }
 
             /// <summary>思考强度覆盖——空=跟随全局（llm.reasoning_effort）；low/high/max</summary>
             public string ReasoningEffort { get; set; }
@@ -309,6 +315,7 @@ namespace CatHome4.Admin
                     data.Packs = GetStringArrayProp(root, "packs");
                     data.DbLibs = GetStringArrayProp(root, "dbLibs");
                     data.UserInjectIdleOnly = GetBoolProp(root, "userInjectIdleOnly");
+                    data.AutoRetryOnError = GetBoolProp(root, "autoRetryOnError");
                     data.ReasoningEffort = GetStringProp(root, "reasoningEffort");
                     data.AppearanceId = GetStringProp(root, "appearanceId");
                     data.ThemeColor = GetIntProp(root, "themeColor");
@@ -343,6 +350,7 @@ namespace CatHome4.Admin
             data.InjectList = cat.InjectList;
             data.Packs = cat.Packs;
             data.UserInjectIdleOnly = cat.UserInjectIdleOnly;
+            data.AutoRetryOnError = cat.AutoRetryOnError;
             data.ReasoningEffort = cat.ReasoningEffort;
             data.AppearanceId = cat.AppearanceId.ToString("D");
             data.ThemeColor = cat.ThemeColor;
@@ -552,6 +560,7 @@ namespace CatHome4.Admin
                 packs = data.Packs,
                 dbLibs = data.DbLibs,
                 userInjectIdleOnly = data.UserInjectIdleOnly,
+                autoRetryOnError = data.AutoRetryOnError,
                 appearanceId = data.AppearanceId,
                 reasoningEffort = data.ReasoningEffort,
                 themeColor = data.ThemeColor,
@@ -611,6 +620,7 @@ namespace CatHome4.Admin
                 // 授权面原始串——实时解析输入（改配置即改内存；design-ch4-tools §三·十一）
                 _chatBridge.DefaultToolNames = toolNames;
                 _chatBridge.DefaultSession.SetUserInjectIdleOnly(cfg.UserInjectIdleOnly);
+                _chatBridge.DefaultSession.SetAutoRetryOnError(cfg.AutoRetryOnError);
                 _chatBridge.DefaultSession.SetRoundSummary(ResolveEffectiveRoundSummary("majordomo"));
                 _chatBridge.DefaultSession.SetPetKind(ResolveEffectivePetKind("majordomo"));
                 // A230 显示名立即刷新（改配置即改内存；空值保持原值）
@@ -649,9 +659,11 @@ namespace CatHome4.Admin
             cat.ToolNames = toolNames;
             cat.ToolSpecs = specs;
             cat.UserInjectIdleOnly = cfg.UserInjectIdleOnly;
+            cat.AutoRetryOnError = cfg.AutoRetryOnError;
             if (cat.Session != null)
             {
                 cat.Session.SetUserInjectIdleOnly(cfg.UserInjectIdleOnly);
+                cat.Session.SetAutoRetryOnError(cfg.AutoRetryOnError);
             }
             cat.AppearanceId = ResolveAppearanceId(cfg);
             cat.ThemeColor = cfg.ThemeColor;

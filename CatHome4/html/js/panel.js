@@ -309,8 +309,6 @@ function updateCatCard(entry, cat) {
     // 运行态切换——态名 / 圆点 / 按钮显隐（状态未变则整块跳过）
     var running = !!cat.running;
     if (p.running !== running) {
-        // A298——运行中底图（从下往上绿色渐变 + 提亮描边）
-        entry.el.className = 'cat-card' + (running ? ' is-running' : '');
         r.rs.style.display = running ? '' : 'none';
         r.dot.className = 'cat-dot' + (running ? ' on' : '');
         r.openBtn.style.display = running ? '' : 'none';
@@ -320,8 +318,14 @@ function updateCatCard(entry, cat) {
         p.running = running;
         p.runState = undefined;   // 态名随运行态重置，强制下一段刷新
     }
+    // A414 卡片底色——运行中绿渐变 + 错误态红渐变（is-err 规则覆盖 is-running；两者独立变化）
+    var isErr = !!cat.errState;
+    var cardCls = 'cat-card' + (running ? ' is-running' : '') + (isErr ? ' is-err' : '');
+    if (p.cardCls !== cardCls) { entry.el.className = cardCls; p.cardCls = cardCls; }
     if (running) {
         var rsName = cat.runState || 'idle';
+        // A414 空闲且错误在挂时显示 err（运行中仍显示实际态名——恢复过程可见）
+        if (isErr && rsName === 'idle') { rsName = 'err'; }
         if (p.runState !== rsName) {
             r.rs.textContent = rsName;
             r.rs.className = 'cat-runstate ' + rsName;

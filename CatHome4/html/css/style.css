@@ -66,6 +66,9 @@ h2 { font-size: var(--ch-fs-strong); color: var(--ch-title); margin: 10px 12px 6
 /* 运行中底图（A298）——从下往上的绿色渐变 + 提亮描边；色值全走令牌，浓淡由层 opacity 控制 */
 .cat-card.is-running::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--ch-ok); opacity: 0.35; pointer-events: none; }
 .cat-card.is-running::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 65%; background: linear-gradient(to top, var(--ch-ok) 0%, transparent 100%); opacity: 0.13; pointer-events: none; }
+/* 错误态底图（A414）——红色渐变 + 描边；规则置于 is-running 之后，同特异性后者胜，红覆盖绿 */
+.cat-card.is-err::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--ch-err); opacity: 0.45; pointer-events: none; }
+.cat-card.is-err::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 65%; background: linear-gradient(to top, var(--ch-err) 0%, transparent 100%); opacity: 0.15; pointer-events: none; }
 /* 无会话提示（A298）——真停后会话态参数不可得，参数行整体收起，此处给一句说明 */
 .cat-foot-hint { color: var(--ch-fg-faint); font-size: var(--ch-fs-sub); margin-top: 2px; }
 .cat-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -97,6 +100,7 @@ h2 { font-size: var(--ch-fs-strong); color: var(--ch-title); margin: 10px 12px 6
 .cat-runstate.tool { color: var(--ch-state-tool); }
 .cat-runstate.run { color: var(--ch-state-run); }
 .cat-runstate.reply { color: var(--ch-state-reply); }
+.cat-runstate.err { color: var(--ch-err); }
 .cat-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ch-fg-faint); flex: none; }
 .cat-dot.on { background: var(--ch-ok); }
 .cat-ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: calc(10px + var(--ch-fs-body) / 2); }

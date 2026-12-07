@@ -738,6 +738,24 @@ namespace CatHome4.Admin
                     return "cat.cfg.set | userInjectIdleOnly 非法值: " + value + "（true/false）";
                 }
             }
+            else if (field == "autoRetryOnError")
+            {
+                // A418——错误态自动重连（true=LLM 错误中止后每 5 分钟自动续推，不限次）
+                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.AutoRetryOnError = true;
+                    applied = "autoRetryOnError=true";
+                }
+                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.AutoRetryOnError = false;
+                    applied = "autoRetryOnError=false";
+                }
+                else
+                {
+                    return "cat.cfg.set | autoRetryOnError 非法值: " + value + "（true/false）";
+                }
+            }
             else if (field == "reasoningEffort")
             {
                 // A234——思考强度覆盖（空=跟随全局）；白名单 low/high/max
@@ -1307,6 +1325,7 @@ namespace CatHome4.Admin
                 string[] injectList = new string[0];
                 string[] packs = new string[0];
                 bool userInjectIdleOnly = false;
+                bool autoRetryOnError = false;
                 string reasoningEffort = "";
                 Guid appearanceId = Guid.Empty;
                 int themeColor = 0;
@@ -1339,6 +1358,7 @@ namespace CatHome4.Admin
                         packs = cfgData.Packs;
                     }
                     userInjectIdleOnly = cfgData.UserInjectIdleOnly;
+                    autoRetryOnError = cfgData.AutoRetryOnError;
                     if (cfgData.ReasoningEffort != null)
                     {
                         reasoningEffort = cfgData.ReasoningEffort;
@@ -1391,6 +1411,7 @@ namespace CatHome4.Admin
                 meta.InjectList = injectList;
                 meta.Packs = packs;
                 meta.UserInjectIdleOnly = userInjectIdleOnly;
+                meta.AutoRetryOnError = autoRetryOnError;
                 meta.ReasoningEffort = reasoningEffort;
                 meta.AppearanceId = appearanceId;
                 meta.ThemeColor = themeColor;
@@ -1490,6 +1511,7 @@ namespace CatHome4.Admin
                 session.AttachEnvInfo(() => BuildEnvInfoProvider());
                 session.AttachRoundNotify(NotifyBalloon);
                 session.SetUserInjectIdleOnly(cat.UserInjectIdleOnly);
+                session.SetAutoRetryOnError(cat.AutoRetryOnError);
                 session.SetRoundSummary(cat.RoundSummary);
                 session.SetPetKind(petKind);
                 // [段3b] 视图面 / 元数据面——读盘恢复（A201 会话元数据：实例 ID / 创建时刻 / 两级 token 累计 + A202 请求边界态；文件缺失走首建）

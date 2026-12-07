@@ -33,6 +33,7 @@ function openCatCfg(catId, name) {
             renderApiOptions(d.apiOptions || [], d.apiConfigId || '');
             renderAppearanceOptions(d.appearanceOptions || [], d.appearanceId || '');
             document.getElementById('catCfgIdleOnly').checked = !!d.userInjectIdleOnly;
+            document.getElementById('catCfgAutoRetry').checked = !!d.autoRetryOnError;
             renderEffortOptions(d.reasoningEffort || '', d.defaultReasoningEffort || '');
             renderThemeColorOptions(d.themeColor || 0);
             document.getElementById('catCfgName').value = d.displayName || '';
@@ -476,6 +477,7 @@ function saveCatCfg() {
         injectList: catCfgInjectList,
         packs: collectPackChecks(),
         userInjectIdleOnly: document.getElementById('catCfgIdleOnly').checked,
+        autoRetryOnError: document.getElementById('catCfgAutoRetry').checked,
         appearanceId: document.getElementById('catCfgAppearance').value,
         reasoningEffort: document.getElementById('catCfgEffort').value,
         themeColor: themeColor,

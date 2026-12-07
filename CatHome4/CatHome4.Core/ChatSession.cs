@@ -297,6 +297,10 @@ namespace CH4
 
         /// <summary>当前态开始时间戳——Stopwatch.GetTimestamp</summary>
         private long _phaseStartTick;
+        /// <summary>错误态——上轮因 LLM 错误中止（A414 粘性结果态：成功结算一轮 / 新建会话才清除；多猫页红色卡片数据源）</summary>
+        private bool _errState;
+        /// <summary>错误态开始时刻——Unix 毫秒（A418 自动重连计时锚；0=无错误态）</summary>
+        private long _errSince;
 
         /// <summary>七态累计毫秒——idle/wait/link/think/tool/run/reply（态切换结算；idle 恒 0——空闲不计时）</summary>
         private long[] _phaseAccumMs = new long[PhaseCount];
@@ -390,6 +394,12 @@ namespace CH4
         private long _pendingSeq;
         /// <summary>人工输入空闲注入开关——true=人工输入仅在 Idle 时推送（轮内不插）；sys 不受影响（cat.cfg userInjectIdleOnly）</summary>
         private bool _userInjectIdleOnly;
+        /// <summary>错误态自动重连开关——true=LLM 错误中止后每满 5 分钟自动续推一次（不限次，成功结算即恢复；cat.cfg autoRetryOnError，默认关）</summary>
+        private bool _autoRetryOnError;
+        /// <summary>错误态自动重连计数——连续自动重连次数（日志可见；成功结算归零）</summary>
+        private int _errRetryCount;
+        /// <summary>错误态自动重连间隔——固定 5 分钟（A418）</summary>
+        private const long AutoRetryIntervalMs = 300000;
         /// <summary>轮末总结开关——值源=外观配置池条目字段（A244 迁入；无生效外观=关）；关则轮末零成本跳过</summary>
         private bool _roundSummaryEnabled;
         /// <summary>桌宠种类——值源=外观配置池条目字段（A245/A251；空 = 无桌宠，前端按空值渲染不显示）</summary>
@@ -453,6 +463,60 @@ namespace CH4
         public void SetUserInjectIdleOnly(bool value)
         {
             _userInjectIdleOnly = value;
+        }
+        /// <summary>设置错误态自动重连开关——catcfg.apply 即时应用（cat.cfg autoRetryOnError，A418）。</summary>
+        /// <param name="value">true=错误中止后每满 5 分钟自动续推一次（不限次；成功结算即恢复）</param>
+        public void SetAutoRetryOnError(bool value)
+        {
+            _autoRetryOnError = value;
+        }
+        /// <summary>自动重连判据——错误态计时锚满 5 分钟（纯函数，A418 间隔固定；errSince 0=无错误态即假）。</summary>
+        /// <param name="errSince">错误态开始时刻（Unix 毫秒，0=无错误态）</param>
+        /// <param name="nowMs">当前时刻（Unix 毫秒）</param>
+        /// <returns>true=应发起自动续推</returns>
+        internal static bool ShouldAutoRetry(long errSince, long nowMs)
+        {
+            if (errSince <= 0)
+            {
+                return false;
+            }
+            return nowMs - errSince >= AutoRetryIntervalMs;
+        }
+        /// <summary>
+        /// 错误态自动重连——判据命中即用当前前文续推一次（A418：间隔 5 分钟 · 不限次 · 成功结算由 CloseRound 清错误态）。
+        /// 每次发起前移计时锚（失败由 AbortRoundError 重设，下一次仍按 5 分钟计）。
+        /// </summary>
+        /// <returns>true=已发起续推（本轮已离开 Idle）</returns>
+        private bool TryAutoRetryAfterError()
+        {
+            long errSince;
+            bool errState = GetErrState(out errSince);
+            if (!errState)
+            {
+                return false;
+            }
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!ShouldAutoRetry(errSince, nowMs))
+            {
+                return false;
+            }
+            if (IsHostRestarting())
+            {
+                return false;
+            }
+            if (_context.GetMessageCount() == 0)
+            {
+                // 防御——错误态由失败轮产生，前文必非空；空则放弃并出声（不静默空转）
+                LogStore.Add("CatHome4", 2, "错误态自动重连跳过——前文为空: cat=" + _catKey, "CHAT");
+                return false;
+            }
+            _errRetryCount = _errRetryCount + 1;
+            LogStore.Add("CatHome4", 1, "错误态自动重连（第 " + _errRetryCount.ToString() + " 次）——5 分钟到期，用当前前文续推: cat=" + _catKey, "CHAT");
+            _viewStore.AppendNotice("错误态自动重连（第 " + _errRetryCount.ToString() + " 次）——尝试用当前前文恢复", ViewTimestamp());
+            // 计时锚前移到本次发起时刻——成功由 CloseRound 清错误态，失败由 AbortRoundError 重设
+            SetErrState();
+            StartContinueRound();
+            return true;
         }
 
         /// <summary>设置轮末总结开关——catcfg.apply 即时应用（A244 起值源=外观配置池条目）。</summary>
@@ -668,6 +732,8 @@ namespace CH4
             _usagePrompt = 0;
             _usageCompletion = 0;
             _usageCacheHit = 0;
+            // A414 错误态清除——新会话从干净态起算
+            ClearErrState();
             // 元数据落盘——新会话初始态（contextCount / chars 取当前注入后的前文）
             SaveMeta();
         }
@@ -1287,6 +1353,10 @@ namespace CH4
                 {
                     // 轮首取尽——本帧排队条目全部落前文（FIFO）后启一轮
                     StartRoundFromPending();
+                }
+                else if (_autoRetryOnError && TryAutoRetryAfterError())
+                {
+                    // A418 错误态自动重连已发起——本轮已离开 Idle（用户消息与手动继续优先于此段）
                 }
                 LoopTiming.Accumulate("cs.idle", ElapsedMsSince(segTicks));
                 return;
@@ -1988,6 +2058,11 @@ namespace CH4
             entry["phase"] = Phase.ToString();
             entry["runState"] = runStateName;
             entry["runMs"] = runMs;
+            // A414 错误态——粘性结果态投影（多猫页红色卡片；errSince 为 A418 自动重连计时锚）
+            long errSince;
+            bool errState = GetErrState(out errSince);
+            entry["errState"] = errState;
+            entry["errSince"] = errSince;
             entry["requests"] = requests;
             entry["round"] = Round;
             entry["msgCount"] = MsgCount;
@@ -2007,6 +2082,42 @@ namespace CH4
             entry["sessionMiss"] = st.Miss;
             entry["sessionRate"] = st.Rate;
             return entry;
+        }
+        /// <summary>
+        /// 置错误态——LLM 错误中止（AbortRoundError）后调用（A414：粘性结果态，正常结算一轮或新建会话才清除；跨宿主重启不保留）。
+        /// </summary>
+        private void SetErrState()
+        {
+            lock (_phaseLock)
+            {
+                _errState = true;
+                _errSince = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            }
+        }
+        /// <summary>
+        /// 清除错误态——本轮正常结算 / 新建会话后调用（A414；停止续推属优雅收尾、走同一结算路径，同样清除）。
+        /// </summary>
+        private void ClearErrState()
+        {
+            lock (_phaseLock)
+            {
+                _errState = false;
+                _errSince = 0;
+                _errRetryCount = 0;
+            }
+        }
+        /// <summary>
+        /// 错误态读取面——锁内快照（A414：猫列表 / 快照 / cat.info 三面经 BuildStateEntry 投影）。
+        /// </summary>
+        /// <param name="since">输出：错误态开始时刻（Unix 毫秒，0=无错误态）</param>
+        /// <returns>当前是否处于错误态</returns>
+        private bool GetErrState(out long since)
+        {
+            lock (_phaseLock)
+            {
+                since = _errSince;
+                return _errState;
+            }
         }
         /// <summary>快照全量帧——v2 契约（连接建立首帧取一次；宿主 HTTP 侧注入）</summary>
         /// <returns>全量帧 JSON（state + persist:full + live）</returns>
@@ -3062,6 +3173,8 @@ namespace CH4
             _emptyReplyRetry = 0;
             _streamClosedRetry = false;
             SetChatState("idle");
+            // [段5] 错误态（A414）——粘性结果态：多猫页红色卡片数据源；正常结算一轮或新建会话才清除
+            SetErrState();
         }
 
         /// <summary>
@@ -3129,6 +3242,8 @@ namespace CH4
             PostGroupReceiptIfNeeded();
             // A309 挂起重建——轮末执行（回执已落盘后才清前文）
             FlushPendingRebuild();
+            // A414 错误态清除——本轮正常结算（含停止续推的优雅收尾）
+            ClearErrState();
             SetChatState("idle");
             // B4 对话区：轮末状态段推送——v2 契约下会话终态由 state 段承载（runState 回 idle + Token 三级就位；前端零推断）
             PushState();
