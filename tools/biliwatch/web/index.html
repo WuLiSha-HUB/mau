@@ -178,6 +178,12 @@ select:focus { outline: none; border-color: var(--acc); }
             <label>下播</label>
             <textarea id="cfgTplOffline"></textarea>
             <div class="hint">占位符：{name} 备注或标题 · {roomId} · {title} · {uid} · {url} · {duration}（下播为时长）</div>
+            <div class="check"><input type="checkbox" id="cfgWeeklyEnabled"><label for="cfgWeeklyEnabled">附周汇总段（贴在正文下方）</label></div>
+            <label>周汇总 · 开播用（出勤 + 平均开播时间）</label>
+            <textarea id="cfgTplWeeklyLive"></textarea>
+            <label>周汇总 · 下播用（出勤 + 平均直播时长）</label>
+            <textarea id="cfgTplWeeklyOffline"></textarea>
+            <div class="hint">占位符：{lastWeekRange} 上周范围 · {lastWeekRate} 上周出勤 n/7 · {lastWeekAvgStart} 上周均开播 · {lastWeekAvgDuration} 上周场均 · {thisWeekRange} · {thisWeekDays} 本周已过天数 · {thisWeekRate} 本周出勤 n/m · {thisWeekAvgStart} · {thisWeekAvgDuration}。留空 = 不修改；要停用取消上面的勾选</div>
         </div>
 
         <div class="card">
@@ -309,6 +315,9 @@ select:focus { outline: none; border-color: var(--acc); }
         $('cfgOnOffline').checked = cfg.notify.onOffline !== false;
         $('cfgTplLive').value = cfg.templates.live || '';
         $('cfgTplOffline').value = cfg.templates.offline || '';
+        $('cfgTplWeeklyLive').value = cfg.templates.weeklyLive || '';
+        $('cfgTplWeeklyOffline').value = cfg.templates.weeklyOffline || '';
+        $('cfgWeeklyEnabled').checked = !(cfg.weekly && cfg.weekly.enabled === false);
         $('targetList').innerHTML = '';
         var targets = cfg.publish.targets || [];
         for (var t = 0; t < targets.length; t = t + 1) {
@@ -650,7 +659,12 @@ select:focus { outline: none; border-color: var(--acc); }
             },
             templates: {
                 live: $('cfgTplLive').value,
-                offline: $('cfgTplOffline').value
+                offline: $('cfgTplOffline').value,
+                weeklyLive: $('cfgTplWeeklyLive').value,
+                weeklyOffline: $('cfgTplWeeklyOffline').value
+            },
+            weekly: {
+                enabled: $('cfgWeeklyEnabled').checked
             }
         };
     }

@@ -93,10 +93,53 @@ interface NotifyConfig {
     onOffline: boolean;
 }
 
-/** 消息模板（占位符 {name} {roomId} {title} {uid} {url} {duration}）。 */
+/** 消息模板（占位符 {name} {roomId} {title} {uid} {url} {duration}；周汇总见 WeeklyConfig）。 */
 interface TemplateConfig {
     live: string;
     offline: string;
+    /** 周汇总段——贴在开播正文下方（出勤 + 平均开播时间）。 */
+    weeklyLive: string;
+    /** 周汇总段——贴在下播正文下方（出勤 + 平均直播时长）。 */
+    weeklyOffline: string;
+}
+
+/** 周汇总参数（自然周 · CST）。 */
+interface WeeklyConfig {
+    /** 是否附周汇总段——关 = 正文不含周汇总。 */
+    enabled: boolean;
+}
+
+/**
+ * 单周聚合结果——统计口径：按「开播日」（CST）归日，一天多场只算一个出勤日。
+ */
+interface WeekAggregate {
+    /** 周首日（CST · YYYY-MM-DD）。 */
+    startDate: string;
+    /** 周末日（CST · YYYY-MM-DD）。 */
+    endDate: string;
+    /** 出勤日集合（CST 日期串，升序）——含进行中的场次。 */
+    days: string[];
+    /** 有已结束场次的出勤日（均值分母——进行中的场次时长未知，不摊进去）。 */
+    endedDays: string[];
+    /** 已结束场次总时长（秒）。 */
+    totalSec: number;
+    /** 已结束场次数。 */
+    sessionCount: number;
+    /** 开播时刻样本（CST 当日分钟数）——含已结束场次与进行中场次（开播时刻已知）。 */
+    startMinutes: number[];
+}
+
+/** 周汇总模板上下文——renderTemplate 的键集。 */
+interface WeeklyContext {
+    lastWeekRange: string;
+    lastWeekRate: string;
+    lastWeekAvgDuration: string;
+    lastWeekAvgStart: string;
+    thisWeekRange: string;
+    thisWeekDays: string;
+    thisWeekRate: string;
+    thisWeekAvgDuration: string;
+    thisWeekAvgStart: string;
 }
 
 /** 服务配置——落盘形态与内存形态同构。 */
@@ -106,6 +149,7 @@ interface BiliwatchConfig {
     publish: PublishConfig;
     notify: NotifyConfig;
     templates: TemplateConfig;
+    weekly: WeeklyConfig;
 }
 
 /** 事件类型——字面量联合，写错即编译期报错。 */
@@ -184,6 +228,8 @@ interface Runtime {
     timer: ReturnType<typeof setTimeout> | null;
     /** 累计启动次数（读 run.json 得，每次启动 +1）。 */
     starts: number;
+    /** 场次结束记录（启动时载入 sessions.jsonl，每次追写后同步入内存）。 */
+    sessions: SessionRecord[];
 }
 
 /** B 站房间信息接口返回体（只声明用到的字段——其余字段不取不用）。 */
@@ -292,7 +338,10 @@ interface StatusPayload {
         publish: PublishView;
         notify: NotifyConfig;
         templates: TemplateConfig;
+        weekly: WeeklyConfig;
     };
+    /** 周汇总上下文预览（当前时刻口径）——页面照此验证模板渲染。 */
+    weekly: WeeklyContext;
     /** 通道运行态（首项恒为默认出口）——配置回显 + 投递统计。 */
     targets: TargetStatusView[];
     rooms: RoomSummary[];
@@ -302,7 +351,7 @@ interface StatusPayload {
 
 // [段2] 常量与默认值
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const PORT: number = Number(process.env.BW_PORT || 7901);
 const BIND: string = process.env.BW_BIND || '127.0.0.1';
 const WEB_ROOT: string = path.join(import.meta.dirname, 'web');
@@ -349,8 +398,11 @@ const DEFAULT_CONFIG: BiliwatchConfig = {
     notify: { onLive: true, onOffline: true },
     templates: {
         live: '# 🔴 {name} 开播了\n\n> 📺 {title}\n\n[▶ 点击进入直播间]({url})',
-        offline: '# ⚫ {name} 下播了\n\n⏱ 时长：**{duration}**\n\n[▶ 点击进入直播间]({url})'
-    }
+        offline: '# ⚫ {name} 下播了\n\n⏱ 时长：**{duration}**\n\n[▶ 点击进入直播间]({url})',
+        weeklyLive: '📊 上周（{lastWeekRange}）：出勤 {lastWeekRate} · 均开播 {lastWeekAvgStart}\n📊 本周（已过 {thisWeekDays} 天）：出勤 {thisWeekRate} · 均开播 {thisWeekAvgStart}',
+        weeklyOffline: '📊 上周（{lastWeekRange}）：出勤 {lastWeekRate} · 场均 {lastWeekAvgDuration}\n📊 本周（已过 {thisWeekDays} 天）：出勤 {thisWeekRate} · 场均 {thisWeekAvgDuration}'
+    },
+    weekly: { enabled: true }
 };
 
 const startedAt: number = Date.now();
@@ -362,7 +414,8 @@ const runtime: Runtime = {
     events: [],
     errors: [],
     timer: null,
-    starts: 0
+    starts: 0,
+    sessions: []
 };
 
 /** 通道投递统计——键为通道标识（默认出口记 `default`）。 */
@@ -860,9 +913,228 @@ async function appendSessionRecord(st: RoomState, sessionKey: string, startedMs:
     };
     try {
         await fsp.appendFile(SESSIONS_FILE, JSON.stringify(rec) + '\n', 'utf8');
+        // 写入成功即入内存——周汇总按内存快照算（避免每条播报都读盘）。
+        runtime.sessions.push(rec);
     } catch (err) {
         pushError('sessions.jsonl 写入失败（room=' + st.roomId + '）：' + errText(err));
     }
+}
+
+// [段5.5] 周汇总——自然周（CST）聚合 + 播报文案
+
+/**
+ * 读场次记录——sessions.jsonl 逐行解析；坏行出声跳过（不静默吞）。
+ */
+async function loadSessions(): Promise<SessionRecord[]> {
+    const out: SessionRecord[] = [];
+    let text = '';
+    try {
+        text = await fsp.readFile(SESSIONS_FILE, 'utf8');
+    } catch {
+        return out;
+    }
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i = i + 1) {
+        const line = lines[i].trim();
+        if (!line) {
+            continue;
+        }
+        let parsed: unknown = null;
+        try {
+            parsed = JSON.parse(line) as unknown;
+        } catch (err) {
+            pushError('sessions.jsonl 第 ' + String(i + 1) + ' 行解析失败：' + errText(err));
+            continue;
+        }
+        const obj = asRecord(parsed);
+        if (obj['type'] !== 'session-end' || typeof obj['startedAt'] !== 'string') {
+            pushError('sessions.jsonl 第 ' + String(i + 1) + ' 行非场次记录，已跳过');
+            continue;
+        }
+        out.push(parsed as SessionRecord);
+    }
+    return out;
+}
+
+/** CST（UTC+8）时间分量——手工换算，不依赖本机时区。 */
+function cstParts(ms: number): { y: number; mo: number; d: number; h: number; mi: number; dow: number } {
+    const dt = new Date(ms + 8 * 3600 * 1000);
+    return {
+        y: dt.getUTCFullYear(),
+        mo: dt.getUTCMonth() + 1,
+        d: dt.getUTCDate(),
+        h: dt.getUTCHours(),
+        mi: dt.getUTCMinutes(),
+        dow: dt.getUTCDay()
+    };
+}
+
+/** 两位补零。 */
+function pad2(n: number): string {
+    return n < 10 ? '0' + String(n) : String(n);
+}
+
+/** CST 日期串（YYYY-MM-DD）。 */
+function cstDateKey(ms: number): string {
+    const p = cstParts(ms);
+    return String(p.y) + '-' + pad2(p.mo) + '-' + pad2(p.d);
+}
+
+/** CST 月日串（MM-DD）——播报文案用。 */
+function cstMonthDay(ms: number): string {
+    const p = cstParts(ms);
+    return pad2(p.mo) + '-' + pad2(p.d);
+}
+
+/** 本周起点（CST 周一 00:00）的毫秒时间戳。 */
+function weekStartMs(ms: number): number {
+    const p = cstParts(ms);
+    const daysFromMonday = (p.dow + 6) % 7;
+    const dayStartMs = Date.UTC(p.y, p.mo - 1, p.d) - 8 * 3600 * 1000;
+    return dayStartMs - daysFromMonday * 86400000;
+}
+
+/**
+ * 单周聚合——按开播日（CST）归日，一天多场只算一个出勤日。
+ * ongoingStarts = 已开播但尚无结束记录的场次起点：进出勤日与开播均值，不进时长（结束未知）。
+ */
+function aggregateWeek(records: SessionRecord[], startMs: number, endMs: number, ongoingStarts: number[]): WeekAggregate {
+    const dayMap: Record<string, boolean> = {};
+    const endedMap: Record<string, boolean> = {};
+    const startMinutes: number[] = [];
+    let totalSec = 0;
+    let sessionCount = 0;
+    for (let i = 0; i < records.length; i = i + 1) {
+        const rec = records[i];
+        const s = Date.parse(rec.startedAt);
+        if (!isFinite(s) || s < startMs || s >= endMs) {
+            continue;
+        }
+        const key = cstDateKey(s);
+        dayMap[key] = true;
+        endedMap[key] = true;
+        const p = cstParts(s);
+        startMinutes.push(p.h * 60 + p.mi);
+        totalSec = totalSec + Math.max(0, rec.durationSec);
+        sessionCount = sessionCount + 1;
+    }
+    for (let i = 0; i < ongoingStarts.length; i = i + 1) {
+        const s = ongoingStarts[i];
+        if (!isFinite(s) || s < startMs || s >= endMs) {
+            continue;
+        }
+        dayMap[cstDateKey(s)] = true;
+        // 进行中场次的开播时刻是已知事实（只缺结束），计入开播均值不引入误差；时长仍不计。
+        const po = cstParts(s);
+        startMinutes.push(po.h * 60 + po.mi);
+    }
+    return {
+        startDate: cstDateKey(startMs),
+        endDate: cstDateKey(endMs - 1),
+        days: Object.keys(dayMap).sort(),
+        endedDays: Object.keys(endedMap).sort(),
+        totalSec: totalSec,
+        sessionCount: sessionCount,
+        startMinutes: startMinutes
+    };
+}
+
+/** 时长 → 短形态（`5h23m`；不足 1 小时只给分）。 */
+function formatShortDuration(sec: number): string {
+    if (!isFinite(sec) || sec < 0) {
+        return '—';
+    }
+    const totalMin = Math.round(sec / 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h <= 0) {
+        return String(m) + 'm';
+    }
+    return String(h) + 'h' + pad2(m) + 'm';
+}
+
+/**
+ * 平均直播时长——分母 = 有已结束场次的出勤日数。
+ * （进行中的场次时长未知，若摊进分母会把均值系统性压低。）
+ */
+function avgDurationText(agg: WeekAggregate): string {
+    if (agg.endedDays.length <= 0 || agg.sessionCount <= 0) {
+        return '—';
+    }
+    return formatShortDuration(agg.totalSec / agg.endedDays.length);
+}
+
+/**
+ * 平均开播时间（CST HH:mm）——时刻按当日分钟数线性平均。
+ * 样本极差超过 12 小时（作息跨昼夜）时不给均值，标「—」（避免凌晨场把均值拉到中午）。
+ */
+function avgStartText(agg: WeekAggregate): string {
+    if (agg.startMinutes.length <= 0) {
+        return '—';
+    }
+    let sum = 0;
+    let min = agg.startMinutes[0];
+    let max = agg.startMinutes[0];
+    for (let i = 0; i < agg.startMinutes.length; i = i + 1) {
+        const v = agg.startMinutes[i];
+        sum = sum + v;
+        if (v < min) {
+            min = v;
+        }
+        if (v > max) {
+            max = v;
+        }
+    }
+    if (max - min > 12 * 60) {
+        return '—';
+    }
+    const avg = Math.round(sum / agg.startMinutes.length);
+    return pad2(Math.floor(avg / 60)) + ':' + pad2(avg % 60);
+}
+
+/**
+ * 周汇总上下文——上周 / 本周各六项；本周 m = 已过天数（含今天，周一 = 1）。
+ */
+function weeklyContext(nowMs: number): WeeklyContext {
+    const thisStart = weekStartMs(nowMs);
+    const lastStart = thisStart - 7 * 86400000;
+    const ongoing: number[] = [];
+    const keys = Object.keys(runtime.rooms);
+    for (let i = 0; i < keys.length; i = i + 1) {
+        const st = runtime.rooms[keys[i]];
+        if (st.sessionKey !== undefined && st.sessionKey !== '' && st.liveSince > 0) {
+            ongoing.push(st.liveSince);
+        }
+    }
+    const last = aggregateWeek(runtime.sessions, lastStart, thisStart, []);
+    const cur = aggregateWeek(runtime.sessions, thisStart, nowMs + 1, ongoing);
+    const p = cstParts(nowMs);
+    const daysPassed = ((p.dow + 6) % 7) + 1;
+    return {
+        lastWeekRange: cstMonthDay(lastStart) + ' ~ ' + cstMonthDay(thisStart - 1),
+        lastWeekRate: String(last.days.length) + '/7',
+        lastWeekAvgDuration: avgDurationText(last),
+        lastWeekAvgStart: avgStartText(last),
+        thisWeekRange: cstMonthDay(thisStart) + ' ~ ' + cstMonthDay(thisStart + 7 * 86400000 - 1),
+        thisWeekDays: String(daysPassed),
+        thisWeekRate: String(cur.days.length) + '/' + String(daysPassed),
+        thisWeekAvgDuration: avgDurationText(cur),
+        thisWeekAvgStart: avgStartText(cur)
+    };
+}
+
+/**
+ * 周汇总段——按跃迁类型挑模板（开播给「出勤 + 均开播」，下播给「出勤 + 场均」）。
+ * 空模板 = 不附；开关关 = 不附。
+ */
+function weeklySuffix(cfg: BiliwatchConfig, kind: TransitionKind, nowMs: number): string {
+    if (cfg.weekly.enabled === false) {
+        return '';
+    }
+    const tpl = kind === 'live' ? cfg.templates.weeklyLive : cfg.templates.weeklyOffline;
+    const ctx: Record<string, string | undefined> = { ...weeklyContext(nowMs) };
+    const body = renderTemplate(tpl, ctx).trim();
+    return body ? '\n\n' + body : '';
 }
 
 // [段6] 状态机——场次跃迁判定
@@ -1040,7 +1312,8 @@ async function notifyTransition(roomCfg: RoomConfig, st: RoomState, kind: Transi
         duration: kind === 'offline' && sinceMs ? formatDuration(Math.round((Date.now() - sinceMs) / 1000)) : ''
     };
     const tpl = kind === 'live' ? cfg.templates.live : cfg.templates.offline;
-    const text = renderTemplate(tpl, ctx);
+    // 周汇总段贴在正文下方——开关关或模板空即不附（weeklySuffix 内判）。
+    const text = renderTemplate(tpl, ctx) + weeklySuffix(cfg, kind, Date.now());
     const allowed = kind === 'live' ? cfg.notify.onLive !== false : cfg.notify.onOffline !== false;
     if (!allowed) {
         pushEvent(kind === 'live' ? 'live-skip' : 'offline-skip', st.roomId, '已关闭该类通知，未发送：' + firstLine(text));
@@ -1310,6 +1583,21 @@ function normalizeIncoming(user: unknown, current: BiliwatchConfig | null): Norm
         if (typeof offTpl === 'string' && offTpl.trim()) {
             cfg.templates.offline = offTpl.slice(0, 500);
         }
+        // 周汇总段——留空即视为「不修改」；要取消附注用 weekly.enabled。
+        const wlTpl = tpl['weeklyLive'];
+        const woTpl = tpl['weeklyOffline'];
+        if (typeof wlTpl === 'string' && wlTpl.trim()) {
+            cfg.templates.weeklyLive = wlTpl.slice(0, 1000);
+        }
+        if (typeof woTpl === 'string' && woTpl.trim()) {
+            cfg.templates.weeklyOffline = woTpl.slice(0, 1000);
+        }
+    }
+
+    const weeklyRaw = src['weekly'];
+    if (weeklyRaw !== null && typeof weeklyRaw === 'object') {
+        const weekly = asRecord(weeklyRaw);
+        cfg.weekly.enabled = weekly['enabled'] !== false;
     }
 
     // 归属校验——房间指向不存在的通道即出声并回落到默认出口（不留悬空引用）。
@@ -1424,8 +1712,10 @@ function statusPayload(): StatusPayload {
                 targets: targetViews
             },
             notify: cfg.notify,
-            templates: cfg.templates
+            templates: cfg.templates,
+            weekly: cfg.weekly
         },
+        weekly: weeklyContext(Date.now()),
         targets: targetStatus,
         rooms: rooms,
         events: runtime.events.slice(-40).reverse(),
@@ -1567,6 +1857,7 @@ async function main(): Promise<void> {
     const cfg = mergeConfig(DEFAULT_CONFIG, loaded);
     runtime.config = cfg;
     await loadState();
+    runtime.sessions = await loadSessions();
     ensureRooms();
     server.on('error', function (err: Error) {
         console.error('HTTP 服务启动失败：' + err.message);

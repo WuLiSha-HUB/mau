@@ -37,6 +37,8 @@ tools/biliwatch/
 │   ├── events.jsonl 事件流水（追加 · 超 2 MiB 轮转 .1–.3）
 │   ├── errors.jsonl 服务错误（追加 · 同上轮转）
 │   └── sessions.jsonl 场次结束记录（追加 · 每场一行 · 不轮转）
+├── tools/           一次性运维脚本
+│   └── backfill-sessions.mjs  历史场次回填（events.jsonl → sessions.jsonl）
 ├── node_modules/    编译期依赖（**不入库**，按 package.json 复现）
 └── README.md
 ```
@@ -126,6 +128,44 @@ Authorization: Bearer <通道 Key>
 - 起点缺失（基线异常）时按「未知起点」处理：`durationSec` 记 0，并在服务错误面出声。
 - 文件只追加、不清空、无轮转——解析与保留策略后续再定。
 
+## 六之二、周汇总段落（v1.4.0）
+
+开播 / 下播正文下方自动附两行周统计——**统计只吃 `sessions.jsonl`**（不回头解析 `events.jsonl`）。
+
+| 段 | 贴在哪 | 内容 |
+|:--|:--|:--|
+| `templates.weeklyLive` | 开播正文下方 | 上周 / 本周的**出勤率 + 平均开播时间** |
+| `templates.weeklyOffline` | 下播正文下方 | 上周 / 本周的**出勤率 + 平均直播时长** |
+
+**口径（四条硬规定）：**
+
+| 项 | 口径 |
+|:--|:--|
+| 周边界 | **CST 自然周**：周一 00:00 – 周日 23:59 |
+| 出勤 | 按**开播日**归日——只看开播不看结束（N 号开播、N+1 号结束算 N 号出勤）；一天多场只算 1 个出勤日 |
+| 上周 | 出勤 `n/7` · 场均 = 总时长 / **有已结束场次的出勤日数** |
+| 本周 | 出勤 `n/m`，`m` = 本周已过天数（含今天，周一 = 1）· 场均分母同上 |
+
+**两个已知取舍：**
+
+- **进行中的场次**：进出勤、进开播均值（开播时刻是已知事实），**不进时长**（结束未知，摊进分母会把均值系统性压低）。
+- **平均开播时间**：按当日分钟数线性平均；样本极差 > 12 小时（作息跨昼夜）时不给均值，标 `—`——凌晨场会把均值拉到中午，宁可不出数。
+
+**占位符：**
+
+`{lastWeekRange}` `{lastWeekRate}` `{lastWeekAvgDuration}` `{lastWeekAvgStart}` `{thisWeekRange}` `{thisWeekDays}` `{thisWeekRate}` `{thisWeekAvgDuration}` `{thisWeekAvgStart}`
+
+**开关**：`weekly.enabled=false` 或两个模板留空即不附；模板留空在配置写入时视为「不修改」，要停用请用开关。
+
+**历史回填**（v1.4.0 之前上线的场次只留在 `events.jsonl`）：
+
+```bash
+node tools/backfill-sessions.mjs           # 干跑——只报将追加多少场
+node tools/backfill-sessions.mjs --apply   # 真写（追加到 sessions.jsonl）
+```
+
+回填口径：起点取 `live` 跃迁的**检测时刻**（真实 `live_time` 未落 events，误差 ≤ `poll.intervalSec`）；`sessionKey` 由起点派生，记录带 `source: "backfill"`。**幂等**按「房间 + 开播日」去重，重跑不重复。默认只回填当前配置里的房间——调试场次不污染统计。
+
 ## 七、配置项（`data/config.json`，页面可编辑）
 
 | 键 | 默认 | 说明 |
@@ -140,6 +180,8 @@ Authorization: Bearer <通道 Key>
 | `publish.targets[]` | `[]` | 通道清单 `{ id, note, endpoint, key, enabled }`——`id` 为房间归属引用（字母 / 数字 / `_` / `-`，≤40 字符）；`endpoint` 空 = 继承默认端点；`key` 空或掩码 = 不修改 |
 | `notify.onLive` / `onOffline` | true | 两类通知开关 |
 | `templates.live` / `offline` | 见默认 | 占位符：`{name}` `{roomId}` `{title}` `{uid}` `{url}` `{duration}` |
+| `templates.weeklyLive` / `weeklyOffline` | 见默认 | 周汇总两段（v1.4.0）——开播附「出勤 + 均开播」，下播附「出勤 + 场均」；占位符见 §六之二 |
+| `weekly.enabled` | true | 周汇总总开关——关 = 正文不附（模板留空不算停用） |
 
 ## 八、HTTP 面
 
@@ -168,6 +210,9 @@ Authorization: Bearer <通道 Key>
 | 10 | `events.jsonl` 超 2 MiB → 轮转为 `.1`（主文件继续写新行），保留 `.1`–`.3` | 日志落点 |
 | 11 | 一次投递后 `/api/status` 的 `targets[]` 显示该通道 `lastResult` / `okCount` / `failCount` | 状态可见 |
 | 12 | 重启服务 → `starts` 递增 1，页面头部显示「第 N 次启动」 | 启动代际 |
+| 13 | 开播正文下方两行周汇总（出勤 + 均开播），下播两行（出勤 + 场均） | 周汇总渲染 |
+| 14 | `weekly.enabled=false` → 正文不含周汇总；`/api/status` 顶层 `weekly` 仍给聚合值 | 周汇总开关 |
+| 15 | 回填后 `sessions.jsonl` 行数 = 应还原场次数；重跑 `--apply` 不追加 | 回填幂等 |
 
 ## 十、已知限制
 
@@ -177,7 +222,8 @@ Authorization: Bearer <通道 Key>
 | 无鉴权 | 默认只绑 127.0.0.1；对外暴露时必须走 tailnet 白名单 |
 | 群不可自服务选择 | 群由 CH4 通道白名单决定（设计如此——主体授权在 CH4 侧） |
 | 轮播语义 | `live_status=2` 按非开播处理（`1→2` 记一次下播） |
-| 长时不跑 | 本机测试期前台运行；上 Linux 需补 systemd unit（见 `linux-see-window/deploy/` 同型） |
+| 周汇总不分房间 | 统计吃全部场次记录——多房间同时开播时按合并口径算（出勤 / 场均 / 均开播）；分房间口径待多房间真机上线后再定 |
+| 周汇总的历史起点 | 场次记录随 v1.3.0 上线，之前的场次靠 `tools/backfill-sessions.mjs` 从 `events.jsonl` 回填；`events.jsonl` 轮转会丢早期行，早期历史越早回填越全 |
 | Node 版本 | 类型擦除需 Node ≥ 22.6（否则 `server.ts` 直接跑不起来） |
 
 ## 十一、与 linux-see-window 的差异
