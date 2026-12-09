@@ -285,6 +285,8 @@ interface RoomSummary {
     failCount: number;
     error: string | null;
     nextPollAt: number;
+    /** 该房间的周汇总（与播报正文同一口径——按房间统计）。 */
+    weekly: WeeklyContext;
 }
 
 /** 通道回显——Key 只出掩码，不出明文。 */
@@ -351,7 +353,7 @@ interface StatusPayload {
 
 // [段2] 常量与默认值
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const PORT: number = Number(process.env.BW_PORT || 7901);
 const BIND: string = process.env.BW_BIND || '127.0.0.1';
 const WEB_ROOT: string = path.join(import.meta.dirname, 'web');
@@ -1094,20 +1096,29 @@ function avgStartText(agg: WeekAggregate): string {
 
 /**
  * 周汇总上下文——上周 / 本周各六项；本周 m = 已过天数（含今天，周一 = 1）。
+ * roomId 非空 = 只统计该房间的场次与进行中场次；空串 = 全房间合并（运维总览口径）。
  */
-function weeklyContext(nowMs: number): WeeklyContext {
+function weeklyContext(nowMs: number, roomId: string): WeeklyContext {
     const thisStart = weekStartMs(nowMs);
     const lastStart = thisStart - 7 * 86400000;
+    const records = roomId
+        ? runtime.sessions.filter(function (rec: SessionRecord): boolean {
+            return rec.roomId === roomId;
+        })
+        : runtime.sessions;
     const ongoing: number[] = [];
     const keys = Object.keys(runtime.rooms);
     for (let i = 0; i < keys.length; i = i + 1) {
         const st = runtime.rooms[keys[i]];
+        if (roomId && st.roomId !== roomId) {
+            continue;
+        }
         if (st.sessionKey !== undefined && st.sessionKey !== '' && st.liveSince > 0) {
             ongoing.push(st.liveSince);
         }
     }
-    const last = aggregateWeek(runtime.sessions, lastStart, thisStart, []);
-    const cur = aggregateWeek(runtime.sessions, thisStart, nowMs + 1, ongoing);
+    const last = aggregateWeek(records, lastStart, thisStart, []);
+    const cur = aggregateWeek(records, thisStart, nowMs + 1, ongoing);
     const p = cstParts(nowMs);
     const daysPassed = ((p.dow + 6) % 7) + 1;
     return {
@@ -1125,14 +1136,14 @@ function weeklyContext(nowMs: number): WeeklyContext {
 
 /**
  * 周汇总段——按跃迁类型挑模板（开播给「出勤 + 均开播」，下播给「出勤 + 场均」）。
- * 空模板 = 不附；开关关 = 不附。
+ * roomId 决定统计范围（非空 = 该房间）；空模板 = 不附；开关关 = 不附。
  */
-function weeklySuffix(cfg: BiliwatchConfig, kind: TransitionKind, nowMs: number): string {
+function weeklySuffix(cfg: BiliwatchConfig, kind: TransitionKind, nowMs: number, roomId: string): string {
     if (cfg.weekly.enabled === false) {
         return '';
     }
     const tpl = kind === 'live' ? cfg.templates.weeklyLive : cfg.templates.weeklyOffline;
-    const ctx: Record<string, string | undefined> = { ...weeklyContext(nowMs) };
+    const ctx: Record<string, string | undefined> = { ...weeklyContext(nowMs, roomId) };
     const body = renderTemplate(tpl, ctx).trim();
     return body ? '\n\n' + body : '';
 }
@@ -1313,7 +1324,7 @@ async function notifyTransition(roomCfg: RoomConfig, st: RoomState, kind: Transi
     };
     const tpl = kind === 'live' ? cfg.templates.live : cfg.templates.offline;
     // 周汇总段贴在正文下方——开关关或模板空即不附（weeklySuffix 内判）。
-    const text = renderTemplate(tpl, ctx) + weeklySuffix(cfg, kind, Date.now());
+    const text = renderTemplate(tpl, ctx) + weeklySuffix(cfg, kind, Date.now(), st.roomId);
     const allowed = kind === 'live' ? cfg.notify.onLive !== false : cfg.notify.onOffline !== false;
     if (!allowed) {
         pushEvent(kind === 'live' ? 'live-skip' : 'offline-skip', st.roomId, '已关闭该类通知，未发送：' + firstLine(text));
@@ -1655,7 +1666,8 @@ function statusPayload(): StatusPayload {
             lastOkAt: st ? st.lastOkAt : 0,
             failCount: st ? st.failCount : 0,
             error: st ? st.error : null,
-            nextPollAt: st ? st.nextPollAt : 0
+            nextPollAt: st ? st.nextPollAt : 0,
+            weekly: weeklyContext(Date.now(), String(roomCfg.roomId))
         });
     }
     const targetViews: TargetView[] = [];
@@ -1715,7 +1727,8 @@ function statusPayload(): StatusPayload {
             templates: cfg.templates,
             weekly: cfg.weekly
         },
-        weekly: weeklyContext(Date.now()),
+        // 顶层 weekly = 全房间合并（运维总览口径）；按房间口径见各条播报正文。
+        weekly: weeklyContext(Date.now(), ''),
         targets: targetStatus,
         rooms: rooms,
         events: runtime.events.slice(-40).reverse(),
