@@ -177,6 +177,48 @@ namespace CatHome4.Core.Tests
             Assert.Equal(100L, blocks[0].Timestamp);
             Assert.Equal("你好", ParsePayload(blocks[0]).GetProperty("text").GetString());
         }
+        /// <summary>A434——系统注入钩子：图片注入消息 → 载荷携带 images 数组（路径保序、绝对路径原样）</summary>
+        [Fact]
+        public void OnSystemMessage_WithImages_CarriesPathArray()
+        {
+            LlmMessage m = User("[systemauto]（系统自动 · 图片插入）以下图片已插入主干，可直接查看：\nC:\\imgs\\a.png\nC:\\imgs\\b.png", 300L);
+            m.ImagesJson = "[\"C:\\\\imgs\\\\a.png\",\"C:\\\\imgs\\\\b.png\"]";
+            _store.OnSystemMessage(m, 5, "systemauto");
+            CH4.ViewBlock[] blocks = _store.GetBlocks();
+            Assert.Single(blocks);
+            Assert.Equal("systemautomessage", blocks[0].RenderType);
+            JsonElement payload = ParsePayload(blocks[0]);
+            Assert.Equal("systemauto", payload.GetProperty("source").GetString());
+            JsonElement images = payload.GetProperty("images");
+            Assert.Equal(JsonValueKind.Array, images.ValueKind);
+            Assert.Equal(2, images.GetArrayLength());
+            Assert.Equal("C:\\imgs\\a.png", images[0].GetString());
+            Assert.Equal("C:\\imgs\\b.png", images[1].GetString());
+        }
+        /// <summary>A434——系统注入钩子：无附件 → 载荷不落 images 字段（旧视图零迁移）</summary>
+        [Fact]
+        public void OnSystemMessage_WithoutImages_OmitsImagesField()
+        {
+            LlmMessage m = User("[systemauto]定时注入", 400L);
+            _store.OnSystemMessage(m, 6, "timer");
+            CH4.ViewBlock[] blocks = _store.GetBlocks();
+            Assert.Single(blocks);
+            JsonElement payload = ParsePayload(blocks[0]);
+            Assert.False(payload.TryGetProperty("images", out JsonElement _));
+            Assert.Equal("timer", payload.GetProperty("source").GetString());
+        }
+        /// <summary>A434——系统注入钩子：非法引用串 → 出声并按无附件处理，块照常生成</summary>
+        [Fact]
+        public void OnSystemMessage_InvalidImagesJson_TreatedAsNoImages()
+        {
+            LlmMessage m = User("[systemauto]x", 500L);
+            m.ImagesJson = "not-json";
+            _store.OnSystemMessage(m, 7, "systemauto");
+            CH4.ViewBlock[] blocks = _store.GetBlocks();
+            Assert.Single(blocks);
+            JsonElement payload = ParsePayload(blocks[0]);
+            Assert.False(payload.TryGetProperty("images", out JsonElement _));
+        }
 
         /// <summary>assistant 纯文本钩子——text 块</summary>
         [Fact]

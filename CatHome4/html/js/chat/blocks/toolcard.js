@@ -105,6 +105,20 @@ function toolRunForgetAll() {
     toolRunAnchors = {};
 }
 
+/// 帧级锚对账（2026-12-10 修）——live 每次重绘 toolrun 面时调用：本帧在途集合之外的锚即失效。
+/// 动机：锚只靠「离开 toolrun 面」清零时，连续多批工具之间 live 面一直停在 toolrun（LLM 未插话），
+/// 同键（同名 / 同 index / 同 total——每批单工具时恒为 `name|1|1`）的下一批卡复用旧锚 →
+/// 卡面「执行中」读数跨批累计（实测 262.8s > 单次上限 120s）。判据 = 卡从在途清单消失即锚失效，
+/// 与「定稿后 durMs 接管」同一语义（同位置不同数据源，互不重叠）。
+function toolRunPrune(liveKeys) {
+    var keys = Object.keys(toolRunAnchors);
+    for (var i = 0; i < keys.length; i++) {
+        if (!liveKeys[keys[i]]) {
+            delete toolRunAnchors[keys[i]];
+        }
+    }
+}
+
 /// 在途用时文案——0.1 秒分度（与统计行 `time:` 行同口径）
 function toolDurLiveText(sinceMs) {
     return ' · ' + ((Date.now() - sinceMs) / 1000).toFixed(1) + 's';

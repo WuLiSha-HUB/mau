@@ -124,8 +124,15 @@ function liveRender(type, ctx, box) {
     if (type === 'toolrun') {
         // 后端保证合法 JSON 数组（空数组 = 无在途工具，阵列零卡）；解析异常由 liveApply 兜底
         var cards = JSON.parse(ctx.length > 0 ? ctx : '[]');
+        var liveKeys = {};
         for (var i = 0; i < cards.length; i++) {
+            liveKeys[toolRunAnchorKey(cards[i])] = true;
             box.appendChild(buildToolBlock(cards[i], null, 'toolrun'));
+        }
+        // 在途计时锚帧级对账（2026-12-10 修）——本帧不在清单里的卡即锚失效：连续多批工具之间
+        // 同键卡不会复用上一批的起算时刻（旧实现只靠离开 toolrun 面清零，读数跨批累计）
+        if (typeof toolRunPrune === 'function') {
+            toolRunPrune(liveKeys);
         }
         return;
     }

@@ -304,6 +304,8 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-sys.done .sy-full { display: none; }
 .chat-sys.done.full .sy-peek { display: none; }
 .chat-sys.done.full .sy-full { display: block; max-height: var(--ch-sys-max-h); overflow: auto; white-space: pre-wrap; word-break: break-all; }
+/* A434——系统气泡附件缩略图组（正文两档之后；与正文间距一致、末缘不叠气泡内边距） */
+.chat-sys .chat-imgs { margin: 3px 0 0; }
 /* 内层卡不再自绘底与边（2026-09-17）——原黑底 + 内框与气泡底/描边重复（失败时成两圈）；
    类型识别由气泡描边承担；无内边距（原 padding-top 5px 致折叠单行偏下——同 .chat-think 处理） */
 .chat-tool { font-size: var(--ch-fs-tag); color: var(--ch-chat-tool-fg); font-family: var(--ch-font-content); }

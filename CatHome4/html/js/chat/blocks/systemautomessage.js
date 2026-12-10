@@ -2,7 +2,8 @@
 // blocks/systemautomessage.js —— 系统注入块（persist 类 · 独立渲染）
 //
 // 契约：
-//   item = { type:'systemautomessage', ts, msgIndex, round, payload:{ text, source?, origin? } }
+//   item = { type:'systemautomessage', ts, msgIndex, round, payload:{ text, source?, origin?, images? } }
+//   images = 附件图片路径数组（A434——图片注入类系统消息携带；缺省=无附件，零回归）
 //   source = 来源族名（systemauto / sleep / timer / delay / restart）
 //   text   = 落前文文本（含固定行头前缀 [systemauto]）
 //   渲染顺序即到达顺序——本层不排序、不去重、不算键
@@ -11,6 +12,7 @@
 //         ├ .sy-head（System 标签 + 统计项——切档唯一热区）
 //         └ .sy-body ├ .sy-peek 压缩档（默认显示）
 //                    └ .sy-full 展开档（点击头行切 .full 类，纯 CSS 换显）
+//         └ .chat-imgs 附件缩略图组（A434——payload.images 非空时；两档之外恒显，折叠不影响出图）
 //
 // 结构照搬 Think 块（压缩档 = 前 1 行 + 折叠提示 + 末 1 行；展开档限高滚动），
 //   🔴 独立实现——不复用 `buildReasonBlock` / `thinkToggle` / `.chat-think` 类（同名同形不同源）。
@@ -33,6 +35,16 @@ function sysStatsText(p) {
     parts.push(sysLineCount(text) + ' 行');
     parts.push((typeof p.source === 'string' && p.source.length > 0) ? p.source : 'systemauto');
     return ' · ' + parts.join(' · ');
+}
+
+function sysImagePaths(p) {
+    // 附件图片路径（A434）——payload.images 字符串数组过滤：非数组 / 空 / 非字符串项一律跳过（零回归）
+    if (!p || !Array.isArray(p.images) || p.images.length === 0) { return []; }
+    var out = [];
+    for (var i = 0; i < p.images.length; i = i + 1) {
+        if (typeof p.images[i] === 'string' && p.images[i].length > 0) { out.push(p.images[i]); }
+    }
+    return out;
 }
 
 function sysPeek(text) {
@@ -74,6 +86,12 @@ function buildSystemAutoMessageBlock(payload) {
     body.appendChild(elText('div', 'sy-peek', sysPeek(content)));
     body.appendChild(elText('div', 'sy-full', content));
     box.appendChild(body);
+
+    // A434——附件缩略图组：payload.images 非空即出（两档之外恒显，折叠不影响出图；取图失败回落原路径）
+    var imgs = sysImagePaths(p);
+    if (imgs.length > 0 && typeof imageGroupFromPaths === 'function') {
+        box.appendChild(imageGroupFromPaths(imgs));
+    }
 
     // 切档交互——热区只落头行（正文可自由选中复制）
     bindPressToggle(head, function () { sysToggle(box); });

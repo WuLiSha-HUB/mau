@@ -361,7 +361,58 @@ namespace CH4
             {
                 payload["origin"] = origin;
             }
+            // A434——附件引用投影：图片注入类系统消息携带图片路径数组（前端据此出缩略图组）
+            List<string> images = ParseImageRefs(m.ImagesJson);
+            if (images.Count > 0)
+            {
+                payload["images"] = images;
+            }
             Append(m, "systemautomessage", payload, msgIndex);
+        }
+        /// <summary>
+        /// 附件引用投影（A434）——前文消息的图片引用 JSON 数组解析为路径列表（视图载荷 images 字段）。
+        /// 空串 / 空数组 = 无附件（旧视图零迁移）；解析失败或非数组形态出声（L2）并按无附件处理，不阻断块生成。
+        /// </summary>
+        /// <param name="imagesJson">图片引用 JSON 数组（元素为图片绝对路径；空串=无附件）</param>
+        /// <returns>路径列表（保序；空列表=无附件）</returns>
+        private static List<string> ParseImageRefs(string imagesJson)
+        {
+            List<string> paths = new List<string>();
+            if (imagesJson == null || imagesJson.Length == 0)
+            {
+                return paths;
+            }
+            try
+            {
+                using (JsonDocument doc = JsonUtil.ParseStrict(imagesJson, "VIEW-IMAGES"))
+                {
+                    JsonElement root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Array)
+                    {
+                        LogStore.Add("SessionViewStore", 2, "图片引用不是数组，按无附件处理: " + imagesJson, "SYS");
+                        return paths;
+                    }
+                    for (int i = 0; i < root.GetArrayLength(); i = i + 1)
+                    {
+                        JsonElement item = root[i];
+                        if (item.ValueKind != JsonValueKind.String)
+                        {
+                            continue;
+                        }
+                        string path = item.GetString();
+                        if (path != null && path.Length > 0)
+                        {
+                            paths.Add(path);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 失败必须可见——视图面按无附件处理，块照常生成
+                LogStore.Add("SessionViewStore", 2, "图片引用解析失败，按无附件处理: " + ex.Message, "SYS");
+            }
+            return paths;
         }
 
         /// <summary>

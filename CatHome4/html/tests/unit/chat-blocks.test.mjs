@@ -254,6 +254,27 @@ describe('系统注入块（A219——systemautomessage）', () => {
         window.sysToggle(box);
         expect(box.classList.contains('full')).toBe(false);
     });
+
+    it('A434——附件缩略图组：payload.images 非空出图（两档之外恒显）', () => {
+        const node = window.persistRender({
+            type: 'systemautomessage', msgIndex: 2,
+            payload: { text: '[systemauto]图片插入', source: 'systemauto', images: ['C:\\imgs\\a.png', 'https://x/b.png'] }
+        });
+        expect(node.querySelectorAll('.chat-imgs').length).toBe(1);
+        expect(node.querySelectorAll('.chat-img').length).toBe(2);
+        const srcs = Array.from(node.querySelectorAll('.chat-img img')).map((img) => img.getAttribute('src'));
+        expect(srcs[0]).toBe('/api/v1/cache-image/C:/imgs/a.png');
+        expect(srcs[1]).toBe('https://x/b.png');
+        // 图组在 sy-body 之外——折叠切档不影响出图
+        expect(node.querySelector('.sy-body .chat-imgs')).toBeNull();
+    });
+
+    it('A434——无附件 / 非数组 images：不出图（零回归）', () => {
+        const plain = window.persistRender({ type: 'systemautomessage', msgIndex: 3, payload: { text: 'x', source: 'sleep' } });
+        expect(plain.querySelector('.chat-imgs')).toBeNull();
+        const bad = window.persistRender({ type: 'systemautomessage', msgIndex: 4, payload: { text: 'y', source: 'sleep', images: 'nope' } });
+        expect(bad.querySelector('.chat-imgs')).toBeNull();
+    });
 });
 
 describe('轮末回滚按钮（A387 · 2026-11-17）', () => {
@@ -361,5 +382,37 @@ describe('行级标记——失败 / timeback 域区间', () => {
         expect(box.children[0].classList.contains('err')).toBe(true);
         expect(box.children[0].classList.contains('tb-scope')).toBe(false);
         expect(box.children[1].classList.contains('tb-scope')).toBe(false);
+    });
+});
+
+describe('在途工具计时锚（2026-12-10 修——帧级对账）', () => {
+    it('旧键被 prune——卡离开在途清单后同键下一批重新起算', () => {
+        window.toolRunAnchors = {};
+        window.toolRunSince({ name: 'py-run', toolIndex: 1, toolTotal: 1 });
+        expect(window.toolRunAnchors['py-run|1|1']).toBeDefined();
+        window.toolRunPrune({});
+        expect(window.toolRunAnchors['py-run|1|1']).toBeUndefined();
+    });
+
+    it('在途键保留——本帧仍在清单的锚不丢（读数连续不归零）', () => {
+        window.toolRunAnchors = {};
+        const since = window.toolRunSince({ name: 'py-run', toolIndex: 1, toolTotal: 1 });
+        window.toolRunPrune({ 'py-run|1|1': true });
+        expect(window.toolRunAnchors['py-run|1|1']).toBe(since);
+    });
+
+    it('live 两帧——第二帧不含首帧卡时首帧锚失效、新锚建立', () => {
+        window.toolRunAnchors = {};
+        const box1 = document.createElement('div');
+        window.liveRender('toolrun', JSON.stringify([
+            { name: 'py-run', toolIndex: 1, toolTotal: 2, order: '3' }
+        ]), box1);
+        expect(window.toolRunAnchors['py-run|1|2']).toBeDefined();
+        const box2 = document.createElement('div');
+        window.liveRender('toolrun', JSON.stringify([
+            { name: 'py-run', toolIndex: 2, toolTotal: 2, order: '3' }
+        ]), box2);
+        expect(window.toolRunAnchors['py-run|1|2']).toBeUndefined();
+        expect(window.toolRunAnchors['py-run|2|2']).toBeDefined();
     });
 });
