@@ -66,7 +66,7 @@ namespace CH4
             "text-write", "text-append", "text-replace",
             "file-move", "file-delete", "file-copy",
             "config-set", "config-reset", "config-cat-set",
-            "image-inject",
+            "image-inject", "image-insert",
             "browser-eval", "browser-tabs",
             "web-fetch", "web-fetch-jobs",
             "db-put", "db-update", "db-delete",

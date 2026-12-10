@@ -1095,11 +1095,72 @@ namespace CatHome4.Core.Tests
             Assert.True(session.Context.GetMessages().Length >= 3);
             // notice 提示上屏
             Assert.True(host.ViewEvents.ContainsKey("notice"));
-        }        /// <summary>
-                 /// 分批调度的观测面（A165 改写 · A196 更新）——声明序 [text-write(order 1), host-flows(order -1)]：
-                 /// 执行按 order 分桶（host-flows 批先、text-write 批后，OA 无消费者 → 停留）。
-                 /// 持久卡按声明序待整批收口落位；临时区只列**未完成**工具——已完成者当帧移出面板。
-                 /// </summary>
+        }
+
+        /// <summary>
+        /// A431 停止续推——工具批进行中点停止且有系统注入到达：批末不续推（本轮只发过 1 次请求），
+        /// 注入不插入本轮前文，由 Idle 分支下一轮消费（注入即重新唤起）。
+        /// </summary>
+        [Fact]
+        public void Pause_ToolBatchEnd_InjectionKeptAndNextRoundStarts()
+        {
+            MockLlm llm = new MockLlm();
+            string tc = "[{\"id\":\"s1\",\"function\":{\"name\":\"sleep\",\"arguments\":\"{\\\"seconds\\\":1}\"}}]";
+            llm.ToolCallsQueue.Enqueue(tc);
+            llm.ReplyText = "注入轮回复";
+            MockHost host = new MockHost();
+            ToolSpec[] declared = new ToolSpec[]
+            {
+                new ToolSpec("sleep", "等待", "{}")
+            };
+            CH4.ChatSession session = CreateSession(llm, declared);
+            session.AttachHost(host);
+            host.Session = session;
+            session.PostUserMessage("调用 sleep 工具");
+            for (int i = 0; i < 200; i = i + 1)
+            {
+                session.Pump();
+                Thread.Sleep(5);
+                List<string> cardsNow;
+                if (host.ViewEvents.TryGetValue("toolrun", out cardsNow) && cardsNow.Count > 0)
+                {
+                    break;
+                }
+            }
+            Assert.False(session.IsIdle);
+            // 工具批进行中——点停止 + 系统注入到达
+            session.Pause();
+            string posted = session.PostSystemMessage("systemauto", "调度注入");
+            Assert.Equal("OK", posted);
+            PumpUntilIdle(session);
+            // Idle 分支下一帧消费注入轮的 pending——继续泵到注入轮发起（上限 500 帧，防挂死）
+            for (int i = 0; i < 500 && llm.CallCount < 2; i = i + 1)
+            {
+                session.Pump();
+                Thread.Sleep(5);
+            }
+            PumpUntilIdle(session);
+            // 本轮批末不续推（1 次），注入落下一轮重新唤起（共 2 次）
+            Assert.Equal(2, llm.CallCount);
+            // 注入未被吞——已随下一轮落前文
+            bool hasInjection = false;
+            LlmMessage[] msgs = session.Context.GetMessages();
+            for (int i = 0; i < msgs.Length; i = i + 1)
+            {
+                if (msgs[i].Content != null && msgs[i].Content.Contains("调度注入"))
+                {
+                    hasInjection = true;
+                }
+            }
+            Assert.True(hasInjection);
+            Assert.Equal("注入轮回复", GetLastAssistantText(session));
+        }
+
+        /// <summary>
+        /// 分批调度的观测面（A165 改写 · A196 更新）——声明序 [text-write(order 1), host-flows(order -1)]：
+        /// 执行按 order 分桶（host-flows 批先、text-write 批后，OA 无消费者 → 停留）。
+        /// 持久卡按声明序待整批收口落位；临时区只列**未完成**工具——已完成者当帧移出面板。
+        /// </summary>
         [Fact]
         public void ToolCard_PendingBatchStaysInLivePanel()
         {

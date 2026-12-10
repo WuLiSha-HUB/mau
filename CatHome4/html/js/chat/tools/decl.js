@@ -110,6 +110,7 @@ var TOOL_SKELETONS = {
     'web-ds-search': 'text',
     'image-analyze': 'text',
     'image-inject': 'text',
+    'image-insert': 'text',
     'browser-open': 'text',
     'browser-eval': 'text',
     'browser-shot': 'text',

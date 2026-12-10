@@ -1,6 +1,6 @@
 ﻿{
   "version": 3,
-  "generatedAt": "2026-12-04T11:12:19Z",
+  "generatedAt": "2026-12-10T07:31:57Z",
   "packages": ["Microsoft.CodeAnalysis.CSharp@4.11.0"],
   "bricks": [
     {"id":"BRIK-BROWSER-001","name":"browser.open","category":"BROWSER","path":"BROWSER/BRIK-BROWSER-001_browser.open.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.BrowserOpenBrick.Open","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
@@ -116,6 +116,7 @@
     {"id":"BRIK-TS-009","name":"ts.format","category":"TS","path":"TS/BRIK-TS-009_ts.format.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.TsFormatBrick.Format","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-VISION-001","name":"vision.analyze","category":"VISION","path":"VISION/BRIK-VISION-001_vision.analyze.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.VisionAnalyzeBrick.Analyze","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-VISION-002","name":"image.inject","category":"VISION","path":"VISION/BRIK-VISION-002_image.inject.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.ImageInjectBrick.Inject","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
+    {"id":"BRIK-VISION-003","name":"image.insert","category":"VISION","path":"VISION/BRIK-VISION-003_image.insert.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.ImageInsertBrick.Insert","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEB-001","name":"web.search","category":"WEB","path":"WEB/BRIK-WEB-001_web.search.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WebSearchBrick.Search","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEB-002","name":"web.fetch","category":"WEB","path":"WEB/BRIK-WEB-002_web.fetch.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WebFetchBrick.Fetch","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-WEB-003","name":"web.fetch.jobs","category":"WEB","path":"WEB/BRIK-WEB-003_web.fetch.jobs.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.WebFetchJobsBrick.Jobs","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},

@@ -3118,6 +3118,15 @@ namespace CH4
             }
             // A72——停机态丢弃在途排队消息（宿主即将重启，不再开新轮）
             DropPendingIfRestarting();
+            // A431 停止续推——工具结果已全部回填，批末不再续推：直接收尾（notice 由 CloseRound 推）；
+            // 排队注入留在队列，由 Idle 分支下一轮随任意注入消费（注入即重新唤起）
+            if (_stopRequested)
+            {
+                LogStore.Add("CatHome4", 1, "停止续推已生效——工具批已收口，不再发起下一次请求: cat=" + _catKey, "CHAT");
+                _phase = ChatPhase.Done;
+                _phaseFrames = 0;
+                return;
+            }
             // 单向数据流改造——忙时插话：工具批完成有排队消息 → 插入 Ctx + 直接续轮（工具结果 + 插话同轮可见）
             if (FlushPendingIntoRound())
             {

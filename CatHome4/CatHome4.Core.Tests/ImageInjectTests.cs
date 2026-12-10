@@ -62,7 +62,7 @@ namespace CatHome4.Core.Tests
         /// <returns>会话实体</returns>
         private static CH4.ChatSession CreateSession(MockLlm llm)
         {
-            string[] toolNames = new string[] { "timeback-start", "timeback-back", "image-inject", "random" };
+            string[] toolNames = new string[] { "timeback-start", "timeback-back", "image-inject", "image-insert", "random" };
             ToolSpec[] tools = new ToolSpec[toolNames.Length];
             for (int i = 0; i < toolNames.Length; i = i + 1)
             {
@@ -174,6 +174,50 @@ namespace CatHome4.Core.Tests
             PumpUntilIdle(session);
             Assert.True(session.IsIdle, "phase=" + session.Phase.ToString());
             Assert.Contains("TIMEBACK_REQUIRED", ToolResultText(session, 0));
+            Assert.Equal(0, CountInjectedMessages(session));
+        }
+
+        /// <summary>
+        /// A432——主干插入 image-insert 域外可用：批后段注入链认该工具（构造工单直调，不涉 OA 派单）。
+        /// </summary>
+        [Fact]
+        public void ImageInsert_OutsideScope_Injected()
+        {
+            MockLlm llm = new MockLlm();
+            CH4.ChatSession session = CreateSession(llm);
+            List<CH4.ToolOrderDog> dogs = new List<CH4.ToolOrderDog>();
+            CH4.ToolOrderDog d1 = new CH4.ToolOrderDog("n1", "image-insert", "{\"path\":\"C:/tmp/a.png\"}");
+            d1.Result = "{\"ok\":true,\"tool\":\"image-insert\",\"target\":\"C:/tmp/a.png\"}";
+            dogs.Add(d1);
+            session.FlushImageInjections(dogs);
+            PumpUntilIdle(session);
+            Assert.Equal(1, CountInjectedMessages(session));
+            LlmMessage[] all = session.Context.GetMessages();
+            string imagesJson = "";
+            for (int i = 0; i < all.Length; i = i + 1)
+            {
+                if (all[i].Role == LlmRole.User && all[i].ImagesJson != null && all[i].ImagesJson.Length > 0)
+                {
+                    imagesJson = all[i].ImagesJson;
+                }
+            }
+            Assert.Contains("C:/tmp/a.png", imagesJson, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// A432——主干插入 image-insert 仅域外可用：timeback 作用域内调用 → ERR|TIMEBACK_PROFILE，且零注入。
+        /// </summary>
+        [Fact]
+        public void ImageInsert_InsideScope_RejectedByProfile()
+        {
+            MockLlm llm = new MockLlm();
+            CH4.ChatSession session = CreateSession(llm);
+            llm.ToolCallsQueue.Enqueue(BuildToolCalls("timeback-start", "s1", "{\"type\":\"image_vision\",\"purpose\":\"域内禁用验证\"}"));
+            llm.ToolCallsQueue.Enqueue(BuildToolCalls("image-insert", "n1", "{\"path\":\"C:/tmp/a.png\"}"));
+            session.PostUserMessage("域内调用主干插入");
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle, "phase=" + session.Phase.ToString());
+            Assert.Contains("TIMEBACK_PROFILE", ToolResultText(session, 1));
             Assert.Equal(0, CountInjectedMessages(session));
         }
 

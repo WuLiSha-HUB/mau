@@ -8,7 +8,7 @@ namespace CH4
 {
     /// <summary>
     /// 宿主会话实体——图片注入分部（design-ch4-chat-images §八 · A105 图片真实插入主干）。
-    /// 形态：工具（image-inject）批后段把本批登记的图片引用合并为**一条 user 注入消息**（占位 + 接力——真图由请求构造面展开为内容块）。
+    /// 形态：图片注入类工具（image-inject 域内查证 / image-insert 主干插入）批后段把本批登记的图片引用合并为**一条 user 注入消息**（占位 + 接力——真图由请求构造面展开为内容块）。
     /// 约束：只追加不改写（C1 缓存纪律）；注入消息落在 timeback 作用域区间内（back 回收时与查证过程一并删除，图不常驻主干）。
     /// 门禁：工具侧仅作用域内可用（ChatSession.cs 工具登记段拦截）——本分部只负责批后段的注入动作。
     /// </summary>
@@ -31,7 +31,7 @@ namespace CH4
             for (int i = 0; i < source.Count; i = i + 1)
             {
                 ToolOrderDog dog = source[i];
-                if (dog.Name != "image-inject")
+                if (!IsImageInjectTool(dog.Name))
                 {
                     continue;
                 }
@@ -70,6 +70,17 @@ namespace CH4
             }
             LogStore.Add("CatHome4", 1, "图片注入：本批 " + paths.Count.ToString() + " 张（首张 " + paths[0] + "）", "IMAGE");
             NoteTimebackEvent();
+        }
+
+        /// <summary>
+        /// 图片注入工具判定（A432）——域内查证 image-inject 与主干插入 image-insert 共用同一批后段注入链。
+        /// </summary>
+        /// <param name="name">工具名</param>
+        /// <returns>true=图片注入类工具</returns>
+        private static bool IsImageInjectTool(string name)
+        {
+            return string.Equals(name, "image-inject", StringComparison.Ordinal)
+                || string.Equals(name, "image-insert", StringComparison.Ordinal);
         }
 
         /// <summary>

@@ -61,3 +61,28 @@
 
 // T_InjectAbort：失败回执（参数面错误文本——ERR|BAD_ARGS 等）
 § 'T_InjectAbort' : 'S_Inject' = 'Failed' → 'oa.complete_str'[@viOffice, @viRes] | 'S_Inject' = 'Idle' | 'S_Inject' = 'Idle'
+
+// ══════════════ image-insert 线（A432 图片插入对话主干——仅域外） ══════════════
+
+// 语义（design-ch4-chat-images §八 · A432）：本线只做 OA 闭环 + 参数回显；图片由宿主批后段合并注入一条 user 消息（引用随消息落盘、请求构造时展开为内容块）。
+// 域面：仅 timeback 域外可用——域内由域类型白名单 fail-closed 拒绝（ERR|TIMEBACK_PROFILE），本线不判定。
+// 状态机（本线从 Idle 起——不设 Init 自述转移，避免与 S_Vision 首帧 desc 竞争）
+§ 'S_Insert' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+
+// 探测：本工具工单开（纯只读判断积木 → bool 落盒）
+§ 'P_InsertOpen' ↻ [1]: 'oa.is_open'["TOOL", "image-insert"] > @vniOpen
+
+// T_InsertClaim：探测真 + Idle → 原子接单（竞态失败回 Idle 重试）
+§ 'T_InsertClaim' : @vniOpen & 'S_Insert' = 'Idle' → 'oa.claim_next_simple'["TOOL", "image-insert"] > @vniOffice | 'S_Insert' = 'Claimed' | 'S_Insert' = 'Idle'
+
+// T_InsertArgs：读载荷 args（整包工具参数 JSON——参数仅 path）
+§ 'T_InsertArgs' : 'S_Insert' = 'Claimed' → 'oa.get_str'[@vniOffice, "args"] > @vniArgs | 'self.desc'["image-insert 登记中", "", ""] | 'S_Insert' = 'Ready' | 'S_Insert' = 'Failed'
+
+// T_InsertExec：执行积木（参数面校验 + 登记回执；真图注入由宿主批后段执行——积木不触前文）
+§ 'T_InsertExec' : 'S_Insert' = 'Ready' → 'image.insert'[@vniArgs] > @vniRes | 'S_Insert' = 'Done' | 'S_Insert' = 'Failed'
+
+// T_InsertReply：成功回执（结构化头：ok/tool/path）
+§ 'T_InsertReply' : 'S_Insert' = 'Done' → 'oa.complete_str'[@vniOffice, @vniRes] | 'self.desc'["空闲待命", "", ""] | 'S_Insert' = 'Idle' | 'S_Insert' = 'Idle'
+
+// T_InsertAbort：失败回执（参数面错误文本——ERR|BAD_ARGS）
+§ 'T_InsertAbort' : 'S_Insert' = 'Failed' → 'oa.complete_str'[@vniOffice, @vniRes] | 'S_Insert' = 'Idle' | 'S_Insert' = 'Idle'
