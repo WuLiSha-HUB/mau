@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """pyprobe —— py 异步任务面的跑测脚本（design-ch4-python-scripts §四）。
 
 用途：py-run / py-list / py-get 全链跑测（运行时长 / 完成回执 / 失败态 / 大量输出截断 / 参数透传）。
@@ -13,6 +12,7 @@
 依赖：无（纯标准库）。
 退出码：0 成功 / 1 业务失败（fail 模式）/ 2 输入错误。
 """
+
 import argparse
 import os
 import sys
@@ -27,7 +27,9 @@ if hasattr(sys.stderr, "reconfigure"):
 def main():
     """按 --mode 执行探针动作。"""
     parser = argparse.ArgumentParser(description="py 异步任务跑测脚本")
-    parser.add_argument("--mode", default="echo", choices=["echo", "sleep", "fail", "big", "stats"])
+    parser.add_argument(
+        "--mode", default="echo", choices=["echo", "sleep", "fail", "big", "stats"]
+    )
     parser.add_argument("--text", default="hello")
     parser.add_argument("--ms", type=int, default=3000)
     parser.add_argument("--lines", type=int, default=3000)

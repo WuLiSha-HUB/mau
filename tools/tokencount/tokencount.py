@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 r"""
 tokencount.py —— 无依赖 token 统计（HuggingFace tokenizer.json 口径 · byte-level BPE）
 
@@ -18,6 +17,7 @@ tokencount.py —— 无依赖 token 统计（HuggingFace tokenizer.json 口径 
 口径: byte-level BPE —— 空归一化 → 三段 Split 预切分 + ByteLevel 字节映射 → 按 merges 顺序贪心合并 → 查表出 id
 偏差: 正则中的 \p{L}\p{M}\p{P}\p{S} 用 Python re 近似 —— 拉丁 / 中文无差，带变音符号的文字可能偏离
 """
+
 import argparse
 import heapq
 import json
@@ -25,8 +25,11 @@ import os
 import re
 import sys
 
-if hasattr(sys.stdout, "reconfigure"):     # Windows 控制台代码页会撞坏非 ASCII 输出——统一钉 UTF-8
+if hasattr(
+    sys.stdout, "reconfigure"
+):  # Windows 控制台代码页会撞坏非 ASCII 输出——统一钉 UTF-8
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
@@ -42,7 +45,7 @@ def _bytes_to_unicode():
             bs.append(b)
             cs.append(256 + n)
             n += 1
-    return dict(zip(bs, [chr(c) for c in cs]))
+    return dict(zip(bs, [chr(c) for c in cs], strict=True))
 
 
 BYTE_TO_UNI = _bytes_to_unicode()
@@ -54,14 +57,18 @@ def _piece_text(piece):
     try:
         bs = bytes(UNI_TO_BYTE[c] for c in piece)
     except KeyError:
-        return piece                      # special token 等非映射形态，原样返回
+        return piece  # special token 等非映射形态，原样返回
     return bs.decode("utf-8", "replace")
 
 
 def _visible(text):
     """把空白字符换成可显示符号，避免拼接歧义（空格 token 的文本就是真空格）"""
-    return (text.replace("\r", "\u240d").replace("\n", "\u240a")
-                .replace("\t", "\u2409").replace(" ", "\u2423"))
+    return (
+        text.replace("\r", "\u240d")
+        .replace("\n", "\u240a")
+        .replace("\t", "\u2409")
+        .replace(" ", "\u2423")
+    )
 
 
 # pre_tokenizer 三段 Split（Isolated）——第 1 / 2 段照抄 tokenizer.json，第 3 段是 \p{..} 的 Python 近似
@@ -81,12 +88,14 @@ class Tokenizer:
     """HuggingFace tokenizer.json（byte-level BPE）只读实现"""
 
     def __init__(self, path):
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             obj = json.load(fh)
 
         model = obj.get("model") or {}
         if model.get("type") != "BPE":
-            raise SystemExit("ERR|UNSUPPORTED_MODEL|model.type=%s —— 本脚本只实现 BPE" % model.get("type"))
+            raise SystemExit(
+                f"ERR|UNSUPPORTED_MODEL|model.type={model.get('type')} —— 本脚本只实现 BPE"
+            )
 
         self.vocab = dict(model.get("vocab") or {})
         self.ranks = {}
@@ -94,23 +103,27 @@ class Tokenizer:
             self.ranks[pair] = i
 
         added = obj.get("added_tokens") or []
-        for tok in added:                      # 128000+ 段不在 vocab 主表里，并入统一查找表
+        for tok in added:  # 128000+ 段不在 vocab 主表里，并入统一查找表
             self.vocab.setdefault(tok["content"], tok["id"])
 
-        specials = sorted((t["content"] for t in added if t.get("special")), key=len, reverse=True)
-        self.re_special = re.compile("|".join(re.escape(s) for s in specials)) if specials else None
+        specials = sorted(
+            (t["content"] for t in added if t.get("special")), key=len, reverse=True
+        )
+        self.re_special = (
+            re.compile("|".join(re.escape(s) for s in specials)) if specials else None
+        )
 
         self.cache = {}
 
     def encode(self, text, want_pieces=False):
         """文本 → id 列表；want_pieces=True 时返回 (ids, syms)"""
-        ids = []
-        pieces = []
+        ids: list[int] = []
+        pieces: list[str] = []
         pos = 0
         if self.re_special is not None:
             for m in self.re_special.finditer(text):
                 if m.start() > pos:
-                    self._emit_plain(text[pos:m.start()], ids, pieces, want_pieces)
+                    self._emit_plain(text[pos : m.start()], ids, pieces, want_pieces)
                 ids.append(self.vocab[m.group()])
                 pieces.append(m.group())
                 pos = m.end()
@@ -136,7 +149,7 @@ class Tokenizer:
             if m.end() == m.start():
                 continue
             if m.start() > pos:
-                pieces.append(text[pos:m.start()])
+                pieces.append(text[pos : m.start()])
             pieces.append(m.group())
             pos = m.end()
         if pos < len(text):
@@ -153,7 +166,9 @@ class Tokenizer:
         for s in syms:
             tid = self.vocab.get(s)
             if tid is None:
-                raise SystemExit("ERR|TOKEN_NOT_IN_VOCAB|%r —— 词表缺该符号，分词结果不可信" % s)
+                raise SystemExit(
+                    f"ERR|TOKEN_NOT_IN_VOCAB|{s!r} —— 词表缺该符号，分词结果不可信"
+                )
             ids.append(tid)
         hit = (syms, tuple(ids))
         self.cache[chunk] = hit
@@ -216,7 +231,10 @@ def _find_tokenizer(explicit):
     if env:
         return env
     here = os.path.dirname(os.path.abspath(__file__))
-    for cand in (os.path.join(here, "tokenizer.json"), os.path.join(os.getcwd(), "tokenizer.json")):
+    for cand in (
+        os.path.join(here, "tokenizer.json"),
+        os.path.join(os.getcwd(), "tokenizer.json"),
+    ):
         if os.path.isfile(cand):
             return cand
     return None
@@ -236,7 +254,9 @@ def main(argv=None):
 
     path = _find_tokenizer(args.tokenizer)
     if not path or not os.path.isfile(path):
-        sys.stderr.write("ERR|TOKENIZER_NOT_FOUND|用 --tokenizer 指定 tokenizer.json，或设环境变量 TOKENIZER_JSON\n")
+        sys.stderr.write(
+            "ERR|TOKENIZER_NOT_FOUND|用 --tokenizer 指定 tokenizer.json，或设环境变量 TOKENIZER_JSON\n"
+        )
         return 2
 
     if args.text is not None:
@@ -244,7 +264,7 @@ def main(argv=None):
     elif args.file == "-":
         text = sys.stdin.read()
     else:
-        with open(args.file, "r", encoding="utf-8-sig", errors="replace") as fh:
+        with open(args.file, encoding="utf-8-sig", errors="replace") as fh:
             text = fh.read()
 
     tok = Tokenizer(path)
@@ -256,7 +276,12 @@ def main(argv=None):
     if args.ids:
         print(ids)
     if args.pieces:
-        print(" ".join("%d:%s" % (i, _visible(_piece_text(s))) for i, s in zip(ids, syms)))
+        print(
+            " ".join(
+                f"{i}:{_visible(_piece_text(s))}"
+                for i, s in zip(ids, syms, strict=True)
+            )
+        )
     return 0
 
 

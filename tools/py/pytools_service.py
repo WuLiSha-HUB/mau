@@ -48,12 +48,23 @@ PROTOCOL_VERSION = "a442"
 # 目标文件集——只收 .py；这些目录整体跳过（工具产物 / 缓存 / 第三方）
 SOURCE_SUFFIX = ".py"
 EXCLUDE_DIRS = frozenset(
-    {"__pycache__", ".git", ".venv", "venv", "node_modules", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".tox"}
+    {
+        "__pycache__",
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".pytest_cache",
+        ".tox",
+    }
 )
 
-# ruff 规则族（design §五 显式写死；RUF001-003 与中文注释对撞、E501 与中文行长对撞——本项目显式排除）
-RUFF_SELECT = "E,W,F,I,N,UP,B,SIM,C4,RUF,PERF,BLE"
-RUFF_IGNORE = "RUF001,RUF002,RUF003,E501"
+# ruff 规则族（design §5.3 显式写死；S 族 = flake8-bandit，替代独立 bandit 安装）
+# RUF001-003 与中文注释对撞、E501 与中文行长对撞、S101 与自检 assert 对撞——本项目显式排除
+RUFF_SELECT = "E,W,F,I,N,UP,B,SIM,C4,RUF,PERF,BLE,S"
+RUFF_IGNORE = "RUF001,RUF002,RUF003,E501,S101"
 RUFF_TARGET = "py312"
 
 # 单次回执的条目上限——超出即截断并出声（静默缩水属失败面，不静默）
@@ -269,7 +280,9 @@ def parse_python(path: Path) -> tuple[ast.Module | None, str]:
     try:
         tree = ast.parse(read_source(path), filename=str(path))
     except SyntaxError as exc:
-        return None, type(exc).__name__ + ": " + (exc.msg or "") + "（第 " + str(exc.lineno) + " 行）"
+        return None, type(exc).__name__ + ": " + (exc.msg or "") + "（第 " + str(
+            exc.lineno
+        ) + " 行）"
     return tree, ""
 
 
@@ -341,7 +354,16 @@ def signature_of(node: ast.FunctionDef | ast.AsyncFunctionDef, indent: int) -> s
     returns = annotation_text(node.returns)
     suffix = "" if returns == "" else " -> " + returns
     decorators = "".join("@" + ast.unparse(item) + " " for item in node.decorator_list)
-    return " " * indent + decorators + prefix + node.name + "(" + ", ".join(parts) + ")" + suffix
+    return (
+        " " * indent
+        + decorators
+        + prefix
+        + node.name
+        + "("
+        + ", ".join(parts)
+        + ")"
+        + suffix
+    )
 
 
 def node_kind(node: ast.AST) -> str:
@@ -417,7 +439,13 @@ def iter_module_symbols(tree: ast.Module) -> Iterator[SymItem]:
             text = "class " + node.name + ("" if bases == "" else "(" + bases + ")")
         else:
             text = compact_line(ast.unparse(node))
-        yield SymItem(kind=kind, name=name, signature=text, line=node.lineno, end_line=end_line_of(node))
+        yield SymItem(
+            kind=kind,
+            name=name,
+            signature=text,
+            line=node.lineno,
+            end_line=end_line_of(node),
+        )
         if not isinstance(node, ast.ClassDef):
             continue
         for member in node.body:
@@ -432,7 +460,9 @@ def iter_module_symbols(tree: ast.Module) -> Iterator[SymItem]:
             else:
                 member_text = compact_line(ast.unparse(member))
             yield SymItem(
-                kind="method" if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) else "const",
+                kind="method"
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                else "const",
                 name=member_name,
                 signature=member_text,
                 line=member.lineno,
@@ -491,7 +521,8 @@ def run_checker(args: list[str]) -> tuple[str, str, int]:
     """
     command = [sys.executable, "-m", "ruff", *args]
     try:
-        completed = subprocess.run(
+        # 参数由本模块常量与调用方拼装、不经外部输入；属设计内的受控子进程调用
+        completed = subprocess.run(  # noqa: S603
             command,
             capture_output=True,
             encoding="utf-8",
@@ -614,7 +645,9 @@ def handle_check(request: dict[str, Any]) -> dict[str, Any]:
         try:
             source = read_source(path)
         except OSError as exc:
-            diagnostics.append(Diagnostic(rel_path(path, base), 0, 0, "PY_READ_FAILED", str(exc)))
+            diagnostics.append(
+                Diagnostic(rel_path(path, base), 0, 0, "PY_READ_FAILED", str(exc))
+            )
             continue
         try:
             compile(source, str(path), "exec")
@@ -629,7 +662,9 @@ def handle_check(request: dict[str, Any]) -> dict[str, Any]:
                 )
             )
         except ValueError as exc:
-            diagnostics.append(Diagnostic(rel_path(path, base), 0, 0, "PY_BAD_SOURCE", str(exc)))
+            diagnostics.append(
+                Diagnostic(rel_path(path, base), 0, 0, "PY_BAD_SOURCE", str(exc))
+            )
     shown, truncated = truncate_items(diagnostics)
     reply: dict[str, Any] = {
         "ok": len(diagnostics) == 0,
@@ -639,7 +674,9 @@ def handle_check(request: dict[str, Any]) -> dict[str, Any]:
     }
     if truncated:
         reply["truncated"] = True
-        reply["note"] = "诊断超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        reply["note"] = (
+            "诊断超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        )
     return reply
 
 
@@ -659,7 +696,10 @@ def handle_list(request: dict[str, Any]) -> dict[str, Any]:
     kind_filter = str(request.get("kind") or "all")
     allowed = {"all", "class", "function", "method", "const"}
     if kind_filter not in allowed:
-        return fail("PY_BAD_ARGS", "kind 非法值：" + kind_filter + "（all|class|function|method|const）")
+        return fail(
+            "PY_BAD_ARGS",
+            "kind 非法值：" + kind_filter + "（all|class|function|method|const）",
+        )
     files, error = resolve_target_files(path_text)
     if error != "":
         return fail("PY_BAD_PATH", error)
@@ -688,7 +728,9 @@ def handle_list(request: dict[str, Any]) -> dict[str, Any]:
         reply["ok"] = False
     if truncated:
         reply["truncated"] = True
-        reply["note"] = "条目超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        reply["note"] = (
+            "条目超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        )
     return reply
 
 
@@ -754,7 +796,9 @@ def numbered_segment(lines: list[str], start: int, end: int) -> str:
         start = 1
     if end > len(lines):
         end = len(lines)
-    rows: list[str] = [str(index).rjust(5) + ": " + lines[index - 1] for index in range(start, end + 1)]
+    rows: list[str] = [
+        str(index).rjust(5) + ": " + lines[index - 1] for index in range(start, end + 1)
+    ]
     return "\n".join(rows)
 
 
@@ -773,7 +817,9 @@ def handle_read(request: dict[str, Any]) -> dict[str, Any]:
     if error != "":
         return fail("PY_BAD_PATH", error)
     if len(files) != 1:
-        return fail("PY_BAD_ARGS", "read 只接受单个文件（收到 " + str(len(files)) + " 个）")
+        return fail(
+            "PY_BAD_ARGS", "read 只接受单个文件（收到 " + str(len(files)) + " 个）"
+        )
     path = files[0]
     source = read_source(path)
     lines = source.splitlines()
@@ -829,7 +875,9 @@ def ref_kind(parent: ast.AST | None, node: ast.AST, name: str) -> str:
     """
     if isinstance(parent, ast.alias):
         return "import"
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.AnnAssign)):
+    if isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.AnnAssign)
+    ):
         return "decl"
     if isinstance(node, ast.Assign) and statement_name(node) == name:
         return "decl"
@@ -837,7 +885,9 @@ def ref_kind(parent: ast.AST | None, node: ast.AST, name: str) -> str:
         return "decl"
     if isinstance(parent, ast.Assign) and node in parent.targets:
         return "store"
-    if isinstance(parent, (ast.For, ast.With, ast.comprehension)) and isinstance(node, ast.Name):
+    if isinstance(parent, (ast.For, ast.With, ast.comprehension)) and isinstance(
+        node, ast.Name
+    ):
         return "store"
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
         return "store"
@@ -860,8 +910,14 @@ def iter_name_hits(tree: ast.AST, name: str) -> Iterator[tuple[int, str]]:
         matched = (
             (isinstance(node, ast.Name) and node.id == name)
             or (isinstance(node, ast.Attribute) and node.attr == name)
-            or (isinstance(node, ast.alias) and (node.asname or node.name.split(".")[-1]) == name)
-            or (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name)
+            or (
+                isinstance(node, ast.alias)
+                and (node.asname or node.name.split(".")[-1]) == name
+            )
+            or (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.name == name
+            )
         )
         if matched:
             yield int(getattr(node, "lineno", 0) or 0), ref_kind(parent, node, name)
@@ -909,7 +965,9 @@ def handle_find_ref(request: dict[str, Any]) -> dict[str, Any]:
         reply["parseFailed"] = failed
     if truncated:
         reply["truncated"] = True
-        reply["note"] = "命中超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        reply["note"] = (
+            "命中超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        )
     return reply
 
 
@@ -946,7 +1004,9 @@ def raises_error(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(isinstance(child, ast.Raise) for child in ast.walk(node))
 
 
-def docstring_missing(node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef, depth: int) -> list[str]:
+def docstring_missing(
+    node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef, depth: int
+) -> list[str]:
     """检查单个声明节点缺什么。
 
     Args:
@@ -962,7 +1022,9 @@ def docstring_missing(node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.As
         return ["docstring"]
     missing: list[str] = []
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        has_args = len(node.args.args) + len(node.args.posonlyargs) + len(node.args.kwonlyargs)
+        has_args = (
+            len(node.args.args) + len(node.args.posonlyargs) + len(node.args.kwonlyargs)
+        )
         if node.args.vararg is not None:
             has_args = has_args + 1
         if node.args.kwarg is not None:
@@ -1001,19 +1063,39 @@ def handle_docstring(request: dict[str, Any]) -> dict[str, Any]:
         module_gaps = docstring_missing(tree, 0)
         checked = checked + 1
         if len(module_gaps) > 0:
-            items.append({"file": rel_path(path, base), "line": 1, "kind": "module", "name": "", "missing": module_gaps})
+            items.append(
+                {
+                    "file": rel_path(path, base),
+                    "line": 1,
+                    "kind": "module",
+                    "name": "",
+                    "missing": module_gaps,
+                }
+            )
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 gaps = docstring_missing(node, 0)
                 if len(gaps) > 0:
                     items.append(
-                        {"file": rel_path(path, base), "line": node.lineno, "kind": "function", "name": node.name, "missing": gaps}
+                        {
+                            "file": rel_path(path, base),
+                            "line": node.lineno,
+                            "kind": "function",
+                            "name": node.name,
+                            "missing": gaps,
+                        }
                     )
             elif isinstance(node, ast.ClassDef):
                 gaps = docstring_missing(node, 0)
                 if len(gaps) > 0:
                     items.append(
-                        {"file": rel_path(path, base), "line": node.lineno, "kind": "class", "name": node.name, "missing": gaps}
+                        {
+                            "file": rel_path(path, base),
+                            "line": node.lineno,
+                            "kind": "class",
+                            "name": node.name,
+                            "missing": gaps,
+                        }
                     )
                 for member in node.body:
                     if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1030,13 +1112,20 @@ def handle_docstring(request: dict[str, Any]) -> dict[str, Any]:
                             }
                         )
     shown, truncated = truncate_items(items)
-    reply: dict[str, Any] = {"ok": len(items) == 0, "files": checked, "total": len(items), "items": shown}
+    reply: dict[str, Any] = {
+        "ok": len(items) == 0,
+        "files": checked,
+        "total": len(items),
+        "items": shown,
+    }
     if failed:
         reply["ok"] = False
         reply["parseFailed"] = failed
     if truncated:
         reply["truncated"] = True
-        reply["note"] = "缺口超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        reply["note"] = (
+            "缺口超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        )
     return reply
 
 
@@ -1079,11 +1168,17 @@ def handle_lint(request: dict[str, Any]) -> dict[str, Any]:
     if code < 0:
         return fail("PY_LINT_UNAVAILABLE", stderr)
     if code not in (0, 1):
-        return fail("PY_LINT_FAILED", "ruff 退出码 " + str(code) + "：" + compact_line(stderr, 300))
+        return fail(
+            "PY_LINT_FAILED",
+            "ruff 退出码 " + str(code) + "：" + compact_line(stderr, 300),
+        )
     try:
         payload = json.loads(stdout) if stdout.strip() else []
     except json.JSONDecodeError as exc:
-        return fail("PY_LINT_UNPARSED", type(exc).__name__ + "：原始输出前 200 字 = " + compact_line(stdout, 200))
+        return fail(
+            "PY_LINT_UNPARSED",
+            type(exc).__name__ + "：原始输出前 200 字 = " + compact_line(stdout, 200),
+        )
     if not isinstance(payload, list):
         return fail("PY_LINT_UNPARSED", "ruff JSON 不是数组")
     base = target.parent if target.is_file() else target
@@ -1111,7 +1206,9 @@ def handle_lint(request: dict[str, Any]) -> dict[str, Any]:
     reply: dict[str, Any] = {"ok": len(items) == 0, "total": len(items), "items": shown}
     if truncated:
         reply["truncated"] = True
-        reply["note"] = "问题超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        reply["note"] = (
+            "问题超过 " + str(MAX_ITEMS) + " 条——只回前 " + str(MAX_ITEMS) + " 条"
+        )
     return reply
 
 
@@ -1132,7 +1229,11 @@ def diff_rows(before: str, after: str, limit: int = 60) -> tuple[list[str], int]
     old_lines = before.splitlines()
     new_lines = after.splitlines()
     head = 0
-    while head < len(old_lines) and head < len(new_lines) and old_lines[head] == new_lines[head]:
+    while (
+        head < len(old_lines)
+        and head < len(new_lines)
+        and old_lines[head] == new_lines[head]
+    ):
         head = head + 1
     tail = 0
     while (
@@ -1146,7 +1247,10 @@ def diff_rows(before: str, after: str, limit: int = 60) -> tuple[list[str], int]
     rows = ["- " + row for row in old_mid] + ["+ " + row for row in new_mid]
     changed = max(len(old_mid), len(new_mid))
     if len(rows) > limit:
-        rows = [*rows[:limit], "…（差异行截断——共 " + str(len(old_mid) + len(new_mid)) + " 行）"]
+        rows = [
+            *rows[:limit],
+            "…（差异行截断——共 " + str(len(old_mid) + len(new_mid)) + " 行）",
+        ]
     return rows, changed
 
 
@@ -1209,7 +1313,12 @@ class SymbolReplacer:
                 Returns:
                     替换后节点或原节点。
                 """
-                if len(parts) == 1 and len(self._stack) == 1 and self._stack[0] == parts[0] and self.hits == 0:
+                if (
+                    len(parts) == 1
+                    and len(self._stack) == 1
+                    and self._stack[0] == parts[0]
+                    and self.hits == 0
+                ):
                     self._stack.pop()
                     self.hits = self.hits + 1
                     return new_statement
@@ -1227,15 +1336,27 @@ class SymbolReplacer:
                     替换后节点或原节点。
                 """
                 name = original_node.name.value
-                if len(parts) == 1 and len(self._stack) == 0 and name == parts[0] and self.hits == 0:
+                if (
+                    len(parts) == 1
+                    and len(self._stack) == 0
+                    and name == parts[0]
+                    and self.hits == 0
+                ):
                     self.hits = self.hits + 1
                     return new_statement
-                if len(parts) == 2 and self._stack == [parts[0]] and name == parts[1] and self.hits == 0:
+                if (
+                    len(parts) == 2
+                    and self._stack == [parts[0]]
+                    and name == parts[1]
+                    and self.hits == 0
+                ):
                     self.hits = self.hits + 1
                     return new_statement
                 return updated_node
 
-            def leave_SimpleStatementLine(self, original_node: Any, updated_node: Any) -> Any:  # noqa: N802 - libcst 访问器命名契约
+            def leave_SimpleStatementLine(  # noqa: N802 - libcst 访问器命名契约
+                self, original_node: Any, updated_node: Any
+            ) -> Any:
                 """离开简单语句行——处理模块级常量 / 赋值目标命中。
 
                 Args:
@@ -1287,29 +1408,42 @@ def handle_patch(request: dict[str, Any]) -> dict[str, Any]:
 
     if symbol != "" and body != "":
         try:
-            new_statement = cst.parse_statement(body if body.endswith("\n") else body + "\n")
+            new_statement = cst.parse_statement(
+                body if body.endswith("\n") else body + "\n"
+            )
         except cst.ParserSyntaxError as exc:
-            return fail("PY_BAD_BODY", "body 不是合法声明：" + compact_line(str(exc), 200))
+            return fail(
+                "PY_BAD_BODY", "body 不是合法声明：" + compact_line(str(exc), 200)
+            )
         try:
             module = cst.parse_module(source)
         except cst.ParserSyntaxError as exc:
-            return fail("PY_PARSE_FAILED", "原文件解析失败：" + compact_line(str(exc), 200))
+            return fail(
+                "PY_PARSE_FAILED", "原文件解析失败：" + compact_line(str(exc), 200)
+            )
         replacer = SymbolReplacer(symbol, new_statement)
         updated = module.visit(replacer)
         if replacer.hits == 0:
-            return fail("PY_SYMBOL_NOT_FOUND", "未找到符号：" + symbol + "（支持 name / Class.member）")
+            return fail(
+                "PY_SYMBOL_NOT_FOUND",
+                "未找到符号：" + symbol + "（支持 name / Class.member）",
+            )
         result = updated.code
     elif old_text != "" and new_text != "":
         hits = source.count(old_text)
         if hits == 0:
             return fail("PY_ANCHOR_NOT_FOUND", "old 未在文件内出现")
         if hits > 1:
-            return fail("PY_ANCHOR_AMBIGUOUS", "old 出现 " + str(hits) + " 次——请给出唯一锚点")
+            return fail(
+                "PY_ANCHOR_AMBIGUOUS", "old 出现 " + str(hits) + " 次——请给出唯一锚点"
+            )
         result = source.replace(old_text, new_text, 1)
         try:
             cst.parse_module(result)
         except cst.ParserSyntaxError as exc:
-            return fail("PY_BAD_BODY", "替换后语法不合法：" + compact_line(str(exc), 200))
+            return fail(
+                "PY_BAD_BODY", "替换后语法不合法：" + compact_line(str(exc), 200)
+            )
     else:
         return fail("PY_BAD_ARGS", "需要 symbol+body（符号模式）或 old+new（替换模式）")
 
@@ -1379,20 +1513,34 @@ def dispatch(request: dict[str, Any]) -> dict[str, Any]:
     request = unpack_args(request)
     op = request.get("op")
     if not isinstance(op, str) or op == "":
-        return {"id": request_id, "ok": False, "error": "PY_OP_MISSING", "message": "缺少参数 op"}
+        return {
+            "id": request_id,
+            "ok": False,
+            "error": "PY_OP_MISSING",
+            "message": "缺少参数 op",
+        }
     handler = HANDLERS.get(op)
     if handler is None:
         return {
             "id": request_id,
             "ok": False,
             "error": "PY_OP_UNKNOWN",
-            "message": "未实现的 op：" + op + "（现行 " + "/".join(sorted(HANDLERS)) + "）",
+            "message": "未实现的 op："
+            + op
+            + "（现行 "
+            + "/".join(sorted(HANDLERS))
+            + "）",
         }
     try:
         reply = handler(request)
     except Exception as exc:  # noqa: BLE001 - 业务异常转协议错误，不吞掉
         log("op 执行异常（" + op + "）：" + traceback.format_exc())
-        return {"id": request_id, "ok": False, "error": "PY_OP_FAILED", "message": type(exc).__name__ + ": " + str(exc)}
+        return {
+            "id": request_id,
+            "ok": False,
+            "error": "PY_OP_FAILED",
+            "message": type(exc).__name__ + ": " + str(exc),
+        }
     reply["id"] = request_id
     return reply
 
@@ -1412,7 +1560,14 @@ def main() -> int:
         log("环境自检失败（PY_SERVICE_DEPS）：" + "；".join(problems))
         return 2
 
-    write_line({"event": "ready", "protocol": PROTOCOL_VERSION, "python": sys.version.split()[0], "deps": versions})
+    write_line(
+        {
+            "event": "ready",
+            "protocol": PROTOCOL_VERSION,
+            "python": sys.version.split()[0],
+            "deps": versions,
+        }
+    )
     log("ready——pid=" + str(os.getpid()))
 
     for raw in sys.stdin:
@@ -1422,12 +1577,31 @@ def main() -> int:
         try:
             request = json.loads(line)
         except json.JSONDecodeError as exc:
-            log("请求不是合法 JSON: " + type(exc).__name__ + " —— 原文前 120 字: " + line[:120])
-            write_line({"id": None, "ok": False, "error": "PY_BAD_JSON", "message": type(exc).__name__})
+            log(
+                "请求不是合法 JSON: "
+                + type(exc).__name__
+                + " —— 原文前 120 字: "
+                + line[:120]
+            )
+            write_line(
+                {
+                    "id": None,
+                    "ok": False,
+                    "error": "PY_BAD_JSON",
+                    "message": type(exc).__name__,
+                }
+            )
             continue
         if not isinstance(request, dict):
             log("请求不是 JSON 对象——已拒绝")
-            write_line({"id": None, "ok": False, "error": "PY_BAD_REQUEST", "message": "请求必须是 JSON 对象"})
+            write_line(
+                {
+                    "id": None,
+                    "ok": False,
+                    "error": "PY_BAD_REQUEST",
+                    "message": "请求必须是 JSON 对象",
+                }
+            )
             continue
         write_line(dispatch(request))
     return 0

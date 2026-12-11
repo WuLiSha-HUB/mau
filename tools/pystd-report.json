@@ -1,0 +1,894 @@
+{
+  "root": "C:\\Users\\yufei\\Desktop\\gitee\\mau\\tools",
+  "files": [
+    "asr\\asr.py",
+    "asr\\loop_check.py",
+    "db\\l3_verify.py",
+    "pet\\convert_pet.py",
+    "pet\\match_pet_seam.py",
+    "pet\\verify_frontend.py",
+    "py\\pytools_service.py",
+    "pyprobe\\probe.py",
+    "pystd\\scan.py",
+    "tokencount\\tokencount.py"
+  ],
+  "fileCount": 10,
+  "R1": {
+    "tool": "mypy --strict",
+    "exit": 1,
+    "total": 105,
+    "byFile": {
+      "pyprobe\\probe.py": 2,
+      "pet\\verify_frontend.py": 8,
+      "tokencount\\tokencount.py": 29,
+      "db\\l3_verify.py": 3,
+      "asr\\loop_check.py": 12,
+      "asr\\asr.py": 10,
+      "pet\\match_pet_seam.py": 16,
+      "pet\\convert_pet.py": 25
+    },
+    "byCode": {
+      "no-untyped-def": 39,
+      "no-untyped-call": 46,
+      "none": 8,
+      "union-attr": 1,
+      "var-annotated": 5,
+      "assignment": 2,
+      "attr-defined": 2,
+      "import-untyped": 2
+    },
+    "items": [
+      {
+        "file": "pyprobe\\probe.py",
+        "line": 27,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pyprobe\\probe.py",
+        "line": 61,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 19,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 27,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"parse_args\" in typed context"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 32,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 47,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 47,
+        "kind": "note",
+        "code": "none",
+        "message": "Use \"-> None\" if function does not return a value"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 48,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"scan\" in typed context"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 49,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"scan\" in typed context"
+      },
+      {
+        "file": "pet\\verify_frontend.py",
+        "line": 71,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 30,
+        "kind": "error",
+        "code": "union-attr",
+        "message": "Item \"TextIO\" of \"TextIO | Any\" has no attribute \"reconfigure\""
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 33,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 48,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_bytes_to_unicode\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 52,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 61,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 83,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 105,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 107,
+        "kind": "error",
+        "code": "var-annotated",
+        "message": "Need type annotation for \"ids\" (hint: \"ids: list[<type>] = ...\")"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 108,
+        "kind": "error",
+        "code": "var-annotated",
+        "message": "Need type annotation for \"pieces\" (hint: \"pieces: list[<type>] = ...\")"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 113,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_emit_plain\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 118,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_emit_plain\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 121,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 122,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_split_isolated\" of \"Tokenizer\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 123,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_split_isolated\" of \"Tokenizer\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 124,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_split_isolated\" of \"Tokenizer\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 125,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_bpe_ids\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 131,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 146,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 151,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_bpe\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 162,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 212,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 225,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 237,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_find_tokenizer\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 250,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"Tokenizer\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 252,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"encode\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 254,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"encode\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 259,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_visible\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 259,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"_piece_text\" in typed context"
+      },
+      {
+        "file": "tokencount\\tokencount.py",
+        "line": 264,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "db\\l3_verify.py",
+        "line": 20,
+        "kind": "error",
+        "code": "var-annotated",
+        "message": "Need type annotation for \"rows\" (hint: \"rows: dict[<type>, <type>] = ...\")"
+      },
+      {
+        "file": "db\\l3_verify.py",
+        "line": 51,
+        "kind": "error",
+        "code": "assignment",
+        "message": "Incompatible types in assignment (expression has type \"TextIOWrapper[_WrappedBuffer]\", variable has type \"str\")"
+      },
+      {
+        "file": "db\\l3_verify.py",
+        "line": 52,
+        "kind": "error",
+        "code": "attr-defined",
+        "message": "\"str\" has no attribute \"read\""
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 38,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 43,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 58,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 75,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"fix_wav\" in typed context"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 81,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 105,
+        "kind": "error",
+        "code": "assignment",
+        "message": "Incompatible types in assignment (expression has type \"str\", target has type \"float\")"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 109,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 109,
+        "kind": "note",
+        "code": "none",
+        "message": "Use \"-> None\" if function does not return a value"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 110,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"load_key\" in typed context"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 115,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"tts\" in typed context"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 119,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"asr\" in typed context"
+      },
+      {
+        "file": "asr\\loop_check.py",
+        "line": 133,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 36,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 47,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 63,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 70,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"probe_wav\" in typed context"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 79,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 115,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 121,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"load_key\" in typed context"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 125,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"precheck\" in typed context"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 131,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"recognize\" in typed context"
+      },
+      {
+        "file": "asr\\asr.py",
+        "line": 139,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 18,
+        "kind": "error",
+        "code": "import-untyped",
+        "message": "Library stubs not installed for \"scipy\""
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 34,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 43,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"parse_args\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 48,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 57,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 66,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 70,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"edge_extend\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 71,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"edge_extend\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 77,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 92,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 92,
+        "kind": "note",
+        "code": "none",
+        "message": "Use \"-> None\" if function does not return a value"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 95,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"load_frames\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 96,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"load_frames\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 98,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"frame_diff\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 107,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"save_compare\" in typed context"
+      },
+      {
+        "file": "pet\\match_pet_seam.py",
+        "line": 113,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 28,
+        "kind": "error",
+        "code": "import-untyped",
+        "message": "Library stubs not installed for \"scipy\""
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 28,
+        "kind": "note",
+        "code": "none",
+        "message": "Hint: \"python3 -m pip install scipy-stubs\""
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 28,
+        "kind": "note",
+        "code": "none",
+        "message": "(or run \"mypy --install-types\" to install all missing stub packages)"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 28,
+        "kind": "note",
+        "code": "none",
+        "message": "See https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 42,
+        "kind": "error",
+        "code": "var-annotated",
+        "message": "Need type annotation for \"TRIM\" (hint: \"TRIM: dict[<type>, <type>] = ...\")"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 44,
+        "kind": "error",
+        "code": "var-annotated",
+        "message": "Need type annotation for \"_FACTOR_CACHE\" (hint: \"_FACTOR_CACHE: dict[<type>, <type>] = ...\")"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 47,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 57,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"parse_args\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 65,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 83,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 86,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"edge_factor\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 90,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 110,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"apply_feather\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 110,
+        "kind": "error",
+        "code": "attr-defined",
+        "message": "Module has no attribute \"LANCZOS\""
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 120,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 143,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 167,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 167,
+        "kind": "note",
+        "code": "none",
+        "message": "Use \"-> None\" if function does not return a value"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 180,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"webp_total_ms\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 181,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"load_existing_manifest\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 191,
+        "kind": "error",
+        "code": "no-untyped-def",
+        "message": "Function is missing a return type annotation"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 191,
+        "kind": "note",
+        "code": "none",
+        "message": "Use \"-> None\" if function does not return a value"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 199,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"convert\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 200,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"write_manifest\" in typed context"
+      },
+      {
+        "file": "pet\\convert_pet.py",
+        "line": 204,
+        "kind": "error",
+        "code": "no-untyped-call",
+        "message": "Call to untyped function \"main\" in typed context"
+      }
+    ],
+    "stderr": ""
+  },
+  "R10": {
+    "tool": "ruff format --check",
+    "exit": 1,
+    "changedFiles": [
+      "asr\\asr.py",
+      "asr\\loop_check.py",
+      "db\\l3_verify.py",
+      "pet\\convert_pet.py",
+      "pet\\match_pet_seam.py",
+      "pet\\verify_frontend.py",
+      "py\\pytools_service.py",
+      "pyprobe\\probe.py",
+      "tokencount\\tokencount.py"
+    ],
+    "count": 9,
+    "stdout": "unformatted: File would be reformatted\n   --> asr\\asr.py:15:1\n    |\n14  | \"\"\"\n15  +\n16  | import http.client\n--------------------------------------------------------------------------------\n29  | PATH = \"/v1/tools/asr\"\n    - DEFAULT_SECRETS = Path(os.environ.get(\n    -     \"CH4_SECRETS\", r\"C:\\Users\\yufei\\AppData\\Local\\CatHome4\\Data\\secrets\"))\n30  + DEFAULT_SECRETS = Path(\n31  +     os.environ.get(\"CH4_SECRETS\", r\"C:\\Users\\yufei\\AppData\\Local\\CatHome4\\Data\\secrets\")\n32  + )\n33  | DEFAULT_KEY_ID = \"dc5af3664cdc48b28caf3276efabc6b9\"\n--------------------------------------------------------------------------------\n60  |         return None\n    -     return {\"seconds\": frames / float(rate), \"rate\": rate,\n    -             \"bits\": width * 8, \"channels\": channels}\n61  +     return {\n62  +         \"seconds\": frames / float(rate),\n63  +         \"rate\": rate,\n64  +         \"bits\": width * 8,\n65  +         \"channels\": channels,\n66  +     }\n67  |\n--------------------------------------------------------------------------------\n90  |     ctype = \"audio/ogg\" if suffix in (\".ogg\", \".opus\") else \"audio/wav\"\n    -     head = (\"--\" + boundary + \"\\r\\n\"\n    -             + 'Content-Disposition: form-data; name=\"file\"; filename=\"' + path.name + '\"\\r\\n'\n    -             + \"Content-Type: \" + ctype + \"\\r\\n\\r\\n\").encode(\"utf-8\")\n91  +     head = (\n92  +         \"--\"\n93  +         + boundary\n94  +         + \"\\r\\n\"\n95  +         + 'Content-Disposition: form-data; name=\"file\"; filename=\"'\n96  +         + path.name\n97  +         + '\"\\r\\n'\n98  +         + \"Content-Type: \"\n99  +         + ctype\n100 +         + \"\\r\\n\\r\\n\"\n101 +     ).encode(\"utf-8\")\n102 |     body = head + raw + (\"\\r\\n--\" + boundary + \"--\\r\\n\").encode(\"utf-8\")\n103 |     conn = http.client.HTTPSConnection(HOST, timeout=180)\n104 |     started = time.perf_counter()\n    -     conn.request(\"POST\", PATH, body=body, headers={\n    -         \"Authorization\": \"Bearer \" + key,\n    -         \"Content-Type\": \"multipart/form-data; boundary=\" + boundary,\n    -         \"Content-Length\": str(len(body))})\n105 +     conn.request(\n106 +         \"POST\",\n107 +         PATH,\n108 +         body=body,\n109 +         headers={\n110 +             \"Authorization\": \"Bearer \" + key,\n111 +             \"Content-Type\": \"multipart/form-data; boundary=\" + boundary,\n112 +             \"Content-Length\": str(len(body)),\n113 +         },\n114 +     )\n115 |     resp = conn.getresponse()\n116 |     payload = resp.read()\n117 |     elapsed = (time.perf_counter() - started) * 1000.0\n118 |     conn.close()\n    -     out = {\"file\": str(path), \"status\": resp.status, \"ok\": resp.status == 200,\n    -            \"elapsedMs\": round(elapsed, 1), \"bytes\": len(raw)}\n119 +     out = {\n120 +         \"file\": str(path),\n121 +         \"status\": resp.status,\n122 +         \"ok\": resp.status == 200,\n123 +         \"elapsedMs\": round(elapsed, 1),\n124 +         \"bytes\": len(raw),\n125 +     }\n126 |     try:\n--------------------------------------------------------------------------------\n151 |         if problem:\n    -             print(json.dumps({\"file\": str(path), \"ok\": False, \"error\": problem},\n    -                              ensure_ascii=False))\n152 +             print(\n153 +                 json.dumps(\n154 +                     {\"file\": str(path), \"ok\": False, \"error\": problem},\n155 +                     ensure_ascii=False,\n156 +                 )\n157 +             )\n158 |             failed = failed + 1\n    |\n\nunformatted: File would be reformatted\n   --> asr\\loop_check.py:8:1\n    |\n7   | \"\"\"\n8   +\n9   | import http.client\n--------------------------------------------------------------------------------\n21  | HOST = \"api.deepseek.com\"\n    - SECRETS = Path(os.environ.get(\"CH4_SECRETS\", r\"C:\\Users\\yufei\\AppData\\Local\\CatHome4\\Data\\secrets\"))\n22  + SECRETS = Path(\n23  +     os.environ.get(\"CH4_SECRETS\", r\"C:\\Users\\yufei\\AppData\\Local\\CatHome4\\Data\\secrets\")\n24  + )\n25  | KEY_ID = \"dc5af3664cdc48b28caf3276efabc6b9\"\n--------------------------------------------------------------------------------\n34  |     (\"md_on\", \"## 标题\\n这是**加粗**与`行内代码`，还有[链接](http://x.y)。\", None),\n    -     (\"md_off\", \"## 标题\\n这是**加粗**与`行内代码`，还有[链接](http://x.y)。\",\n    -      {\"filter_markdown\": False}),\n35  +     (\n36  +         \"md_off\",\n37  +         \"## 标题\\n这是**加粗**与`行内代码`，还有[链接](http://x.y)。\",\n38  +         {\"filter_markdown\": False},\n39  +     ),\n40  |     (\"plain\", \"任务已经完成，桌面宠物皮肤的渲染问题也一并修好了，请查看。\", None),\n--------------------------------------------------------------------------------\n45  |     \"\"\"读 key。\"\"\"\n    -     return json.loads(SECRETS.joinpath(\"llm-api.cfg\").read_text(encoding=\"utf-8\"))[KEY_ID]\n46  +     return json.loads(SECRETS.joinpath(\"llm-api.cfg\").read_text(encoding=\"utf-8\"))[\n47  +         KEY_ID\n48  +     ]\n49  |\n--------------------------------------------------------------------------------\n56  |     while pos + 8 <= len(raw):\n    -         cid = bytes(raw[pos:pos + 4])\n    -         size = struct.unpack(\"<I\", raw[pos + 4:pos + 8])[0]\n57  +         cid = bytes(raw[pos : pos + 4])\n58  +         size = struct.unpack(\"<I\", raw[pos + 4 : pos + 8])[0]\n59  |         if cid == b\"data\":\n    -             raw[pos + 4:pos + 8] = struct.pack(\"<I\", len(raw) - (pos + 8))\n60  +             raw[pos + 4 : pos + 8] = struct.pack(\"<I\", len(raw) - (pos + 8))\n61  |             break\n--------------------------------------------------------------------------------\n73  |     t0 = time.perf_counter()\n    -     conn.request(\"POST\", \"/v1/tools/tts\", body=payload, headers={\n    -         \"Authorization\": \"Bearer \" + key,\n    -         \"Content-Type\": \"application/json; charset=utf-8\"})\n74  +     conn.request(\n75  +         \"POST\",\n76  +         \"/v1/tools/tts\",\n77  +         body=payload,\n78  +         headers={\n79  +             \"Authorization\": \"Bearer \" + key,\n80  +             \"Content-Type\": \"application/json; charset=utf-8\",\n81  +         },\n82  +     )\n83  |     resp = conn.getresponse()\n--------------------------------------------------------------------------------\n90  |     dest.write_bytes(fixed)\n    -     return {\"status\": 200, \"tts_ms\": round(ms, 1), \"tts_bytes\": len(fixed),\n    -             \"audio_s\": round((len(fixed) - 44) / 48000.0, 2)}\n91  +     return {\n92  +         \"status\": 200,\n93  +         \"tts_ms\": round(ms, 1),\n94  +         \"tts_bytes\": len(fixed),\n95  +         \"audio_s\": round((len(fixed) - 44) / 48000.0, 2),\n96  +     }\n97  |\n--------------------------------------------------------------------------------\n102 |     raw = path.read_bytes()\n    -     head = (\"--\" + boundary + \"\\r\\n\"\n    -             + 'Content-Disposition: form-data; name=\"file\"; filename=\"' + path.name + '\"\\r\\n'\n    -             + \"Content-Type: audio/wav\\r\\n\\r\\n\").encode(\"utf-8\")\n103 +     head = (\n104 +         \"--\"\n105 +         + boundary\n106 +         + \"\\r\\n\"\n107 +         + 'Content-Disposition: form-data; name=\"file\"; filename=\"'\n108 +         + path.name\n109 +         + '\"\\r\\n'\n110 +         + \"Content-Type: audio/wav\\r\\n\\r\\n\"\n111 +     ).encode(\"utf-8\")\n112 |     body = head + raw + (\"\\r\\n--\" + boundary + \"--\\r\\n\").encode(\"utf-8\")\n113 |     conn = http.client.HTTPSConnection(HOST, timeout=180)\n114 |     t0 = time.perf_counter()\n    -     conn.request(\"POST\", \"/v1/tools/asr\", body=body, headers={\n    -         \"Authorization\": \"Bearer \" + key,\n    -         \"Content-Type\": \"multipart/form-data; boundary=\" + boundary,\n    -         \"Content-Length\": str(len(body))})\n115 +     conn.request(\n116 +         \"POST\",\n117 +         \"/v1/tools/asr\",\n118 +         body=body,\n119 +         headers={\n120 +             \"Authorization\": \"Bearer \" + key,\n121 +             \"Content-Type\": \"multipart/form-data; boundary=\" + boundary,\n122 +             \"Content-Length\": str(len(body)),\n123 +         },\n124 +     )\n125 |     resp = conn.getresponse()\n--------------------------------------------------------------------------------\n152 |         print(\"=\" * 80)\n    -         print(\"[%s] audio=%ss tts=%sms | asr=%sms dur=%sms\"\n    -               % (tag, t[\"audio_s\"], t[\"tts_ms\"], a.get(\"asr_ms\"), a.get(\"duration_ms\")))\n153 +         print(\n154 +             \"[%s] audio=%ss tts=%sms | asr=%sms dur=%sms\"\n155 +             % (tag, t[\"audio_s\"], t[\"tts_ms\"], a.get(\"asr_ms\"), a.get(\"duration_ms\"))\n156 +         )\n157 |         print(\"  原文 : \" + text.replace(\"\\n\", \" ⏎ \"))\n158 |         print(\"  回读 : \" + str(a.get(\"text\", a.get(\"raw\", \"\"))).replace(\"\\n\", \" ⏎ \"))\n159 |     OUT.joinpath(\"loop_report.json\").write_text(\n    -         json.dumps(rows, ensure_ascii=False, indent=2), encoding=\"utf-8\")\n160 +         json.dumps(rows, ensure_ascii=False, indent=2), encoding=\"utf-8\"\n161 +     )\n162 |     print(\"REPORT \" + str(OUT.joinpath(\"loop_report.json\")))\n    |\n\nunformatted: File would be reformatted\n  --> db\\l3_verify.py:11:80\n   |\n10 |             rel = os.path.relpath(os.path.join(dirpath, f), SRC)\n   -             index[(rel.split(\"\\\\\")[0] if \"\\\\\" in rel else \"(root)\", f[:-3])] = os.path.join(dirpath, f)\n11 +             index[(rel.split(\"\\\\\")[0] if \"\\\\\" in rel else \"(root)\", f[:-3])] = (\n12 +                 os.path.join(dirpath, f)\n13 +             )\n14 |\n15 | # 跨目录同名 / 标题带目录后缀的显式映射\n16 | ALIAS = {\n17 |     \"project_TT\": (\"TT\", \"project\"),\n   -     \"2026-08-27_Mau版本未同步_R2.2识图基座\": (\"Mau\", \"2026-08-27_Mau版本未同步_R2.2识图基座\"),\n   -     \"2026-08-27_Mau版本未同步_R2.2识图基座_Git\": (\"Git\", \"2026-08-27_Mau版本未同步_R2.2识图基座\"),\n18 +     \"2026-08-27_Mau版本未同步_R2.2识图基座\": (\n19 +         \"Mau\",\n20 +         \"2026-08-27_Mau版本未同步_R2.2识图基座\",\n21 +     ),\n22 +     \"2026-08-27_Mau版本未同步_R2.2识图基座_Git\": (\n23 +         \"Git\",\n24 +         \"2026-08-27_Mau版本未同步_R2.2识图基座\",\n25 +     ),\n26 | }\n--------------------------------------------------------------------------------\n70 |                 break\n   -         print(\"DIFF\", cid, title, \"db\", len(a), \"src\", len(b), where, src.replace(SRC, \"\"))\n71 +         print(\n72 +             \"DIFF\", cid, title, \"db\", len(a), \"src\", len(b), where, src.replace(SRC, \"\")\n73 +         )\n74 |     same += 1 if ok else 0\n   |\n\nunformatted: File would be reformatted\n   --> pet\\convert_pet.py:21:1\n    |\n20  | \"\"\"\n21  +\n22  | import os\n--------------------------------------------------------------------------------\n30  |\n    - HERE = os.path.dirname(os.path.abspath(__file__))        # tools/pet\n    - REPO = os.path.dirname(os.path.dirname(HERE))            # tools/pet → tools → 仓库根\n31  + HERE = os.path.dirname(os.path.abspath(__file__))  # tools/pet\n32  + REPO = os.path.dirname(os.path.dirname(HERE))  # tools/pet → tools → 仓库根\n33  |\n34  | # 不裁剪——按原图整帧（2026-10-14 莎裁：原 BOX 硬编码上边界 (0,53,…) 会切掉换素材后的头部）\n    - OUT_H = 256                  # 输出高度（整帧等比缩到此高）\n    - DURATION = 20                # 每帧 20ms（源 50fps）\n    - QUALITY = 78                 # 有损 WebP 质量\n    - METHOD = 4                   # 编码方法——4 与 6 体积持平（实测 0.44 vs 0.43MB）但快 100 倍\n    - EDGE_PX = 4                  # 四边羽化宽度\n    - CORNER_R = 0                 # 四角圆角半径（0 = 不圆角）\n35  + OUT_H = 256  # 输出高度（整帧等比缩到此高）\n36  + DURATION = 20  # 每帧 20ms（源 50fps）\n37  + QUALITY = 78  # 有损 WebP 质量\n38  + METHOD = 4  # 编码方法——4 与 6 体积持平（实测 0.44 vs 0.43MB）但快 100 倍\n39  + EDGE_PX = 4  # 四边羽化宽度\n40  + CORNER_R = 0  # 四角圆角半径（0 = 不圆角）\n41  | # 接缝截断——砍掉 before 尾部（与后续 loop 首帧姿态不接的部分）；帧号由 match_pet_seam.py 算出。\n42  | # ⚠ 换素材后帧号会失效，须重跑 match_pet_seam.py 复算。\n    - TRIM = {}   # 接缝截断——{素材名: 帧号}；当前为空（before-tool 素材已废弃，其余 pair 走溶解）\n43  + TRIM = {}  # 接缝截断——{素材名: 帧号}；当前为空（before-tool 素材已废弃，其余 pair 走溶解）\n44  |\n--------------------------------------------------------------------------------\n50  |     ap = argparse.ArgumentParser(description=\"pet 资产转换：GIF → 动画 WebP + 清单\")\n    -     ap.add_argument(\"names\", nargs=\"*\", help=\"素材名（缺省 = 全部 loop-*/before-*/after-*）\")\n    -     ap.add_argument(\"--skin\", default=\"greencat\", help=\"皮肤名（src 下子目录，同时决定产物子目录 pet/<skin>；默认 greencat）\")\n    -     ap.add_argument(\"--src\", default=os.path.join(HERE, \"src\"), help=\"源素材根目录（默认 tools/pet/src）\")\n51  +     ap.add_argument(\n52  +         \"names\", nargs=\"*\", help=\"素材名（缺省 = 全部 loop-*/before-*/after-*）\"\n53  +     )\n54  +     ap.add_argument(\n55  +         \"--skin\",\n56  +         default=\"greencat\",\n57  +         help=\"皮肤名（src 下子目录，同时决定产物子目录 pet/<skin>；默认 greencat）\",\n58  +     )\n59  +     ap.add_argument(\n60  +         \"--src\",\n61  +         default=os.path.join(HERE, \"src\"),\n62  +         help=\"源素材根目录（默认 tools/pet/src）\",\n63  +     )\n64  |     ap.add_argument(\"--repo\", default=REPO, help=\"仓库根（默认 = 脚本上三级）\")\n--------------------------------------------------------------------------------\n68  | ARGS = parse_args()\n    - SRC = os.path.join(ARGS.src, ARGS.skin)                              # 源素材（按皮肤分子目录）\n    - DST_SRC = os.path.join(ARGS.repo, \"CatHome4\", \"html\", \"pet\", ARGS.skin)     # 仓库源码区（git 资产，按皮肤分子目录）\n69  + SRC = os.path.join(ARGS.src, ARGS.skin)  # 源素材（按皮肤分子目录）\n70  + DST_SRC = os.path.join(\n71  +     ARGS.repo, \"CatHome4\", \"html\", \"pet\", ARGS.skin\n72  + )  # 仓库源码区（git 资产，按皮肤分子目录）\n73  | DST_JS = os.path.join(ARGS.repo, \"CatHome4\", \"html\", \"js\")\n    - DST_PUB = os.path.join(ARGS.repo, \"public\", \"app\", \"html\", \"pet\", ARGS.skin)   # 仓库产物区（按皮肤分子目录）\n74  + DST_PUB = os.path.join(\n75  +     ARGS.repo, \"public\", \"app\", \"html\", \"pet\", ARGS.skin\n76  + )  # 仓库产物区（按皮肤分子目录）\n77  | DST_PUB_JS = os.path.join(ARGS.repo, \"public\", \"app\", \"html\", \"js\")\n--------------------------------------------------------------------------------\n90  |     qy = np.abs(ys - (h - 1) / 2.0) - (by - r)\n    -     sd = np.hypot(np.maximum(qx, 0.0), np.maximum(qy, 0.0)) + np.minimum(np.maximum(qx, qy), 0.0) - r\n91  +     sd = (\n92  +         np.hypot(np.maximum(qx, 0.0), np.maximum(qy, 0.0))\n93  +         + np.minimum(np.maximum(qx, qy), 0.0)\n94  +         - r\n95  +     )\n96  |     t = np.clip(sd / float(edge), 0.0, 1.0)\n--------------------------------------------------------------------------------\n104 |     arr = np.array(img).astype(np.float32)\n    -     arr[:, :, 3] = arr[:, :, 3] * edge_factor(arr.shape[1], arr.shape[0], EDGE_PX, CORNER_R)\n105 +     arr[:, :, 3] = arr[:, :, 3] * edge_factor(\n106 +         arr.shape[1], arr.shape[0], EDGE_PX, CORNER_R\n107 +     )\n108 |     return Image.fromarray(arr.astype(np.uint8), \"RGBA\")\n--------------------------------------------------------------------------------\n121 |             # 透明区取最近可见像素颜色——防缩放时黑边（RGB 在透明区为 0）\n    -             idx = ndimage.distance_transform_edt(mask, return_distances=False, return_indices=True)\n122 +             idx = ndimage.distance_transform_edt(\n123 +                 mask, return_distances=False, return_indices=True\n124 +             )\n125 |             rgb = rgb[idx[0], idx[1]]\n--------------------------------------------------------------------------------\n129 |         # 接缝截断——保留 [0..TRIM[key]]，砍掉尾部（姿态与后续 loop 不接的部分）\n    -         frames = frames[:TRIM[key] + 1]\n130 +         frames = frames[: TRIM[key] + 1]\n131 |     h, w = frames[0].shape[:2]\n132 |     tw = int(round(w * (OUT_H / float(h))))\n    -     out = [apply_feather(Image.fromarray(fr, \"RGBA\").resize((tw, OUT_H), Image.LANCZOS)) for fr in frames]\n133 +     out = [\n134 +         apply_feather(Image.fromarray(fr, \"RGBA\").resize((tw, OUT_H), Image.LANCZOS))\n135 +         for fr in frames\n136 +     ]\n137 |     dst = os.path.join(DST_SRC, os.path.splitext(name)[0] + \".webp\")\n    -     out[0].save(dst, format=\"WEBP\", save_all=True, append_images=out[1:],\n    -                 duration=DURATION, loop=0, quality=QUALITY, method=METHOD)\n138 +     out[0].save(\n139 +         dst,\n140 +         format=\"WEBP\",\n141 +         save_all=True,\n142 +         append_images=out[1:],\n143 +         duration=DURATION,\n144 +         loop=0,\n145 +         quality=QUALITY,\n146 +         method=METHOD,\n147 +     )\n148 |     # 只写源码区 + 产物区（运行区交 `mau-setup mode=sync-html`）\n149 |     shutil.copyfile(dst, os.path.join(DST_PUB, os.path.basename(dst)))\n    -     print(\"%-24s %3d frames  %dx%d  %5.2f MB  %4.1fs\" % (\n    -         name, len(out), tw, OUT_H, os.path.getsize(dst) / 1048576.0, time.time() - t0))\n150 +     print(\n151 +         \"%-24s %3d frames  %dx%d  %5.2f MB  %4.1fs\"\n152 +         % (\n153 +             name,\n154 +             len(out),\n155 +             tw,\n156 +             OUT_H,\n157 +             os.path.getsize(dst) / 1048576.0,\n158 +             time.time() - t0,\n159 +         )\n160 +     )\n161 |\n--------------------------------------------------------------------------------\n169 |     import struct\n170 +\n171 |     with open(path, \"rb\") as fh:\n--------------------------------------------------------------------------------\n177 |     while i + 8 <= len(data):\n    -         tag = data[i:i + 4]\n    -         size = struct.unpack(\"<I\", data[i + 4:i + 8])[0]\n178 +         tag = data[i : i + 4]\n179 +         size = struct.unpack(\"<I\", data[i + 4 : i + 8])[0]\n180 |         if tag == b\"ANMF\":\n    -             payload = data[i + 8:i + 8 + size]\n181 +             payload = data[i + 8 : i + 8 + size]\n182 |             total = total + (payload[12] | (payload[13] << 8) | (payload[14] << 16))\n--------------------------------------------------------------------------------\n190 |     import re\n191 +\n192 |     path = os.path.join(DST_JS, \"pet-manifest.js\")\n--------------------------------------------------------------------------------\n217 |     import hashlib\n218 +\n219 |     items = {}\n--------------------------------------------------------------------------------\n229 |     body = json.dumps(data, ensure_ascii=False, indent=4, sort_keys=True)\n    -     text = \"// 自动生成（tools/pet/convert_pet.py）——勿手改\\nvar chatPetManifestData = \" + body + \";\\n\"\n230 +     text = (\n231 +         \"// 自动生成（tools/pet/convert_pet.py）——勿手改\\nvar chatPetManifestData = \"\n232 +         + body\n233 +         + \";\\n\"\n234 +     )\n235 |     for dst in (DST_JS, DST_PUB_JS):\n--------------------------------------------------------------------------------\n245 |     names = ARGS.names or sorted(\n    -         f for f in os.listdir(SRC)\n    -         if f.lower().endswith(\".gif\") and f.startswith((\"loop-\", \"before-\", \"after-\")))\n246 +         f\n247 +         for f in os.listdir(SRC)\n248 +         if f.lower().endswith(\".gif\") and f.startswith((\"loop-\", \"before-\", \"after-\"))\n249 +     )\n250 |     for n in names:\n    |\n\nunformatted: File would be reformatted\n   --> pet\\match_pet_seam.py:14:1\n    |\n13  | \"\"\"\n14  +\n15  | import os\n--------------------------------------------------------------------------------\n20  |\n    - HERE = os.path.dirname(os.path.abspath(__file__))        # tools/pet\n    - REPO = os.path.dirname(os.path.dirname(HERE))            # 仓库根\n21  + HERE = os.path.dirname(os.path.abspath(__file__))  # tools/pet\n22  + REPO = os.path.dirname(os.path.dirname(HERE))  # 仓库根\n23  |\n    - DEFAULT_SKIN = \"greencat\"                                # 默认皮肤（pet/<skin> 子目录）\n24  + DEFAULT_SKIN = \"greencat\"  # 默认皮肤（pet/<skin> 子目录）\n25  | DEFAULT_PET = os.path.join(REPO, \"CatHome4\", \"html\", \"pet\", DEFAULT_SKIN)\n--------------------------------------------------------------------------------\n37  |     ap = argparse.ArgumentParser(description=\"before→loop 接缝帧匹配（只读）\")\n    -     ap.add_argument(\"--skin\", default=DEFAULT_SKIN, help=\"皮肤名（pet 子目录；默认 greencat）\")\n    -     ap.add_argument(\"--pet\", default=None, help=\"webp 素材目录（缺省 = CatHome4/html/pet/<skin>）\")\n38  +     ap.add_argument(\n39  +         \"--skin\", default=DEFAULT_SKIN, help=\"皮肤名（pet 子目录；默认 greencat）\"\n40  +     )\n41  +     ap.add_argument(\n42  +         \"--pet\", default=None, help=\"webp 素材目录（缺省 = CatHome4/html/pet/<skin>）\"\n43  +     )\n44  |     ap.add_argument(\"--out\", default=DEFAULT_OUT, help=\"对照图输出目录（默认 CatTemp）\")\n--------------------------------------------------------------------------------\n65  |     if mask.any() and not mask.all():\n    -         idx = ndimage.distance_transform_edt(mask, return_distances=False, return_indices=True)\n66  +         idx = ndimage.distance_transform_edt(\n67  +             mask, return_distances=False, return_indices=True\n68  +         )\n69  |         rgb = rgb[idx[0], idx[1]]\n--------------------------------------------------------------------------------\n87  |     hb = Image.fromarray(fb.astype(np.uint8), \"RGBA\")\n    -     d = np.clip(np.abs(fa[:, :, :3] - fb[:, :, :3]).mean(axis=2) * 3.0, 0, 255).astype(np.uint8)\n88  +     d = np.clip(np.abs(fa[:, :, :3] - fb[:, :, :3]).mean(axis=2) * 3.0, 0, 255).astype(\n89  +         np.uint8\n90  +     )\n91  |     hd = Image.fromarray(np.dstack([d, d, d, np.full_like(d, 255)]), \"RGBA\")\n--------------------------------------------------------------------------------\n110 |         print(\"   现状末帧（第 %d 帧）差异 = %.5f\" % (len(bf), scores[-1]))\n    -         print(\"   最优候选（第 %d 帧，%.0f ms）差异 = %.5f  ← 截断点\" % (best + 1, (best + 1) * 20, scores[best]))\n111 +         print(\n112 +             \"   最优候选（第 %d 帧，%.0f ms）差异 = %.5f  ← 截断点\"\n113 +             % (best + 1, (best + 1) * 20, scores[best])\n114 +         )\n115 |         print(\"   改善幅度 = %.1f%%\" % ((1 - scores[best] / scores[-1]) * 100))\n116 |         step = max(1, len(scores) // 16)\n    -         print(\"   曲线：\" + \"  \".join(\"%d:%.4f\" % (i + 1, scores[i]) for i in range(0, len(scores), step)))\n117 +         print(\n118 +             \"   曲线：\"\n119 +             + \"  \".join(\n120 +                 \"%d:%.4f\" % (i + 1, scores[i]) for i in range(0, len(scores), step)\n121 +             )\n122 +         )\n123 |         png = os.path.join(OUT, \"seam_%s.png\" % before)\n    |\n\nunformatted: File would be reformatted\n  --> pet\\verify_frontend.py:7:1\n   |\n6  | \"\"\"\n7  +\n8  | import os\n9  | import hashlib\n10 | import argparse\n11 |\n   - HERE = os.path.dirname(os.path.abspath(__file__))        # tools/pet\n   - REPO_ROOT = os.path.dirname(os.path.dirname(HERE))       # 仓库根\n12 + HERE = os.path.dirname(os.path.abspath(__file__))  # tools/pet\n13 + REPO_ROOT = os.path.dirname(os.path.dirname(HERE))  # 仓库根\n14 |\n--------------------------------------------------------------------------------\n21 |     \"\"\"命令行——仓库 html 目录（--repo）与运行区 html 目录（--run，必填）。\"\"\"\n   -     ap = argparse.ArgumentParser(description=\"前端资源核销：仓库源码区 ↔ 运行区逐字节比对（只读）\")\n   -     ap.add_argument(\"--repo\", default=DEFAULT_REPO_HTML, help=\"仓库 html 目录（默认 CatHome4/html）\")\n   -     ap.add_argument(\"--run\", required=True, help=\"运行区 html 目录（如 <部署目录>/html）\")\n22 +     ap = argparse.ArgumentParser(\n23 +         description=\"前端资源核销：仓库源码区 ↔ 运行区逐字节比对（只读）\"\n24 +     )\n25 +     ap.add_argument(\n26 +         \"--repo\", default=DEFAULT_REPO_HTML, help=\"仓库 html 目录（默认 CatHome4/html）\"\n27 +     )\n28 +     ap.add_argument(\n29 +         \"--run\", required=True, help=\"运行区 html 目录（如 <部署目录>/html）\"\n30 +     )\n31 |     return ap.parse_args()\n   |\n\nunformatted: File would be reformatted\n    --> py\\pytools_service.py:51:6\n     |\n50   | EXCLUDE_DIRS = frozenset(\n     -     {\"__pycache__\", \".git\", \".venv\", \"venv\", \"node_modules\", \".mypy_cache\", \".ruff_cache\", \".pytest_cache\", \".tox\"}\n51   +     {\n52   +         \"__pycache__\",\n53   +         \".git\",\n54   +         \".venv\",\n55   +         \"venv\",\n56   +         \"node_modules\",\n57   +         \".mypy_cache\",\n58   +         \".ruff_cache\",\n59   +         \".pytest_cache\",\n60   +         \".tox\",\n61   +     }\n62   | )\n--------------------------------------------------------------------------------\n281  |     except SyntaxError as exc:\n     -         return None, type(exc).__name__ + \": \" + (exc.msg or \"\") + \"（第 \" + str(exc.lineno) + \" 行）\"\n282  +         return None, type(exc).__name__ + \": \" + (exc.msg or \"\") + \"（第 \" + str(\n283  +             exc.lineno\n284  +         ) + \" 行）\"\n285  |     return tree, \"\"\n--------------------------------------------------------------------------------\n355  |     decorators = \"\".join(\"@\" + ast.unparse(item) + \" \" for item in node.decorator_list)\n     -     return \" \" * indent + decorators + prefix + node.name + \"(\" + \", \".join(parts) + \")\" + suffix\n356  +     return (\n357  +         \" \" * indent\n358  +         + decorators\n359  +         + prefix\n360  +         + node.name\n361  +         + \"(\"\n362  +         + \", \".join(parts)\n363  +         + \")\"\n364  +         + suffix\n365  +     )\n366  |\n--------------------------------------------------------------------------------\n440  |             text = compact_line(ast.unparse(node))\n     -         yield SymItem(kind=kind, name=name, signature=text, line=node.lineno, end_line=end_line_of(node))\n441  +         yield SymItem(\n442  +             kind=kind,\n443  +             name=name,\n444  +             signature=text,\n445  +             line=node.lineno,\n446  +             end_line=end_line_of(node),\n447  +         )\n448  |         if not isinstance(node, ast.ClassDef):\n--------------------------------------------------------------------------------\n461  |             yield SymItem(\n     -                 kind=\"method\" if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) else \"const\",\n462  +                 kind=\"method\"\n463  +                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))\n464  +                 else \"const\",\n465  |                 name=member_name,\n--------------------------------------------------------------------------------\n645  |         except OSError as exc:\n     -             diagnostics.append(Diagnostic(rel_path(path, base), 0, 0, \"PY_READ_FAILED\", str(exc)))\n646  +             diagnostics.append(\n647  +                 Diagnostic(rel_path(path, base), 0, 0, \"PY_READ_FAILED\", str(exc))\n648  +             )\n649  |             continue\n--------------------------------------------------------------------------------\n662  |         except ValueError as exc:\n     -             diagnostics.append(Diagnostic(rel_path(path, base), 0, 0, \"PY_BAD_SOURCE\", str(exc)))\n663  +             diagnostics.append(\n664  +                 Diagnostic(rel_path(path, base), 0, 0, \"PY_BAD_SOURCE\", str(exc))\n665  +             )\n666  |     shown, truncated = truncate_items(diagnostics)\n--------------------------------------------------------------------------------\n674  |         reply[\"truncated\"] = True\n     -         reply[\"note\"] = \"诊断超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n675  +         reply[\"note\"] = (\n676  +             \"诊断超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n677  +         )\n678  |     return reply\n--------------------------------------------------------------------------------\n696  |     if kind_filter not in allowed:\n     -         return fail(\"PY_BAD_ARGS\", \"kind 非法值：\" + kind_filter + \"（all|class|function|method|const）\")\n697  +         return fail(\n698  +             \"PY_BAD_ARGS\",\n699  +             \"kind 非法值：\" + kind_filter + \"（all|class|function|method|const）\",\n700  +         )\n701  |     files, error = resolve_target_files(path_text)\n--------------------------------------------------------------------------------\n728  |         reply[\"truncated\"] = True\n     -         reply[\"note\"] = \"条目超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n729  +         reply[\"note\"] = (\n730  +             \"条目超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n731  +         )\n732  |     return reply\n--------------------------------------------------------------------------------\n796  |         end = len(lines)\n     -     rows: list[str] = [str(index).rjust(5) + \": \" + lines[index - 1] for index in range(start, end + 1)]\n797  +     rows: list[str] = [\n798  +         str(index).rjust(5) + \": \" + lines[index - 1] for index in range(start, end + 1)\n799  +     ]\n800  |     return \"\\n\".join(rows)\n--------------------------------------------------------------------------------\n817  |     if len(files) != 1:\n     -         return fail(\"PY_BAD_ARGS\", \"read 只接受单个文件（收到 \" + str(len(files)) + \" 个）\")\n818  +         return fail(\n819  +             \"PY_BAD_ARGS\", \"read 只接受单个文件（收到 \" + str(len(files)) + \" 个）\"\n820  +         )\n821  |     path = files[0]\n--------------------------------------------------------------------------------\n875  |         return \"import\"\n     -     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.AnnAssign)):\n876  +     if isinstance(\n877  +         node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.AnnAssign)\n878  +     ):\n879  |         return \"decl\"\n--------------------------------------------------------------------------------\n885  |         return \"store\"\n     -     if isinstance(parent, (ast.For, ast.With, ast.comprehension)) and isinstance(node, ast.Name):\n886  +     if isinstance(parent, (ast.For, ast.With, ast.comprehension)) and isinstance(\n887  +         node, ast.Name\n888  +     ):\n889  |         return \"store\"\n--------------------------------------------------------------------------------\n910  |             or (isinstance(node, ast.Attribute) and node.attr == name)\n     -             or (isinstance(node, ast.alias) and (node.asname or node.name.split(\".\")[-1]) == name)\n     -             or (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name)\n911  +             or (\n912  +                 isinstance(node, ast.alias)\n913  +                 and (node.asname or node.name.split(\".\")[-1]) == name\n914  +             )\n915  +             or (\n916  +                 isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))\n917  +                 and node.name == name\n918  +             )\n919  |         )\n--------------------------------------------------------------------------------\n965  |         reply[\"truncated\"] = True\n     -         reply[\"note\"] = \"命中超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n966  +         reply[\"note\"] = (\n967  +             \"命中超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n968  +         )\n969  |     return reply\n--------------------------------------------------------------------------------\n1004 |\n     - def docstring_missing(node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef, depth: int) -> list[str]:\n1005 + def docstring_missing(\n1006 +     node: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef, depth: int\n1007 + ) -> list[str]:\n1008 |     \"\"\"检查单个声明节点缺什么。\n--------------------------------------------------------------------------------\n1022 |     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):\n     -         has_args = len(node.args.args) + len(node.args.posonlyargs) + len(node.args.kwonlyargs)\n1023 +         has_args = (\n1024 +             len(node.args.args) + len(node.args.posonlyargs) + len(node.args.kwonlyargs)\n1025 +         )\n1026 |         if node.args.vararg is not None:\n--------------------------------------------------------------------------------\n1063 |         if len(module_gaps) > 0:\n     -             items.append({\"file\": rel_path(path, base), \"line\": 1, \"kind\": \"module\", \"name\": \"\", \"missing\": module_gaps})\n1064 +             items.append(\n1065 +                 {\n1066 +                     \"file\": rel_path(path, base),\n1067 +                     \"line\": 1,\n1068 +                     \"kind\": \"module\",\n1069 +                     \"name\": \"\",\n1070 +                     \"missing\": module_gaps,\n1071 +                 }\n1072 +             )\n1073 |         for node in tree.body:\n--------------------------------------------------------------------------------\n1077 |                     items.append(\n     -                         {\"file\": rel_path(path, base), \"line\": node.lineno, \"kind\": \"function\", \"name\": node.name, \"missing\": gaps}\n1078 +                         {\n1079 +                             \"file\": rel_path(path, base),\n1080 +                             \"line\": node.lineno,\n1081 +                             \"kind\": \"function\",\n1082 +                             \"name\": node.name,\n1083 +                             \"missing\": gaps,\n1084 +                         }\n1085 |                     )\n--------------------------------------------------------------------------------\n1089 |                     items.append(\n     -                         {\"file\": rel_path(path, base), \"line\": node.lineno, \"kind\": \"class\", \"name\": node.name, \"missing\": gaps}\n1090 +                         {\n1091 +                             \"file\": rel_path(path, base),\n1092 +                             \"line\": node.lineno,\n1093 +                             \"kind\": \"class\",\n1094 +                             \"name\": node.name,\n1095 +                             \"missing\": gaps,\n1096 +                         }\n1097 |                     )\n--------------------------------------------------------------------------------\n1112 |     shown, truncated = truncate_items(items)\n     -     reply: dict[str, Any] = {\"ok\": len(items) == 0, \"files\": checked, \"total\": len(items), \"items\": shown}\n1113 +     reply: dict[str, Any] = {\n1114 +         \"ok\": len(items) == 0,\n1115 +         \"files\": checked,\n1116 +         \"total\": len(items),\n1117 +         \"items\": shown,\n1118 +     }\n1119 |     if failed:\n--------------------------------------------------------------------------------\n1123 |         reply[\"truncated\"] = True\n     -         reply[\"note\"] = \"缺口超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n1124 +         reply[\"note\"] = (\n1125 +             \"缺口超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n1126 +         )\n1127 |     return reply\n--------------------------------------------------------------------------------\n1168 |     if code not in (0, 1):\n     -         return fail(\"PY_LINT_FAILED\", \"ruff 退出码 \" + str(code) + \"：\" + compact_line(stderr, 300))\n1169 +         return fail(\n1170 +             \"PY_LINT_FAILED\",\n1171 +             \"ruff 退出码 \" + str(code) + \"：\" + compact_line(stderr, 300),\n1172 +         )\n1173 |     try:\n1174 |         payload = json.loads(stdout) if stdout.strip() else []\n1175 |     except json.JSONDecodeError as exc:\n     -         return fail(\"PY_LINT_UNPARSED\", type(exc).__name__ + \"：原始输出前 200 字 = \" + compact_line(stdout, 200))\n1176 +         return fail(\n1177 +             \"PY_LINT_UNPARSED\",\n1178 +             type(exc).__name__ + \"：原始输出前 200 字 = \" + compact_line(stdout, 200),\n1179 +         )\n1180 |     if not isinstance(payload, list):\n--------------------------------------------------------------------------------\n1206 |         reply[\"truncated\"] = True\n     -         reply[\"note\"] = \"问题超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n1207 +         reply[\"note\"] = (\n1208 +             \"问题超过 \" + str(MAX_ITEMS) + \" 条——只回前 \" + str(MAX_ITEMS) + \" 条\"\n1209 +         )\n1210 |     return reply\n--------------------------------------------------------------------------------\n1229 |     head = 0\n     -     while head < len(old_lines) and head < len(new_lines) and old_lines[head] == new_lines[head]:\n1230 +     while (\n1231 +         head < len(old_lines)\n1232 +         and head < len(new_lines)\n1233 +         and old_lines[head] == new_lines[head]\n1234 +     ):\n1235 |         head = head + 1\n--------------------------------------------------------------------------------\n1247 |     if len(rows) > limit:\n     -         rows = [*rows[:limit], \"…（差异行截断——共 \" + str(len(old_mid) + len(new_mid)) + \" 行）\"]\n1248 +         rows = [\n1249 +             *rows[:limit],\n1250 +             \"…（差异行截断——共 \" + str(len(old_mid) + len(new_mid)) + \" 行）\",\n1251 +         ]\n1252 |     return rows, changed\n--------------------------------------------------------------------------------\n1313 |                 \"\"\"\n     -                 if len(parts) == 1 and len(self._stack) == 1 and self._stack[0] == parts[0] and self.hits == 0:\n1314 +                 if (\n1315 +                     len(parts) == 1\n1316 +                     and len(self._stack) == 1\n1317 +                     and self._stack[0] == parts[0]\n1318 +                     and self.hits == 0\n1319 +                 ):\n1320 |                     self._stack.pop()\n--------------------------------------------------------------------------------\n1336 |                 name = original_node.name.value\n     -                 if len(parts) == 1 and len(self._stack) == 0 and name == parts[0] and self.hits == 0:\n1337 +                 if (\n1338 +                     len(parts) == 1\n1339 +                     and len(self._stack) == 0\n1340 +                     and name == parts[0]\n1341 +                     and self.hits == 0\n1342 +                 ):\n1343 |                     self.hits = self.hits + 1\n1344 |                     return new_statement\n     -                 if len(parts) == 2 and self._stack == [parts[0]] and name == parts[1] and self.hits == 0:\n1345 +                 if (\n1346 +                     len(parts) == 2\n1347 +                     and self._stack == [parts[0]]\n1348 +                     and name == parts[1]\n1349 +                     and self.hits == 0\n1350 +                 ):\n1351 |                     self.hits = self.hits + 1\n1352 |                     return new_statement\n1353 |                 return updated_node\n1354 |\n     -             def leave_SimpleStatementLine(self, original_node: Any, updated_node: Any) -> Any:  # noqa: N802 - libcst 访问器命名契约\n1355 +             def leave_SimpleStatementLine(\n1356 +                 self, original_node: Any, updated_node: Any\n1357 +             ) -> Any:  # noqa: N802 - libcst 访问器命名契约\n1358 |                 \"\"\"离开简单语句行——处理模块级常量 / 赋值目标命中。\n--------------------------------------------------------------------------------\n1408 |         try:\n     -             new_statement = cst.parse_statement(body if body.endswith(\"\\n\") else body + \"\\n\")\n1409 +             new_statement = cst.parse_statement(\n1410 +                 body if body.endswith(\"\\n\") else body + \"\\n\"\n1411 +             )\n1412 |         except cst.ParserSyntaxError as exc:\n     -             return fail(\"PY_BAD_BODY\", \"body 不是合法声明：\" + compact_line(str(exc), 200))\n1413 +             return fail(\n1414 +                 \"PY_BAD_BODY\", \"body 不是合法声明：\" + compact_line(str(exc), 200)\n1415 +             )\n1416 |         try:\n1417 |             module = cst.parse_module(source)\n1418 |         except cst.ParserSyntaxError as exc:\n     -             return fail(\"PY_PARSE_FAILED\", \"原文件解析失败：\" + compact_line(str(exc), 200))\n1419 +             return fail(\n1420 +                 \"PY_PARSE_FAILED\", \"原文件解析失败：\" + compact_line(str(exc), 200)\n1421 +             )\n1422 |         replacer = SymbolReplacer(symbol, new_statement)\n1423 |         updated = module.visit(replacer)\n1424 |         if replacer.hits == 0:\n     -             return fail(\"PY_SYMBOL_NOT_FOUND\", \"未找到符号：\" + symbol + \"（支持 name / Class.member）\")\n1425 +             return fail(\n1426 +                 \"PY_SYMBOL_NOT_FOUND\",\n1427 +                 \"未找到符号：\" + symbol + \"（支持 name / Class.member）\",\n1428 +             )\n1429 |         result = updated.code\n--------------------------------------------------------------------------------\n1434 |         if hits > 1:\n     -             return fail(\"PY_ANCHOR_AMBIGUOUS\", \"old 出现 \" + str(hits) + \" 次——请给出唯一锚点\")\n1435 +             return fail(\n1436 +                 \"PY_ANCHOR_AMBIGUOUS\", \"old 出现 \" + str(hits) + \" 次——请给出唯一锚点\"\n1437 +             )\n1438 |         result = source.replace(old_text, new_text, 1)\n1439 |         try:\n1440 |             cst.parse_module(result)\n1441 |         except cst.ParserSyntaxError as exc:\n     -             return fail(\"PY_BAD_BODY\", \"替换后语法不合法：\" + compact_line(str(exc), 200))\n1442 +             return fail(\n1443 +                 \"PY_BAD_BODY\", \"替换后语法不合法：\" + compact_line(str(exc), 200)\n1444 +             )\n1445 |     else:\n--------------------------------------------------------------------------------\n1513 |     if not isinstance(op, str) or op == \"\":\n     -         return {\"id\": request_id, \"ok\": False, \"error\": \"PY_OP_MISSING\", \"message\": \"缺少参数 op\"}\n1514 +         return {\n1515 +             \"id\": request_id,\n1516 +             \"ok\": False,\n1517 +             \"error\": \"PY_OP_MISSING\",\n1518 +             \"message\": \"缺少参数 op\",\n1519 +         }\n1520 |     handler = HANDLERS.get(op)\n--------------------------------------------------------------------------------\n1525 |             \"error\": \"PY_OP_UNKNOWN\",\n     -             \"message\": \"未实现的 op：\" + op + \"（现行 \" + \"/\".join(sorted(HANDLERS)) + \"）\",\n1526 +             \"message\": \"未实现的 op：\"\n1527 +             + op\n1528 +             + \"（现行 \"\n1529 +             + \"/\".join(sorted(HANDLERS))\n1530 +             + \"）\",\n1531 |         }\n--------------------------------------------------------------------------------\n1535 |         log(\"op 执行异常（\" + op + \"）：\" + traceback.format_exc())\n     -         return {\"id\": request_id, \"ok\": False, \"error\": \"PY_OP_FAILED\", \"message\": type(exc).__name__ + \": \" + str(exc)}\n1536 +         return {\n1537 +             \"id\": request_id,\n1538 +             \"ok\": False,\n1539 +             \"error\": \"PY_OP_FAILED\",\n1540 +             \"message\": type(exc).__name__ + \": \" + str(exc),\n1541 +         }\n1542 |     reply[\"id\"] = request_id\n--------------------------------------------------------------------------------\n1560 |\n     -     write_line({\"event\": \"ready\", \"protocol\": PROTOCOL_VERSION, \"python\": sys.version.split()[0], \"deps\": versions})\n1561 +     write_line(\n1562 +         {\n1563 +             \"event\": \"ready\",\n1564 +             \"protocol\": PROTOCOL_VERSION,\n1565 +             \"python\": sys.version.split()[0],\n1566 +             \"deps\": versions,\n1567 +         }\n1568 +     )\n1569 |     log(\"ready——pid=\" + str(os.getpid()))\n--------------------------------------------------------------------------------\n1577 |         except json.JSONDecodeError as exc:\n     -             log(\"请求不是合法 JSON: \" + type(exc).__name__ + \" —— 原文前 120 字: \" + line[:120])\n     -             write_line({\"id\": None, \"ok\": False, \"error\": \"PY_BAD_JSON\", \"message\": type(exc).__name__})\n1578 +             log(\n1579 +                 \"请求不是合法 JSON: \"\n1580 +                 + type(exc).__name__\n1581 +                 + \" —— 原文前 120 字: \"\n1582 +                 + line[:120]\n1583 +             )\n1584 +             write_line(\n1585 +                 {\n1586 +                     \"id\": None,\n1587 +                     \"ok\": False,\n1588 +                     \"error\": \"PY_BAD_JSON\",\n1589 +                     \"message\": type(exc).__name__,\n1590 +                 }\n1591 +             )\n1592 |             continue\n1593 |         if not isinstance(request, dict):\n1594 |             log(\"请求不是 JSON 对象——已拒绝\")\n     -             write_line({\"id\": None, \"ok\": False, \"error\": \"PY_BAD_REQUEST\", \"message\": \"请求必须是 JSON 对象\"})\n1595 +             write_line(\n1596 +                 {\n1597 +                     \"id\": None,\n1598 +                     \"ok\": False,\n1599 +                     \"error\": \"PY_BAD_REQUEST\",\n1600 +                     \"message\": \"请求必须是 JSON 对象\",\n1601 +                 }\n1602 +             )\n1603 |             continue\n     |\n\nunformatted: File would be reformatted\n  --> pyprobe\\probe.py:16:1\n   |\n15 | \"\"\"\n16 +\n17 | import argparse\n--------------------------------------------------------------------------------\n30 |     parser = argparse.ArgumentParser(description=\"py 异步任务跑测脚本\")\n   -     parser.add_argument(\"--mode\", default=\"echo\", choices=[\"echo\", \"sleep\", \"fail\", \"big\", \"stats\"])\n31 +     parser.add_argument(\n32 +         \"--mode\", default=\"echo\", choices=[\"echo\", \"sleep\", \"fail\", \"big\", \"stats\"]\n33 +     )\n34 |     parser.add_argument(\"--text\", default=\"hello\")\n   |\n\nunformatted: File would be reformatted\n   --> tokencount\\tokencount.py:21:1\n    |\n20  | \"\"\"\n21  +\n22  | import argparse\n--------------------------------------------------------------------------------\n28  |\n    - if hasattr(sys.stdout, \"reconfigure\"):     # Windows 控制台代码页会撞坏非 ASCII 输出——统一钉 UTF-8\n29  + if hasattr(\n30  +     sys.stdout, \"reconfigure\"\n31  + ):  # Windows 控制台代码页会撞坏非 ASCII 输出——统一钉 UTF-8\n32  |     sys.stdout.reconfigure(encoding=\"utf-8\", errors=\"replace\")\n--------------------------------------------------------------------------------\n59  |     except KeyError:\n    -         return piece                      # special token 等非映射形态，原样返回\n60  +         return piece  # special token 等非映射形态，原样返回\n61  |     return bs.decode(\"utf-8\", \"replace\")\n--------------------------------------------------------------------------------\n65  |     \"\"\"把空白字符换成可显示符号，避免拼接歧义（空格 token 的文本就是真空格）\"\"\"\n    -     return (text.replace(\"\\r\", \"\\u240d\").replace(\"\\n\", \"\\u240a\")\n    -                 .replace(\"\\t\", \"\\u2409\").replace(\" \", \"\\u2423\"))\n66  +     return (\n67  +         text.replace(\"\\r\", \"\\u240d\")\n68  +         .replace(\"\\n\", \"\\u240a\")\n69  +         .replace(\"\\t\", \"\\u2409\")\n70  +         .replace(\" \", \"\\u2423\")\n71  +     )\n72  |\n--------------------------------------------------------------------------------\n95  |         if model.get(\"type\") != \"BPE\":\n    -             raise SystemExit(\"ERR|UNSUPPORTED_MODEL|model.type=%s —— 本脚本只实现 BPE\" % model.get(\"type\"))\n96  +             raise SystemExit(\n97  +                 \"ERR|UNSUPPORTED_MODEL|model.type=%s —— 本脚本只实现 BPE\"\n98  +                 % model.get(\"type\")\n99  +             )\n100 |\n--------------------------------------------------------------------------------\n106 |         added = obj.get(\"added_tokens\") or []\n    -         for tok in added:                      # 128000+ 段不在 vocab 主表里，并入统一查找表\n107 +         for tok in added:  # 128000+ 段不在 vocab 主表里，并入统一查找表\n108 |             self.vocab.setdefault(tok[\"content\"], tok[\"id\"])\n109 |\n    -         specials = sorted((t[\"content\"] for t in added if t.get(\"special\")), key=len, reverse=True)\n    -         self.re_special = re.compile(\"|\".join(re.escape(s) for s in specials)) if specials else None\n110 +         specials = sorted(\n111 +             (t[\"content\"] for t in added if t.get(\"special\")), key=len, reverse=True\n112 +         )\n113 +         self.re_special = (\n114 +             re.compile(\"|\".join(re.escape(s) for s in specials)) if specials else None\n115 +         )\n116 |\n--------------------------------------------------------------------------------\n126 |                 if m.start() > pos:\n    -                     self._emit_plain(text[pos:m.start()], ids, pieces, want_pieces)\n127 +                     self._emit_plain(text[pos : m.start()], ids, pieces, want_pieces)\n128 |                 ids.append(self.vocab[m.group()])\n--------------------------------------------------------------------------------\n152 |             if m.start() > pos:\n    -                 pieces.append(text[pos:m.start()])\n153 +                 pieces.append(text[pos : m.start()])\n154 |             pieces.append(m.group())\n--------------------------------------------------------------------------------\n169 |             if tid is None:\n    -                 raise SystemExit(\"ERR|TOKEN_NOT_IN_VOCAB|%r —— 词表缺该符号，分词结果不可信\" % s)\n170 +                 raise SystemExit(\n171 +                     \"ERR|TOKEN_NOT_IN_VOCAB|%r —— 词表缺该符号，分词结果不可信\" % s\n172 +                 )\n173 |             ids.append(tid)\n--------------------------------------------------------------------------------\n234 |     here = os.path.dirname(os.path.abspath(__file__))\n    -     for cand in (os.path.join(here, \"tokenizer.json\"), os.path.join(os.getcwd(), \"tokenizer.json\")):\n235 +     for cand in (\n236 +         os.path.join(here, \"tokenizer.json\"),\n237 +         os.path.join(os.getcwd(), \"tokenizer.json\"),\n238 +     ):\n239 |         if os.path.isfile(cand):\n--------------------------------------------------------------------------------\n257 |     if not path or not os.path.isfile(path):\n    -         sys.stderr.write(\"ERR|TOKENIZER_NOT_FOUND|用 --tokenizer 指定 tokenizer.json，或设环境变量 TOKENIZER_JSON\\n\")\n258 +         sys.stderr.write(\n259 +             \"ERR|TOKENIZER_NOT_FOUND|用 --tokenizer 指定 tokenizer.json，或设环境变量 TOKENIZER_JSON\\n\"\n260 +         )\n261 |         return 2\n--------------------------------------------------------------------------------\n279 |     if args.pieces:\n    -         print(\" \".join(\"%d:%s\" % (i, _visible(_piece_text(s))) for i, s in zip(ids, syms)))\n280 +         print(\n281 +             \" \".join(\"%d:%s\" % (i, _visible(_piece_text(s))) for i, s in zip(ids, syms))\n282 +         )\n283 |     return 0\n    |\n\n9 files would be reformatted, 9 files already formatted",
+    "stderr": ""
+  },
+  "R2": {
+    "level": "heuristic",
+    "count": 0,
+    "items": []
+  },
+  "R3": {
+    "level": "heuristic",
+    "dictTypedAnnotations": 34,
+    "candidates": [
+      {
+        "key": "truncated",
+        "count": 5,
+        "sites": [
+          "py\\pytools_service.py:641",
+          "py\\pytools_service.py:690",
+          "py\\pytools_service.py:911",
+          "py\\pytools_service.py:1038",
+          "py\\pytools_service.py:1113"
+        ]
+      },
+      {
+        "key": "note",
+        "count": 5,
+        "sites": [
+          "py\\pytools_service.py:642",
+          "py\\pytools_service.py:691",
+          "py\\pytools_service.py:912",
+          "py\\pytools_service.py:1039",
+          "py\\pytools_service.py:1114"
+        ]
+      },
+      {
+        "key": "parseFailed",
+        "count": 3,
+        "sites": [
+          "py\\pytools_service.py:687",
+          "py\\pytools_service.py:909",
+          "py\\pytools_service.py:1036"
+        ]
+      },
+      {
+        "key": "ok",
+        "count": 3,
+        "sites": [
+          "py\\pytools_service.py:688",
+          "py\\pytools_service.py:908",
+          "py\\pytools_service.py:1035"
+        ]
+      },
+      {
+        "key": "count",
+        "count": 3,
+        "sites": [
+          "pystd\\scan.py:312",
+          "pystd\\scan.py:312",
+          "pystd\\scan.py:312"
+        ]
+      }
+    ]
+  },
+  "R4": {
+    "level": "heuristic",
+    "count": 3,
+    "items": [
+      {
+        "literal": "__main__",
+        "count": 9,
+        "sites": [
+          "asr\\asr.py:138",
+          "asr\\loop_check.py:132",
+          "pet\\convert_pet.py:203",
+          "pet\\match_pet_seam.py:112",
+          "pet\\verify_frontend.py:70",
+          "py\\pytools_service.py:1436",
+          "pyprobe\\probe.py:60",
+          "pystd\\scan.py:318"
+        ]
+      },
+      {
+        "literal": "other",
+        "count": 2,
+        "sites": [
+          "py\\pytools_service.py:408",
+          "py\\pytools_service.py:425"
+        ]
+      },
+      {
+        "literal": "Protocol",
+        "count": 2,
+        "sites": [
+          "pystd\\scan.py:139",
+          "pystd\\scan.py:141"
+        ]
+      }
+    ]
+  },
+  "syntaxErrors": []
+}
