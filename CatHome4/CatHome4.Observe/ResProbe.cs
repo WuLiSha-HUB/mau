@@ -43,6 +43,12 @@ namespace CatHome4.Observe
         /// <summary>node 服务行缓存（TTL 内复用——构建新行集合时整体替换）</summary>
         private static readonly List<object> _nodeCache = new List<object>();
 
+        /// <summary>上次 py 常驻服务枚举时刻（Unix 毫秒；0 = 未枚举）</summary>
+        private static long _pySvcAtMs;
+
+        /// <summary>py 常驻服务行缓存（与 node / py 任务面各自独立，互不覆盖）</summary>
+        private static readonly List<object> _pySvcCache = new List<object>();
+
         // [段1] GPU 缓存（锁保护——后台写、主线程读）
         /// <summary>GPU 缓存锁</summary>
         private static readonly object _gpuGate = new object();
@@ -136,6 +142,23 @@ namespace CatHome4.Observe
             }
             nodeServices.AddRange(_nodeCache);
 
+            // [段2c] py 常驻服务——与 py 任务面（段2）并列独立（A441 起 py 服务面走 node 同一路径）
+            List<object> pyHostServices = new List<object>();
+            if (now - _pySvcAtMs >= PyTtlMs)
+            {
+                List<object> freshPySvc = new List<object>();
+                IPyHostService pyHostSvc;
+                DataBox.TryResolve<IPyHostService>(out pyHostSvc);
+                if (pyHostSvc != null)
+                {
+                    ParseServices(pyHostSvc.Enumerate(), freshPySvc, "py");
+                }
+                _pySvcAtMs = now;
+                _pySvcCache.Clear();
+                _pySvcCache.AddRange(freshPySvc);
+            }
+            pyHostServices.AddRange(_pySvcCache);
+
             // [段3] GPU——只读缓存（后台刷新）
             Dictionary<string, object> gpu = new Dictionary<string, object>();
             lock (_gpuGate)
@@ -182,6 +205,7 @@ namespace CatHome4.Observe
             root["proc"] = proc;
             root["py"] = pyServices;
             root["node"] = nodeServices;
+            root["pySvc"] = pyHostServices;
             root["gpu"] = gpu;
             root["loop"] = loop;
             return root;

@@ -1,0 +1,15 @@
+# py 工具组直接依赖 —— 口径 design-ch4-py-tools.md §二
+#
+# requirements.txt 由 pip-compile --generate-hashes 生成（精确版本 + 哈希），禁手改；
+# 改依赖只改本文件，再重新编译。
+#
+# 安装（显式带镜像源，默认 PyPI 对本机返回空版本）：
+#   python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --require-hashes -r requirements.txt
+#
+# 目标解释器：CPython 3.12（py.cfg 的 py.python_path）；不建 venv。
+# 升版纪律：显式提交 + 同批跑一次全量判定对账（判定结果随版本变）。
+
+libcst>=1.9.0,<2.0.0     # 改写面：CST 保注释与格式（1.x 语义化）
+ruff>=0.17.7,<0.18.0     # lint + format：规则族不稳，锁 minor
+mypy>=2.4.1,<3.0.0       # 类型诊断：strict 检查项随 minor 增加
+pytest>=9.2.0,<10.0.0    # 跑测

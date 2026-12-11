@@ -71,6 +71,14 @@
 | BRIK-PY-002 | py.list | PY | PY/BRIK-PY-002_py.list.cs | 无 | active |  |
 | BRIK-PY-004 | py.get | PY | PY/BRIK-PY-004_py.get.cs | 无 | active |  |
 | BRIK-PY-005 | py.run_async | PY | PY/BRIK-PY-005_py.run_async.cs | 无 | active |  |
+| BRIK-PY-006 | py.info | PY | PY/BRIK-PY-006_py.info.cs | 无 | active |  |
+| BRIK-PY-007 | py.check | PY | PY/BRIK-PY-007_py.check.cs | 无 | active |  |
+| BRIK-PY-008 | py.symbols | PY | PY/BRIK-PY-008_py.symbols.cs | 无 | active |  |
+| BRIK-PY-009 | py.read | PY | PY/BRIK-PY-009_py.read.cs | 无 | active |  |
+| BRIK-PY-010 | py.find_ref | PY | PY/BRIK-PY-010_py.find_ref.cs | 无 | active |  |
+| BRIK-PY-011 | py.patch | PY | PY/BRIK-PY-011_py.patch.cs | 无 | active |  |
+| BRIK-PY-012 | py.docstring | PY | PY/BRIK-PY-012_py.docstring.cs | 无 | active |  |
+| BRIK-PY-013 | py.lint | PY | PY/BRIK-PY-013_py.lint.cs | 无 | active |  |
 | BRIK-QQ-001 | qqbot.send | QQ | QQ/BRIK-QQ-001_qqbot.send.cs | 无 | active |  |
 | BRIK-QQ-002 | qqbot.info | QQ | QQ/BRIK-QQ-002_qqbot.info.cs | 无 | active |  |
 | BRIK-QQ-003 | qqbot.botinfo | QQ | QQ/BRIK-QQ-003_qqbot.botinfo.cs | 无 | active |  |

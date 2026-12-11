@@ -1,86 +1,39 @@
 // ═══════════════════════════════════════════
-// chat/tools/py/py-list.js —— py-list / py 异步任务清单（PyCat）
-// 声明：图标 📋 + 输入意图行 + 折叠行与输出自然语言化；段结构归骨架 `listing`。
-// 回执形态（PyService.List）：{running:[{id, script, args, pid, elapsedMs}],
-//   finished:[{id, script, exit, timeout, elapsedMs, stdoutLines, stderrLines, truncated}],
-//   runningLimit, finishedCapacity}
+// chat/tools/py/py-list.js —— py-list / py 符号清单（PyCat 书写工具面 · A443）
+// 回执形态（pytools 服务 list op）：{ok, items[{kind,name,signature,line,endLine,file?}], count, parseFailed?, truncated?}
+// 段结构归骨架 `listing`；本件只补图标 / 输入意图行 / 折叠行（按 kind 计数）。
 // ═══════════════════════════════════════════
 
-/// 秒化显示——毫秒 → "1.2s"
-function pyJobSec(ms) {
-    var v = Number(ms) || 0;
-    return (v / 1000).toFixed(1) + 's';
-}
-
 toolDecl('py-list', {
-    icon: '📋',
-    inputLines: function () {
-        return ['py 任务清单'];
+    icon: '🐍',
+    inputLines: function (a) {
+        var kind = (typeof a.kind === 'string' && a.kind.length > 0) ? a.kind : 'all';
+        return ['列出 py 符号 · ' + ovText(a.path) + ' · 过滤 ' + kind];
     },
     headline: function (a, r) {
+        var head = '符号清单 ' + ovShort(a.path);
         if (r === undefined) {
-            return 'py 任务清单 · 查询中';
+            return head + ' · 扫描中';
         }
         var o = ovJson(r);
         if (!o) {
-            return 'py 任务清单 · 失败';
+            return head + ' · 失败';
         }
-        var run = Array.isArray(o.running) ? o.running.length : 0;
-        var fin = Array.isArray(o.finished) ? o.finished.length : 0;
-        return 'py 任务清单 · 运行中 ' + run + ' / 已完成 ' + fin;
-    },
-    badge: function (r) {
-        var o = ovJson(r);
-        if (!o || !Array.isArray(o.running)) {
-            return '';
-        }
-        return ' · 运行中 ' + o.running.length;
-    },
-    outputLines: function (r, a, isErr) {
-        if (isErr) {
-            return null;
-        }
-        if (r === undefined) {
-            return ['查询中…'];
-        }
-        var o = ovJson(r);
-        if (!o) {
-            return null;
-        }
-        var out = [];
-        var running = Array.isArray(o.running) ? o.running : [];
-        var finished = Array.isArray(o.finished) ? o.finished : [];
+        var items = o.items || [];
+        var kinds = {};
         var i;
-        for (i = 0; i < running.length; i = i + 1) {
-            var job = running[i] || {};
-            var line = '▶ ' + ovMetaStr(job, 'id') + ' · ' + ovShort(job.script)
-                + ' · 已运行 ' + pyJobSec(job.elapsedMs) + ' · pid ' + ovMetaNum(job, 'pid', 0);
-            var jargs = ovMetaStr(job, 'args');
-            if (jargs.length > 0) {
-                line = line + ' · ' + jargs;
-            }
-            out.push(line);
+        for (i = 0; i < items.length; i = i + 1) {
+            var k = items[i].kind || '?';
+            kinds[k] = (kinds[k] || 0) + 1;
         }
-        for (i = 0; i < finished.length; i = i + 1) {
-            var done = finished[i] || {};
-            var state = (done.timeout === true) ? '超时' : ('exit ' + ovMetaNum(done, 'exit', -1));
-            var fline = '■ ' + ovMetaStr(done, 'id') + ' · ' + ovShort(done.script)
-                + ' · ' + state + ' · 耗时 ' + pyJobSec(done.elapsedMs)
-                + ' · 输出 ' + ovMetaNum(done, 'stdoutLines', 0) + '/' + ovMetaNum(done, 'stderrLines', 0) + ' 行';
-            if (done.truncated === true) {
-                fline = fline + ' · ⚠️ 截断';
-            }
-            out.push(fline);
-        }
-        if (out.length === 0) {
-            out.push('（当前无 py 任务）');
-        } else {
-            var lim = ovMetaNum(o, 'runningLimit', -1);
-            var cap = ovMetaNum(o, 'finishedCapacity', -1);
-            if (lim >= 0 || cap >= 0) {
-                out.push('上限 运行 ' + lim + ' / 保留 ' + cap);
+        var parts = [];
+        var order = ['class', 'function', 'method', 'const'];
+        for (i = 0; i < order.length; i = i + 1) {
+            if (kinds[order[i]] > 0) {
+                parts.push(order[i] + ' ' + kinds[order[i]]);
             }
         }
-        return out;
+        return head + ' · ' + ovMetaNum(o, 'count', items.length) + ' 项'
+            + ((parts.length > 0) ? ('（' + parts.join(' / ') + '）') : '');
     }
 });

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════
-// chat/tools/py/py-get.js —— py-get / 拉取 py 任务回执（PyCat）
+// chat/tools/py/py-run-get.js —— py-run-get / 拉取 py 任务回执（PyCat）
 // 声明：图标 🐍 + 输入意图行（任务号）+ 折叠行与输出自然语言化；段结构归骨架 `json`。
 // 回执形态：运行中 = {id, state:"running", pid, script, elapsedMs, note}
 //           已完成 = {id, state:"finished", script, exit, timeout, elapsedMs, stdout, stderr,
@@ -7,7 +7,7 @@
 //   ——行数以回执权威字段为准（缺字段的旧回执按内容自算兜底）；script 为解析后的绝对路径。
 // ═══════════════════════════════════════════
 
-toolDecl('py-get', {
+toolDecl('py-run-get', {
     icon: '🐍',
     inputLines: function (a) {
         return ['py 回执 ' + ovText(a.id)];

@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-// 工具池基准——107 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
+// 工具池基准——115 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
 const POOL = [
     // TextCat 7
     'text-read', 'text-read_lines', 'text-read_between', 'text-write', 'text-append', 'text-replace', 'text-grep',
@@ -40,8 +40,9 @@ const POOL = [
     'restart-full', 'restart-incr', 'restart-host', 'majordomo-cmd', 'majordomo-catinfo',
     // WebCat 4 · VisionCat 3
     'web-search', 'web-ds-search', 'web-fetch', 'web-fetch-jobs', 'image-analyze', 'image-inject', 'image-insert',
-    // PyCat 4（A438——同步执行 / 异步投递 / 清单 / 回执）
-    'py-run', 'py-run-async', 'py-list', 'py-get',
+    // PyCat 12（A438 执行面四件 pyrun 前缀族 + A443 书写工具面八件）
+    'py-run', 'py-run-async', 'py-run-list', 'py-run-get',
+    'py-info', 'py-check', 'py-list', 'py-read', 'py-find-ref', 'py-patch', 'py-docstring', 'py-lint',
     // DbCat 5（A274）
     'db-put', 'db-query', 'db-get', 'db-update', 'db-delete',
     // DbAdmin 3（库级管理——明细分列 / 建库 / 删库）
@@ -79,9 +80,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 107 件', () => {
+    it('落位表 = 工具池 115 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(107);
+        expect(POOL.length).toBe(115);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {
@@ -962,7 +963,7 @@ describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
             ],
             runningLimit: 24, finishedCapacity: 48
         });
-        const text = window.buildToolBlock(card('py-list', {}, res), 'toolcard').textContent;
+        const text = window.buildToolBlock(card('py-run-list', {}, res), 'toolcard').textContent;
         expect(text).toContain('运行中 1 / 已完成 2');
         expect(text).toContain('▶ py-2 · probe.py · 已运行 6.4s · pid 8120 · --mode sleep --ms 20000');
         expect(text).toContain('■ py-1 · probe.py · exit 0 · 耗时 5.0s · 输出 1/0 行');
@@ -971,13 +972,13 @@ describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
     });
 
     it('py-list——空清单显式占位（不出上限行）', () => {
-        const text = window.buildToolBlock(card('py-list', {}, JSON.stringify({ running: [], finished: [], runningLimit: 24, finishedCapacity: 48 })), 'toolcard').textContent;
+        const text = window.buildToolBlock(card('py-run-list', {}, JSON.stringify({ running: [], finished: [], runningLimit: 24, finishedCapacity: 48 })), 'toolcard').textContent;
         expect(text).toContain('（当前无 py 任务）');
         expect(text).not.toContain('上限 运行');
     });
 
     it('py-get——运行中状态 + note；已完成全量（权威行数 / exit / 脚本）', () => {
-        const running = window.buildToolBlock(card('py-get', { id: 'py-2' }, JSON.stringify({
+        const running = window.buildToolBlock(card('py-run-get', { id: 'py-2' }, JSON.stringify({
             id: 'py-2', state: 'running', pid: 8120, script: 'C:\\mau\\probe.py',
             elapsedMs: 6734, note: '任务仍在运行——完成后再拉取'
         })), 'toolcard');
@@ -986,7 +987,7 @@ describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
         expect(rtext).toContain('任务 py-2 仍在运行 · 已运行 6.7s · pid 8120');
         expect(rtext).toContain('任务仍在运行——完成后再拉取');
 
-        const done = window.buildToolBlock(card('py-get', { id: 'py-6' }, JSON.stringify({
+        const done = window.buildToolBlock(card('py-run-get', { id: 'py-6' }, JSON.stringify({
             id: 'py-6', state: 'finished', script: 'C:\\mau\\probe.py',
             exit: 0, timeout: false, elapsedMs: 62,
             stdout: 'a439-async-ok', stderr: '',
@@ -1000,7 +1001,7 @@ describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
     });
 
     it('失败态——ERR 前缀走错误渲染，机器码可见（四件同族）', () => {
-        const err = window.buildToolBlock(card('py-get', { id: 'py-999' }, 'ERR|PY_JOB_NOT_FOUND|任务不存在或已被拉取：py-999'), 'toolcard');
+        const err = window.buildToolBlock(card('py-run-get', { id: 'py-999' }, 'ERR|PY_JOB_NOT_FOUND|任务不存在或已被拉取：py-999'), 'toolcard');
         expect(err.textContent).toContain('PY_JOB_NOT_FOUND');
         expect(err.querySelector('.chat-tool').classList.contains('err')).toBe(true);
     });

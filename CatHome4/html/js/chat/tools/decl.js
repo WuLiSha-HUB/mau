@@ -124,11 +124,20 @@ var TOOL_SKELETONS = {
     'timeback-start': 'text',
     'timeback-back': 'text',
     'pack': 'text',
-    // py——执行器（PyCat）
+    // py——执行面（pyrun 前缀族 · PyCat）
     'py-run': 'json',
     'py-run-async': 'json',
+    'py-run-list': 'listing',
+    'py-run-get': 'json',
+    // py——书写工具面（A443 · 信息服务 pytools 常驻服务）
+    'py-info': 'json',
+    'py-check': 'diagnostics',
     'py-list': 'listing',
-    'py-get': 'json',
+    'py-read': 'lines',
+    'py-find-ref': 'matches',
+    'py-patch': 'text',
+    'py-docstring': 'diagnostics',
+    'py-lint': 'diagnostics',
     // web-fetch——资产下载（WebCat）
     'web-fetch': 'text',
     'web-fetch-jobs': 'json',

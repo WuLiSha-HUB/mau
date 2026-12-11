@@ -1,5 +1,7 @@
-﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——BRIK-PY-001 py.run / 002 py.list / 004 py.get / 005 py.run_async 积木执行面）
-// 角色：工具组 Flow——认领 TOOL 域 py-run / py-run-async / py-list / py-get 4 工具（py 同步 + 异步双面）
+﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——执行面积木 BRIK-PY-001 py.run / 002 py.list / 004 py.get / 005 py.run_async；书写工具面积木 006 py.info / 007 py.check / 008 py.symbols / 009 py.read / 010 py.find_ref / 011 py.patch / 012 py.docstring / 013 py.lint）
+// 角色：工具组 Flow——认领 TOOL 域 12 工具（执行面 py-run / py-run-async / py-run-list / py-run-get〈pyrun 前缀族〉+ 书写工具面 py-info / py-check / py-list / py-read / py-find-ref / py-patch / py-docstring / py-lint）
+// 命名（2026-12-11 莎裁）：py 组首先是编码工具组，pyrun 执行面作为并发入口——执行面四件统一 `py-run` 前缀（py-run / py-run-async / py-run-list 任务清单 / py-run-get 回执拉取），编码工具面用无前缀名（py-list = 符号清单）
+// 书写工具面（A443）：八件同构线——认领 → 读参 → 调积木（转调 pytools 常驻服务 Invoke，服务侧按 op 分派）→ 回执；积木只传 op + args（服务端 unpack_args 解包合并）
 // 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 4 线认领执行 → complete_str 回执
 // 载荷协议：officeName = 工具名（py-run / py-run-async / py-list / py-get）；载荷 key "args" = 整包工具参数 JSON
 // 无值分支：每工具一条认领线，工具名写死在候选列表（信号即解析结果——分支拓扑靠多传感器）
@@ -25,8 +27,8 @@
 // ── 主动传感器壳——4 线探测（纯只读判断积木 → bool 落盒）──
 § 'P_RunOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run"] > @pyrOpen
 § 'P_RunAsyncOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run-async"] > @pyraOpen
-§ 'P_ListOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-list"] > @pylOpen
-§ 'P_GetOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-get"] > @pygOpen
+§ 'P_ListOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run-list"] > @pylOpen
+§ 'P_GetOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run-get"] > @pygOpen
 
 // ══════════════ py-run 线（同步执行）══════════════
 
@@ -69,7 +71,7 @@
 § 'T_ListInit' : 'S_List' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
 
 // T_ListClaim：探测真 + Idle → 原子接单
-§ 'T_ListClaim' : @pylOpen & 'S_List' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-list"] > @pylOffice | 'S_List' = 'Claimed' | 'S_List' = 'Idle'
+§ 'T_ListClaim' : @pylOpen & 'S_List' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-run-list"] > @pylOffice | 'S_List' = 'Claimed' | 'S_List' = 'Idle'
 
 // T_ListArgs：读载荷 args（当前无参数——整包透传）
 § 'T_ListArgs' : 'S_List' = 'Claimed' → 'oa.get_str'[@pylOffice, "args"] > @pylArgs | 'S_List' = 'Ready' | 'S_List' = 'Failed'
@@ -89,7 +91,7 @@
 § 'T_GetInit' : 'S_Get' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Get' = 'Idle' | 'S_Get' = 'Idle'
 
 // T_GetClaim：探测真 + Idle → 原子接单
-§ 'T_GetClaim' : @pygOpen & 'S_Get' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-get"] > @pygOffice | 'S_Get' = 'Claimed' | 'S_Get' = 'Idle'
+§ 'T_GetClaim' : @pygOpen & 'S_Get' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-run-get"] > @pygOffice | 'S_Get' = 'Claimed' | 'S_Get' = 'Idle'
 
 // T_GetArgs：读载荷 args（id 必填）+ 执行中自述
 § 'T_GetArgs' : 'S_Get' = 'Claimed' → 'oa.get_str'[@pygOffice, "args"] > @pygArgs | 'self.desc'["py 回执拉取中", "", ""] | 'S_Get' = 'Ready' | 'S_Get' = 'Failed'
@@ -102,3 +104,88 @@
 
 // T_GetAbort：失败回执
 § 'T_GetAbort' : 'S_Get' = 'Failed' → 'oa.complete_str'[@pygOffice, @pygRes] | 'S_Get' = 'Idle' | 'S_Get' = 'Idle'
+
+
+// ══════════════════ 书写工具面 8 线（A443——信息服务 pytools 常驻服务 Invoke）══════════════════
+// 口径：八件工具共用「认领 → 读参 → 调积木 → 回执」同构四段；差异只在工具名 / 积木名 / 私有盒前缀。
+// 服务侧 op 分派见 tools/py/pytools_service.py；积木层只传 op + args（服务端 unpack_args 解包合并）。
+
+// ── py-info 线（工程口径）──
+§ 'S_Info' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_InfoInit' : 'S_Info' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Info' = 'Idle' | 'S_Info' = 'Idle'
+§ 'P_InfoOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-info"] > @piiOpen
+§ 'T_InfoClaim' : @piiOpen & 'S_Info' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-info"] > @piiOffice | 'S_Info' = 'Claimed' | 'S_Info' = 'Idle'
+§ 'T_InfoArgs' : 'S_Info' = 'Claimed' → 'oa.get_str'[@piiOffice, "args"] > @piiArgs | 'S_Info' = 'Ready' | 'S_Info' = 'Failed'
+§ 'T_InfoExec' [t=1200, par] : 'S_Info' = 'Ready' → 'py.info'[@piiArgs] > @piiRes | 'S_Info' = 'Done' | 'S_Info' = 'Failed'
+§ 'T_InfoReply' : 'S_Info' = 'Done' → 'oa.complete_str'[@piiOffice, @piiRes] | 'S_Info' = 'Idle' | 'S_Info' = 'Idle'
+§ 'T_InfoAbort' : 'S_Info' = 'Failed' → 'oa.complete_str'[@piiOffice, @piiRes] | 'S_Info' = 'Idle' | 'S_Info' = 'Idle'
+
+// ── py-check 线（语法诊断）──
+§ 'S_Check' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_CheckInit' : 'S_Check' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Check' = 'Idle' | 'S_Check' = 'Idle'
+§ 'P_CheckOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-check"] > @pkcOpen
+§ 'T_CheckClaim' : @pkcOpen & 'S_Check' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-check"] > @pkcOffice | 'S_Check' = 'Claimed' | 'S_Check' = 'Idle'
+§ 'T_CheckArgs' : 'S_Check' = 'Claimed' → 'oa.get_str'[@pkcOffice, "args"] > @pkcArgs | 'S_Check' = 'Ready' | 'S_Check' = 'Failed'
+§ 'T_CheckExec' [t=1200, par] : 'S_Check' = 'Ready' → 'py.check'[@pkcArgs] > @pkcRes | 'S_Check' = 'Done' | 'S_Check' = 'Failed'
+§ 'T_CheckReply' : 'S_Check' = 'Done' → 'oa.complete_str'[@pkcOffice, @pkcRes] | 'S_Check' = 'Idle' | 'S_Check' = 'Idle'
+§ 'T_CheckAbort' : 'S_Check' = 'Failed' → 'oa.complete_str'[@pkcOffice, @pkcRes] | 'S_Check' = 'Idle' | 'S_Check' = 'Idle'
+
+// ── py-symbols 线（符号清单）──
+§ 'S_Symbols' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_SymbolsInit' : 'S_Symbols' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Symbols' = 'Idle' | 'S_Symbols' = 'Idle'
+§ 'P_SymbolsOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-list"] > @pksOpen
+§ 'T_SymbolsClaim' : @pksOpen & 'S_Symbols' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-list"] > @pksOffice | 'S_Symbols' = 'Claimed' | 'S_Symbols' = 'Idle'
+§ 'T_SymbolsArgs' : 'S_Symbols' = 'Claimed' → 'oa.get_str'[@pksOffice, "args"] > @pksArgs | 'S_Symbols' = 'Ready' | 'S_Symbols' = 'Failed'
+§ 'T_SymbolsExec' [t=1200, par] : 'S_Symbols' = 'Ready' → 'py.symbols'[@pksArgs] > @pksRes | 'S_Symbols' = 'Done' | 'S_Symbols' = 'Failed'
+§ 'T_SymbolsReply' : 'S_Symbols' = 'Done' → 'oa.complete_str'[@pksOffice, @pksRes] | 'S_Symbols' = 'Idle' | 'S_Symbols' = 'Idle'
+§ 'T_SymbolsAbort' : 'S_Symbols' = 'Failed' → 'oa.complete_str'[@pksOffice, @pksRes] | 'S_Symbols' = 'Idle' | 'S_Symbols' = 'Idle'
+
+// ── py-read 线（符号源码）──
+§ 'S_Read' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_ReadInit' : 'S_Read' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Read' = 'Idle' | 'S_Read' = 'Idle'
+§ 'P_ReadOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-read"] > @pkrOpen
+§ 'T_ReadClaim' : @pkrOpen & 'S_Read' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-read"] > @pkrOffice | 'S_Read' = 'Claimed' | 'S_Read' = 'Idle'
+§ 'T_ReadArgs' : 'S_Read' = 'Claimed' → 'oa.get_str'[@pkrOffice, "args"] > @pkrArgs | 'S_Read' = 'Ready' | 'S_Read' = 'Failed'
+§ 'T_ReadExec' [t=1200, par] : 'S_Read' = 'Ready' → 'py.read'[@pkrArgs] > @pkrRes | 'S_Read' = 'Done' | 'S_Read' = 'Failed'
+§ 'T_ReadReply' : 'S_Read' = 'Done' → 'oa.complete_str'[@pkrOffice, @pkrRes] | 'S_Read' = 'Idle' | 'S_Read' = 'Idle'
+§ 'T_ReadAbort' : 'S_Read' = 'Failed' → 'oa.complete_str'[@pkrOffice, @pkrRes] | 'S_Read' = 'Idle' | 'S_Read' = 'Idle'
+
+// ── py-find-ref 线（引用查找）──
+§ 'S_FindRef' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_FindRefInit' : 'S_FindRef' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_FindRef' = 'Idle' | 'S_FindRef' = 'Idle'
+§ 'P_FindRefOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-find-ref"] > @pkfOpen
+§ 'T_FindRefClaim' : @pkfOpen & 'S_FindRef' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-find-ref"] > @pkfOffice | 'S_FindRef' = 'Claimed' | 'S_FindRef' = 'Idle'
+§ 'T_FindRefArgs' : 'S_FindRef' = 'Claimed' → 'oa.get_str'[@pkfOffice, "args"] > @pkfArgs | 'S_FindRef' = 'Ready' | 'S_FindRef' = 'Failed'
+§ 'T_FindRefExec' [t=1200, par] : 'S_FindRef' = 'Ready' → 'py.find_ref'[@pkfArgs] > @pkfRes | 'S_FindRef' = 'Done' | 'S_FindRef' = 'Failed'
+§ 'T_FindRefReply' : 'S_FindRef' = 'Done' → 'oa.complete_str'[@pkfOffice, @pkfRes] | 'S_FindRef' = 'Idle' | 'S_FindRef' = 'Idle'
+§ 'T_FindRefAbort' : 'S_FindRef' = 'Failed' → 'oa.complete_str'[@pkfOffice, @pkfRes] | 'S_FindRef' = 'Idle' | 'S_FindRef' = 'Idle'
+
+// ── py-patch 线（符号改写）──
+§ 'S_Patch' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_PatchInit' : 'S_Patch' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Patch' = 'Idle' | 'S_Patch' = 'Idle'
+§ 'P_PatchOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-patch"] > @pkpOpen
+§ 'T_PatchClaim' : @pkpOpen & 'S_Patch' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-patch"] > @pkpOffice | 'S_Patch' = 'Claimed' | 'S_Patch' = 'Idle'
+§ 'T_PatchArgs' : 'S_Patch' = 'Claimed' → 'oa.get_str'[@pkpOffice, "args"] > @pkpArgs | 'S_Patch' = 'Ready' | 'S_Patch' = 'Failed'
+§ 'T_PatchExec' [t=1200, par] : 'S_Patch' = 'Ready' → 'py.patch'[@pkpArgs] > @pkpRes | 'S_Patch' = 'Done' | 'S_Patch' = 'Failed'
+§ 'T_PatchReply' : 'S_Patch' = 'Done' → 'oa.complete_str'[@pkpOffice, @pkpRes] | 'S_Patch' = 'Idle' | 'S_Patch' = 'Idle'
+§ 'T_PatchAbort' : 'S_Patch' = 'Failed' → 'oa.complete_str'[@pkpOffice, @pkpRes] | 'S_Patch' = 'Idle' | 'S_Patch' = 'Idle'
+
+// ── py-docstring 线（注释覆盖）──
+§ 'S_Docstring' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_DocstringInit' : 'S_Docstring' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Docstring' = 'Idle' | 'S_Docstring' = 'Idle'
+§ 'P_DocstringOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-docstring"] > @pkdOpen
+§ 'T_DocstringClaim' : @pkdOpen & 'S_Docstring' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-docstring"] > @pkdOffice | 'S_Docstring' = 'Claimed' | 'S_Docstring' = 'Idle'
+§ 'T_DocstringArgs' : 'S_Docstring' = 'Claimed' → 'oa.get_str'[@pkdOffice, "args"] > @pkdArgs | 'S_Docstring' = 'Ready' | 'S_Docstring' = 'Failed'
+§ 'T_DocstringExec' [t=1200, par] : 'S_Docstring' = 'Ready' → 'py.docstring'[@pkdArgs] > @pkdRes | 'S_Docstring' = 'Done' | 'S_Docstring' = 'Failed'
+§ 'T_DocstringReply' : 'S_Docstring' = 'Done' → 'oa.complete_str'[@pkdOffice, @pkdRes] | 'S_Docstring' = 'Idle' | 'S_Docstring' = 'Idle'
+§ 'T_DocstringAbort' : 'S_Docstring' = 'Failed' → 'oa.complete_str'[@pkdOffice, @pkdRes] | 'S_Docstring' = 'Idle' | 'S_Docstring' = 'Idle'
+
+// ── py-lint 线（规范扫描）──
+§ 'S_Lint' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'T_LintInit' : 'S_Lint' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Lint' = 'Idle' | 'S_Lint' = 'Idle'
+§ 'P_LintOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-lint"] > @pklOpen
+§ 'T_LintClaim' : @pklOpen & 'S_Lint' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-lint"] > @pklOffice | 'S_Lint' = 'Claimed' | 'S_Lint' = 'Idle'
+§ 'T_LintArgs' : 'S_Lint' = 'Claimed' → 'oa.get_str'[@pklOffice, "args"] > @pklArgs | 'S_Lint' = 'Ready' | 'S_Lint' = 'Failed'
+§ 'T_LintExec' [t=1200, par] : 'S_Lint' = 'Ready' → 'py.lint'[@pklArgs] > @pklRes | 'S_Lint' = 'Done' | 'S_Lint' = 'Failed'
+§ 'T_LintReply' : 'S_Lint' = 'Done' → 'oa.complete_str'[@pklOffice, @pklRes] | 'S_Lint' = 'Idle' | 'S_Lint' = 'Idle'
+§ 'T_LintAbort' : 'S_Lint' = 'Failed' → 'oa.complete_str'[@pklOffice, @pklRes] | 'S_Lint' = 'Idle' | 'S_Lint' = 'Idle'

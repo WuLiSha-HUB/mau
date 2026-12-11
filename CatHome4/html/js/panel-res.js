@@ -8,6 +8,8 @@ var resProcEl = document.getElementById('resProc');
 var resLoopEl = document.getElementById('resLoop');
 var resPyEl = document.getElementById('resPy');
 var resNodeEl = document.getElementById('resNode');
+// py 常驻服务块（A441——与 py 任务面 resPy / node 面 resNode 各自独立）
+var resPySvcEl = document.getElementById('resPySvc');
 var resGpuEl = document.getElementById('resGpu');
 var resPauseBtn = document.getElementById('resPause');
 
@@ -136,6 +138,7 @@ function renderRes(res) {
     renderResLoop(res.loop || {});
     renderResPy(res.py || []);
     renderResNode(res.node || []);
+    renderResPySvc(res.pySvc || []);
     renderResGpu(res.gpu || {});
 
     // 曲线缓存——暂停时不追加（数字块照常更新）
@@ -234,6 +237,25 @@ function renderResNode(list) {
         var state = s.alive ? '运行中' : '未启动';
         var detail = state + (s.pid > 0 ? (' · pid=' + s.pid) : '') + ' · ' + fmtResMb(s.ws);
         resNodeEl.appendChild(buildResRow(s.name || '(未命名)', detail));
+    }
+}
+
+/**
+ * py 常驻服务块——逐服务一行（名称 / 状态 / PID / 工作集）
+ * @param {Array} list 快照 pySvc 段（与 py 任务面 resPy / node 面 resNode 各自独立——design-ch4-py-tools §三）
+ */
+function renderResPySvc(list) {
+    if (!resPySvcEl) { return; }
+    resPySvcEl.textContent = '';
+    if (list.length === 0) {
+        resPySvcEl.appendChild(buildResRow('（无）', '未声明服务或 IPyHostService 未注入'));
+        return;
+    }
+    for (var i = 0; i < list.length; i = i + 1) {
+        var s = list[i];
+        var state = s.alive ? '运行中' : '未启动';
+        var detail = state + (s.pid > 0 ? (' · pid=' + s.pid) : '') + ' · ' + fmtResMb(s.ws);
+        resPySvcEl.appendChild(buildResRow(s.name || '(未命名)', detail));
     }
 }
 
