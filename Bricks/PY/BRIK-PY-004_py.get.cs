@@ -27,6 +27,13 @@ namespace Mau.Bricks
         public static bool Get(string argsJson, out string result)
         {
             result = "";
+            // [参数面] 声明面口径零容忍——未知 / 缺值一律 ERR|BAD_ARGS（catId 保留键放行）
+            string badArgs = JsonArgs.Validate(argsJson, "id", "id", "", "");
+            if (badArgs.Length > 0)
+            {
+                result = badArgs;
+                return false;
+            }
             if (argsJson == null || argsJson.Length == 0)
             {
                 result = "ERR|PY_BAD_ARGS|缺少参数 id";
@@ -52,4 +59,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:F7726D02891BC7AA475170427C24E15A727F9AF09A91030CA6FF7EBD08668185
+// #MAU_CHECKSUM:SHA256:C6884AC71D91D09A7E4CE5459ED2C0D15F6E806AEF4D2F6A25FF6933EBF8F25C

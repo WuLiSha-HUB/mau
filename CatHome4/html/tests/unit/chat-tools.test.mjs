@@ -906,3 +906,102 @@ describe('WwCat——狼人杀三件（A422）', () => {
         expect(err.textContent).toContain('目标座位不存在');
     });
 });
+
+describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
+    it('py-run——同步回执：权威行数 / 脚本路径 / stdout+stderr 分段', () => {
+        const res = JSON.stringify({
+            exit: 0, timeout: false,
+            stdout: 'line 1\nline 2', stderr: 'warn x',
+            stdoutLines: 2, stderrLines: 1,
+            outTruncated: false, errTruncated: false, drained: true,
+            elapsedMs: 75, script: 'C:\\mau\\tools\\pyprobe\\probe.py'
+        });
+        const node = window.buildToolBlock(card('py-run', { script: 'mau:tools/pyprobe/probe.py', args: '--mode big' }, res), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('运行 py 脚本 mau:tools/pyprobe/probe.py --mode big');
+        expect(text).toContain('超时 30s（默认）');
+        expect(text).toContain('耗时 0.1s · stdout 2 行 / stderr 1 行');
+        expect(text).toContain('脚本 C:\\mau\\tools\\pyprobe\\probe.py');
+        expect(text).toContain('line 1');
+        expect(text).toContain('stderr │ warn x');
+    });
+
+    it('py-run——超时 / 截断 / 排空不完整显式标注；空输出占位', () => {
+        const res = JSON.stringify({
+            exit: -1, timeout: true, stdout: '', stderr: '',
+            stdoutLines: 0, stderrLines: 0,
+            outTruncated: true, errTruncated: false, drained: false,
+            elapsedMs: 1036, script: 'C:\\x.py'
+        });
+        const text = window.buildToolBlock(card('py-run', { script: 'x.py', timeout_ms: 1000 }, res), 'toolcard').textContent;
+        expect(text).toContain('超时 1s');
+        expect(text).toContain('超时终止');
+        expect(text).toContain('输出截断');
+        expect(text).toContain('排空不完整');
+        expect(text).toContain('（无输出）');
+    });
+
+    it('py-run-async——任务号 / pid / 固定超时 / 状态 / 脚本路径', () => {
+        const res = JSON.stringify({
+            id: 'py-6', pid: 33604, script: 'C:\\mau\\tools\\pyprobe\\probe.py',
+            state: 'running', startedAt: 25927375, timeoutMs: 120000
+        });
+        const text = window.buildToolBlock(card('py-run-async', { script: 'mau:tools/pyprobe/probe.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('异步运行 py 脚本 mau:tools/pyprobe/probe.py');
+        expect(text).toContain('已提交 py-6');
+        expect(text).toContain('任务 py-6 已提交 · pid 33604 · 超时 120s · 状态 running');
+        expect(text).toContain('用 py-list 查看运行时长与状态');
+    });
+
+    it('py-list——运行中带参数与已运行时长；已完成带 exit/耗时/行数/截断；上限行', () => {
+        const res = JSON.stringify({
+            running: [{ id: 'py-2', script: 'C:\\mau\\probe.py', args: '--mode sleep --ms 20000', pid: 8120, elapsedMs: 6406 }],
+            finished: [
+                { id: 'py-1', script: 'C:\\mau\\probe.py', exit: 0, timeout: false, elapsedMs: 5047, stdoutLines: 1, stderrLines: 0, truncated: false },
+                { id: 'py-3', script: 'C:\\mau\\probe.py', exit: 2, timeout: false, elapsedMs: 47, stdoutLines: 0, stderrLines: 1, truncated: true }
+            ],
+            runningLimit: 24, finishedCapacity: 48
+        });
+        const text = window.buildToolBlock(card('py-list', {}, res), 'toolcard').textContent;
+        expect(text).toContain('运行中 1 / 已完成 2');
+        expect(text).toContain('▶ py-2 · probe.py · 已运行 6.4s · pid 8120 · --mode sleep --ms 20000');
+        expect(text).toContain('■ py-1 · probe.py · exit 0 · 耗时 5.0s · 输出 1/0 行');
+        expect(text).toContain('■ py-3 · probe.py · exit 2 · 耗时 0.0s · 输出 0/1 行 · ⚠️ 截断');
+        expect(text).toContain('上限 运行 24 / 保留 48');
+    });
+
+    it('py-list——空清单显式占位（不出上限行）', () => {
+        const text = window.buildToolBlock(card('py-list', {}, JSON.stringify({ running: [], finished: [], runningLimit: 24, finishedCapacity: 48 })), 'toolcard').textContent;
+        expect(text).toContain('（当前无 py 任务）');
+        expect(text).not.toContain('上限 运行');
+    });
+
+    it('py-get——运行中状态 + note；已完成全量（权威行数 / exit / 脚本）', () => {
+        const running = window.buildToolBlock(card('py-get', { id: 'py-2' }, JSON.stringify({
+            id: 'py-2', state: 'running', pid: 8120, script: 'C:\\mau\\probe.py',
+            elapsedMs: 6734, note: '任务仍在运行——完成后再拉取'
+        })), 'toolcard');
+        const rtext = running.textContent;
+        expect(rtext).toContain('py 回执 py-2 · 运行中');
+        expect(rtext).toContain('任务 py-2 仍在运行 · 已运行 6.7s · pid 8120');
+        expect(rtext).toContain('任务仍在运行——完成后再拉取');
+
+        const done = window.buildToolBlock(card('py-get', { id: 'py-6' }, JSON.stringify({
+            id: 'py-6', state: 'finished', script: 'C:\\mau\\probe.py',
+            exit: 0, timeout: false, elapsedMs: 62,
+            stdout: 'a439-async-ok', stderr: '',
+            stdoutLines: 1, stderrLines: 0,
+            outTruncated: false, errTruncated: false, drained: true
+        })), 'toolcard');
+        const dtext = done.textContent;
+        expect(dtext).toContain('py 回执 py-6 · exit 0');
+        expect(dtext).toContain('任务 py-6 完成 · exit 0 · 耗时 0.1s · stdout 1 行 / stderr 0 行');
+        expect(dtext).toContain('a439-async-ok');
+    });
+
+    it('失败态——ERR 前缀走错误渲染，机器码可见（四件同族）', () => {
+        const err = window.buildToolBlock(card('py-get', { id: 'py-999' }, 'ERR|PY_JOB_NOT_FOUND|任务不存在或已被拉取：py-999'), 'toolcard');
+        expect(err.textContent).toContain('PY_JOB_NOT_FOUND');
+        expect(err.querySelector('.chat-tool').classList.contains('err')).toBe(true);
+    });
+});

@@ -1,7 +1,9 @@
 // ═══════════════════════════════════════════
 // chat/tools/py/py-run-async.js —— py-run-async / 异步投递 py 脚本（PyCat）
-// 声明：图标 🐍 + 输入意图行（脚本 / 参数）+ 折叠行与输出自然语言化；段结构归骨架 `json`。
+// 声明：图标 🐍 + 输入意图行（脚本 / 参数 / cwd）+ 折叠行与输出自然语言化；段结构归骨架 `json`。
 // 回执形态（PyService.RunAsync）：{id, pid, script, state:"running", startedAt, timeoutMs}
+//   ——script 为解析后的绝对路径；timeoutMs 为固定 120s（异步面不提供 timeout_ms 参数）；
+//      startedAt 为宿主 TickCount64（进程内计时基准，无墙钟语义，不展示）。
 // ═══════════════════════════════════════════
 
 toolDecl('py-run-async', {
@@ -9,7 +11,11 @@ toolDecl('py-run-async', {
     inputLines: function (a) {
         var args = (typeof a.args === 'string') ? a.args : '';
         var tail = (args.length > 0) ? (' ' + args) : '';
-        return ['异步运行 py 脚本 ' + ovText(a.script) + tail];
+        var lines = ['异步运行 py 脚本 ' + ovText(a.script) + tail];
+        if (typeof a.cwd === 'string' && a.cwd.length > 0) {
+            lines.push('cwd ' + a.cwd);
+        }
+        return lines;
     },
     headline: function (a, r) {
         var head = '异步运行 ' + ovShort(a.script);
@@ -18,16 +24,18 @@ toolDecl('py-run-async', {
         }
         var o = ovJson(r);
         if (!o) {
-            return head + ovStat(r);
+            return head + ' · 失败';
         }
-        return head + ' · 已提交 ' + ovMetaStr(o, 'id');
+        var id = ovMetaStr(o, 'id');
+        return head + ((id.length > 0) ? (' · 已提交 ' + id) : '');
     },
     badge: function (r) {
         var o = ovJson(r);
         if (!o) {
             return '';
         }
-        return ' · ' + ovMetaStr(o, 'id');
+        var id = ovMetaStr(o, 'id');
+        return (id.length > 0) ? (' · ' + id) : '';
     },
     outputLines: function (r, a, isErr) {
         if (isErr) {
@@ -40,9 +48,15 @@ toolDecl('py-run-async', {
         if (!o) {
             return null;
         }
-        var out = ['任务 ' + ovMetaStr(o, 'id')
-            + ' · pid ' + ovMetaNum(o, 'pid', 0)
-            + ' · 超时 ' + (ovMetaNum(o, 'timeoutMs', 0) / 1000).toFixed(0) + 's'];
+        var id = ovMetaStr(o, 'id');
+        var state = ovMetaStr(o, 'state');
+        var out = ['任务 ' + id + ' 已提交 · pid ' + ovMetaNum(o, 'pid', 0)
+            + ' · 超时 ' + (ovMetaNum(o, 'timeoutMs', 0) / 1000).toFixed(0) + 's'
+            + ((state.length > 0) ? (' · 状态 ' + state) : '')];
+        var script = ovMetaStr(o, 'script');
+        if (script.length > 0) {
+            out.push('脚本 ' + script);
+        }
         out.push('用 py-list 查看运行时长与状态，py-get 拉取完成回执');
         return out;
     }

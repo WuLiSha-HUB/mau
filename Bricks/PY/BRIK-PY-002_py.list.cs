@@ -27,6 +27,16 @@ namespace Mau.Bricks
         public static bool List(string argsJson, out string result)
         {
             result = "";
+            // [参数面] 无参工具——空载荷放行；非空则零容忍校验（未知键一律 ERR|BAD_ARGS）
+            if (argsJson != null && argsJson.Length > 0)
+            {
+                string badArgs = JsonArgs.Validate(argsJson, "", "", "", "");
+                if (badArgs.Length > 0)
+                {
+                    result = badArgs;
+                    return false;
+                }
+            }
             try
             {
                 IPyService service;
@@ -47,4 +57,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:13EBBCE0C93B273BA0E52559411CFE11C21DBB60F25E9553C7BD925A424E6A6E
+// #MAU_CHECKSUM:SHA256:3F6B636F2689368B5AD885C1FB687D157CD799C283CA403B5D9FEF6E56869FA0

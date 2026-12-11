@@ -2,7 +2,9 @@
 // chat/tools/py/py-get.js —— py-get / 拉取 py 任务回执（PyCat）
 // 声明：图标 🐍 + 输入意图行（任务号）+ 折叠行与输出自然语言化；段结构归骨架 `json`。
 // 回执形态：运行中 = {id, state:"running", pid, script, elapsedMs, note}
-//           已完成 = {id, state:"finished", script, exit, timeout, elapsedMs, stdout, stderr, stdoutLines, stderrLines, outTruncated, errTruncated, drained}
+//           已完成 = {id, state:"finished", script, exit, timeout, elapsedMs, stdout, stderr,
+//                     stdoutLines, stderrLines, outTruncated, errTruncated, drained}
+//   ——行数以回执权威字段为准（缺字段的旧回执按内容自算兜底）；script 为解析后的绝对路径。
 // ═══════════════════════════════════════════
 
 toolDecl('py-get', {
@@ -17,7 +19,7 @@ toolDecl('py-get', {
         }
         var o = ovJson(r);
         if (!o) {
-            return head + ovStat(r);
+            return head + ' · 失败';
         }
         if (ovMetaStr(o, 'state') === 'running') {
             return head + ' · 运行中';
@@ -51,9 +53,16 @@ toolDecl('py-get', {
         if (!o) {
             return null;
         }
+        var id = ovMetaStr(o, 'id');
+        var script = ovMetaStr(o, 'script');
+        var ms = ovMetaNum(o, 'elapsedMs', -1);
         if (ovMetaStr(o, 'state') === 'running') {
-            var runOut = ['任务 ' + ovMetaStr(o, 'id') + ' 仍在运行 · 已运行 '
-                + (ovMetaNum(o, 'elapsedMs', 0) / 1000).toFixed(1) + 's · pid ' + ovMetaNum(o, 'pid', 0)];
+            var runOut = ['任务 ' + id + ' 仍在运行 · 已运行 '
+                + ((ms >= 0) ? ((ms / 1000).toFixed(1) + 's') : '(未记录)')
+                + ' · pid ' + ovMetaNum(o, 'pid', 0)];
+            if (script.length > 0) {
+                runOut.push('脚本 ' + script);
+            }
             var note = ovMetaStr(o, 'note');
             if (note.length > 0) {
                 runOut.push(note);
@@ -64,10 +73,11 @@ toolDecl('py-get', {
         var se = ovMetaStr(o, 'stderr').replace(/\n+$/, '');
         var soArr = (so.length > 0) ? so.split('\n') : [];
         var seArr = (se.length > 0) ? se.split('\n') : [];
-        var ms = ovMetaNum(o, 'elapsedMs', -1);
-        var head = '任务 ' + ovMetaStr(o, 'id') + ' 完成 · '
-            + ((ms >= 0) ? ('耗时 ' + (ms / 1000).toFixed(1) + 's · ') : '')
-            + 'stdout ' + soArr.length + ' 行 / stderr ' + seArr.length + ' 行';
+        var soCount = ovMetaNum(o, 'stdoutLines', soArr.length);
+        var seCount = ovMetaNum(o, 'stderrLines', seArr.length);
+        var head = '任务 ' + id + ' 完成 · exit ' + ovMetaNum(o, 'exit', -1)
+            + ((ms >= 0) ? (' · 耗时 ' + (ms / 1000).toFixed(1) + 's') : '')
+            + ' · stdout ' + soCount + ' 行 / stderr ' + seCount + ' 行';
         if (o.timeout === true) {
             head = head + '（超时终止）';
         }
@@ -78,12 +88,18 @@ toolDecl('py-get', {
             head = head + '（排空不完整）';
         }
         var out = [head];
+        if (script.length > 0) {
+            out.push('脚本 ' + script);
+        }
         var i;
         for (i = 0; i < soArr.length; i = i + 1) {
             out.push(soArr[i]);
         }
         for (i = 0; i < seArr.length; i = i + 1) {
             out.push('stderr │ ' + seArr[i]);
+        }
+        if (soArr.length === 0 && seArr.length === 0) {
+            out.push('（无输出）');
         }
         return out;
     }

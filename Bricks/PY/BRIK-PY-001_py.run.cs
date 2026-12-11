@@ -27,6 +27,13 @@ namespace Mau.Bricks
         public static bool Run(string argsJson, out string result)
         {
             result = "";
+            // [参数面] 声明面口径零容忍——未知 / 缺值一律 ERR|BAD_ARGS（catId 保留键放行）
+            string badArgs = JsonArgs.Validate(argsJson, "script args cwd timeout_ms", "script", "", "");
+            if (badArgs.Length > 0)
+            {
+                result = badArgs;
+                return false;
+            }
             if (argsJson == null || argsJson.Length == 0)
             {
                 result = "ERR|PY_BAD_ARGS|缺少参数 script";
@@ -52,4 +59,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:CBD5B707CC27FDD2C291DC8F0FA73ADF9503EAAD4EB0FC22CDCD1CFC25F79CCF
+// #MAU_CHECKSUM:SHA256:D494B931AA4CE649DEBF3AFF31ADA75A26478C6BA1F2CBAFD88E13ACCD4ABF2C
