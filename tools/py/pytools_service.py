@@ -1362,9 +1362,7 @@ def unpack_args(request: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         return request
     merged: dict[str, Any] = dict(parsed)
-    for key, value in request.items():
-        if key != "args":
-            merged[key] = value
+    merged.update({key: value for key, value in request.items() if key != "args"})
     return merged
 
 

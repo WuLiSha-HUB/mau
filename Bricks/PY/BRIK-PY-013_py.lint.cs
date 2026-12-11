@@ -4,8 +4,8 @@
 // 类别: PY
 // 作用: py 规范扫描（ruff 显式规则族，JSON 回执）——LLM 工具 py-lint 的语料执行面
 // 依赖: 无
-// 引用: Mau.Runtime（IPyHostService / DataBox / JsonArgs / JsonUtil）
-// 原理: DataBox.TryResolve<IPyHostService> → Invoke({"name":"pytools","op":"lint","args":<工具参数 JSON>})——规则族在服务侧写死（design-ch4-py-tools §五）
+// 引用: Mau.Runtime（IPyHostService / DataBox / JsonArgs / JsonUtil / WorkspaceConfig / RootPathResolver）
+// 原理: 参数校验 → 受控根寻址展开绝对路径 → Invoke({"name":"pytools","op":"lint","args":<工具参数 JSON>})——规则族在服务侧写死（design-ch4-py-tools §五）
 // 常用: py_cat.mau 认领线——'py.lint'[@pklArgs] > @pklRes
 // ═══════════════════════════════════════════════════
 using System;
@@ -33,6 +33,19 @@ namespace Mau.Bricks
                 result = badArgs;
                 return false;
             }
+            string path = JsonArgs.Get(argsJson, "path");
+            if (path == "§PARSE_FAIL§")
+            {
+                result = "ERR|PY_BAD_ARGS|工具参数 JSON 解析失败";
+                return false;
+            }
+            string pathError;
+            string absPath = ExpandPath(path, out pathError);
+            if (pathError.Length > 0)
+            {
+                result = pathError;
+                return false;
+            }
             try
             {
                 IPyHostService service;
@@ -42,7 +55,7 @@ namespace Mau.Bricks
                     result = "ERR|PY_SERVICE_NOT_INJECTED|宿主未注入 IPyHostService";
                     return false;
                 }
-                result = service.Invoke(JsonUtil.Object(("name", "pytools"), ("op", "lint"), ("args", argsJson)));
+                result = service.Invoke(JsonUtil.Object(("name", "pytools"), ("op", "lint"), ("args", JsonUtil.Object(("path", absPath)))));
                 return true;
             }
             catch (Exception ex)
@@ -51,6 +64,30 @@ namespace Mau.Bricks
                 return false;
             }
         }
+
+        /// <summary>
+        /// 受控根寻址展开——&lt;根id&gt;:&lt;相对&gt; 或绝对路径 → 绝对路径。
+        /// </summary>
+        /// <param name="raw">原始路径</param>
+        /// <param name="error">错误文本（空=成功）</param>
+        /// <returns>绝对路径</returns>
+        private static string ExpandPath(string raw, out string error)
+        {
+            error = "";
+            WorkspaceConfig ws = null!;
+            DataBox.TryResolve<WorkspaceConfig>(out ws);
+            if (ws == null)
+            {
+                return raw;
+            }
+            RootResolveResult rr = RootPathResolver.Expand(raw, ws.Roots, Environment.CurrentDirectory);
+            if (!rr.Ok)
+            {
+                error = "ERR|PY_BAD_PATH|路径解析失败（" + raw + "）: " + rr.ErrorCode;
+                return "";
+            }
+            return rr.FullPath;
+        }
     }
 }
-// #MAU_CHECKSUM:SHA256:4063B7F8D93EC94FD81C5E81390A1574A19F37FF678DC536BC71D87E10CA0104
+// #MAU_CHECKSUM:SHA256:DF2E5FE48AED3041875AF244E14888E4BE246D20F4D0085BD0B3E9FB6A5775E0

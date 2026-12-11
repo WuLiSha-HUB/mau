@@ -4,8 +4,8 @@
 // 类别: PY
 // 作用: py 符号源码 + 行号（符号空 = 文件概览）——LLM 工具 py-read 的语料执行面
 // 依赖: 无
-// 引用: Mau.Runtime（IPyHostService / DataBox / JsonArgs / JsonUtil）
-// 原理: DataBox.TryResolve<IPyHostService> → Invoke({"name":"pytools","op":"read","args":<工具参数 JSON>})
+// 引用: Mau.Runtime（IPyHostService / DataBox / JsonArgs / JsonUtil / WorkspaceConfig / RootPathResolver）
+// 原理: 参数校验 → 受控根寻址展开绝对路径 → Invoke({"name":"pytools","op":"read","args":<工具参数 JSON>})
 // 常用: py_cat.mau 认领线——'py.read'[@pkrArgs] > @pkrRes
 // ═══════════════════════════════════════════════════
 using System;
@@ -33,6 +33,21 @@ namespace Mau.Bricks
                 result = badArgs;
                 return false;
             }
+            string file = JsonArgs.Get(argsJson, "file");
+            string symbol = JsonArgs.Get(argsJson, "symbol");
+            if (file == "§PARSE_FAIL§" || symbol == "§PARSE_FAIL§")
+            {
+                result = "ERR|PY_BAD_ARGS|工具参数 JSON 解析失败";
+                return false;
+            }
+            string pathError;
+            string absFile = ExpandPath(file, out pathError);
+            if (pathError.Length > 0)
+            {
+                result = pathError;
+                return false;
+            }
+            string newArgs = symbol.Length > 0 ? JsonUtil.Object(("file", absFile), ("symbol", symbol)) : JsonUtil.Object(("file", absFile));
             try
             {
                 IPyHostService service;
@@ -42,7 +57,7 @@ namespace Mau.Bricks
                     result = "ERR|PY_SERVICE_NOT_INJECTED|宿主未注入 IPyHostService";
                     return false;
                 }
-                result = service.Invoke(JsonUtil.Object(("name", "pytools"), ("op", "read"), ("args", argsJson)));
+                result = service.Invoke(JsonUtil.Object(("name", "pytools"), ("op", "read"), ("args", newArgs)));
                 return true;
             }
             catch (Exception ex)
@@ -51,6 +66,30 @@ namespace Mau.Bricks
                 return false;
             }
         }
+
+        /// <summary>
+        /// 受控根寻址展开——&lt;根id&gt;:&lt;相对&gt; 或绝对路径 → 绝对路径。
+        /// </summary>
+        /// <param name="raw">原始路径</param>
+        /// <param name="error">错误文本（空=成功）</param>
+        /// <returns>绝对路径</returns>
+        private static string ExpandPath(string raw, out string error)
+        {
+            error = "";
+            WorkspaceConfig ws = null!;
+            DataBox.TryResolve<WorkspaceConfig>(out ws);
+            if (ws == null)
+            {
+                return raw;
+            }
+            RootResolveResult rr = RootPathResolver.Expand(raw, ws.Roots, Environment.CurrentDirectory);
+            if (!rr.Ok)
+            {
+                error = "ERR|PY_BAD_PATH|路径解析失败（" + raw + "）: " + rr.ErrorCode;
+                return "";
+            }
+            return rr.FullPath;
+        }
     }
 }
-// #MAU_CHECKSUM:SHA256:E5B4388CE2F88956DFBF8C8BF9148941203A0EB3F15FB6A47D5197B0895BF716
+// #MAU_CHECKSUM:SHA256:D2F9F7DBEC669395ABAD072DF166091EDD7C6DAD4CD8A2E7EBA6014661AC16DF
