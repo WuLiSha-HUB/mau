@@ -2,7 +2,7 @@
 // 积木: tools.pycat
 // ID:   BRIK-TOOLS-016
 // 类别: TOOLS
-// 作用: 返回 PyCat 工具组全部工具（py-run / py-list / py-service 3 件）的 OpenAI 兼容定义 JSON（宿主工具池拼装原料）
+// 作用: 返回 PyCat 工具组全部工具（py-run / py-list / py-get 3 件）的 OpenAI 兼容定义 JSON（宿主工具池拼装原料）
 // 依赖: 无
 // 引用: 无（纯文本常量）
 // 原理: GetToolsJson() 返回本组工具定义整包 JSON——改描述只动本文件，重建即生效
@@ -22,11 +22,11 @@ namespace Mau.Bricks
         public static string GetToolsJson()
         {
             return "{\"group\":\"PyCat\",\"tools\":[" +
-                "{\"name\":\"py-run\",\"description\":\"执行一个 py 脚本（短命进程，起-跑-退）。脚本路径必须在可写受控根内。解释器路径读配置 py.python_path（未配置时明示不可用，不回落探测路径）。返回 JSON（exit/stdout/stderr/truncated/timeout/elapsedMs）。适合一次性工具脚本（素材烘焙 / 数据统计 / 探针）；常驻服务用 py-service 而非每次起进程\",\"parameters\":{\"type\":\"object\",\"properties\":{\"script\":{\"type\":\"string\",\"description\":\"脚本路径（可写受控根内，如 mau:tools/pet/convert_pet.py）\"},\"args\":{\"type\":\"string\",\"description\":\"命令行参数（可选，原样传给脚本）\"},\"timeout_ms\":{\"type\":\"integer\",\"description\":\"超时毫秒（默认 30000，上限 120000）\"}},\"required\":[\"script\"]}}" +
-                ",{\"name\":\"py-list\",\"description\":\"列出可运行的 py 脚本（可写受控根内 *.py 扫描；依赖目录与虚拟环境目录自动跳过）——用于发现有哪些工具脚本可用\",\"parameters\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"可选的受控根内子目录（空 = 仓库 tools 面）\"}}}}" +
-                ",{\"name\":\"py-service\",\"description\":\"py 常驻服务的启停与状态查询。start=拉起并等就绪握手（冷启动可能数秒）/ stop=优雅退出（超时强杀兜底）/ status=查进程态。服务清单来自配置声明（py.service.<name>.script）——未声明即不可用。常驻服务与短命脚本的区别：服务加载一次模型反复用（毫秒级响应），脚本每次冷启动\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"服务名（对应配置 py.service.<name>.script 的 name 段）\"},\"action\":{\"type\":\"string\",\"description\":\"start | stop | status\"}},\"required\":[\"name\",\"action\"]}}" +
+                "{\"name\":\"py-run\",\"description\":\"异步执行一个 py 脚本——立即返回任务号，后台起-跑-退（单次超时固定 120 秒，超时杀树）。脚本路径必须在可写受控根内。解释器路径读配置 py.python_path（未配置时明示不可用，不回落探测路径）。返回任务号（id / pid / state=running）——用 py-list 查运行时长与状态，用 py-get 拉取完成回执。适合耗时脚本 / 素材烘焙 / 数据统计 / 探针（调用方不阻塞）\",\"parameters\":{\"type\":\"object\",\"properties\":{\"script\":{\"type\":\"string\",\"description\":\"脚本路径（可写受控根内，如 mau:tools/pyprobe/probe.py）\"},\"args\":{\"type\":\"string\",\"description\":\"命令行参数（可选，原样传给脚本）\"},\"cwd\":{\"type\":\"string\",\"description\":\"工作目录（可选，默认脚本所在目录）\"}},\"required\":[\"script\"]}}" +
+                ",{\"name\":\"py-list\",\"description\":\"py 异步任务清单——运行中任务（id / 脚本 / 参数 / pid / 已运行时长 elapsedMs）+ 已完成任务（id / 脚本 / 退出码 / 是否超时 / 耗时 / 输出行数；回执内容待 py-get 拉取）。并发运行上限 8，已完成保留 16（超限淘汰最老并出声）\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}" +
+                ",{\"name\":\"py-get\",\"description\":\"拉取 py 任务回执——运行中返回当前状态（state=running + 已运行时长，不报错）；已完成返回全量结果（exit / timeout / elapsedMs / stdout / stderr / 行数 / 截断标记）并从任务表出表（一次性——拉取后不可再取）\",\"parameters\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"任务号（py-run 返回的 id，如 py-3）\"}},\"required\":[\"id\"]}}" +
                 "]}";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:C6A7009E50D0E18721F5FEE8028F5A70FBE46D4735D42063D4EEA8027D42DC7E
+// #MAU_CHECKSUM:SHA256:FE64FD854210E1B9295758C35AC3C2D680243887C34A136E8A008CA742529EC5

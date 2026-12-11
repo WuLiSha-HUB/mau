@@ -102,7 +102,7 @@ namespace CatHome4.Observe
             proc["g2"] = gen2;
             proc["loh"] = loh;
 
-            // [段2] py 服务——逐个服务进程工作集（IPyService 枚举面；TTL 缓存——进程树遍历要扫全系统进程，不每帧做）
+            // [段2] py 任务——运行中任务的工作集（IPyService 任务面；TTL 缓存——进程树遍历要扫全系统进程，不每帧做）
             List<object> pyServices = new List<object>();
             if (now - _pyAtMs >= PyTtlMs)
             {
@@ -111,7 +111,7 @@ namespace CatHome4.Observe
                 DataBox.TryResolve<IPyService>(out py);
                 if (py != null)
                 {
-                    ParseServices(py.Enumerate(), fresh, "py");
+                    ParsePyJobs(py.List(""), fresh);
                 }
                 _pyAtMs = now;
                 _pyCache.Clear();
@@ -253,6 +253,50 @@ namespace CatHome4.Observe
             catch (Exception ex)
             {
                 LogStore.Add("ResProbe", 2, tag + " 服务枚举回执解析失败（资源面缺该段）: " + ex.Message, "SYS");
+            }
+        }
+        /// <summary>
+        /// 解析 py 任务清单——running 数组逐项转资源行（运行中任务才占内存；已完成不占）。
+        /// </summary>
+        /// <param name="json">IPyService.List 回执 JSON</param>
+        /// <param name="sink">结果行输出</param>
+        private static void ParsePyJobs(string json, List<object> sink)
+        {
+            if (json == null || json.Length == 0)
+            {
+                return;
+            }
+            if (json.StartsWith("ERR|", StringComparison.Ordinal))
+            {
+                LogStore.Add("ResProbe", 2, "py 任务清单失败（资源面缺该段）: " + json, "SYS");
+                return;
+            }
+            try
+            {
+                using (JsonDocument doc = JsonUtil.ParseStrict(json))
+                {
+                    JsonElement root = doc.RootElement;
+                    JsonElement running;
+                    if (!root.TryGetProperty("running", out running) || running.ValueKind != JsonValueKind.Array)
+                    {
+                        return;
+                    }
+                    foreach (JsonElement item in running.EnumerateArray())
+                    {
+                        Dictionary<string, object> row = new Dictionary<string, object>();
+                        long pid = ReadLong(item, "pid");
+                        row["name"] = ReadStr(item, "id") + " · " + ReadStr(item, "script");
+                        row["state"] = "running";
+                        row["alive"] = true;
+                        row["pid"] = pid;
+                        row["ws"] = ProcessStats.Current.ReadProcessTreeWorkingSet((int)pid);
+                        sink.Add(row);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogStore.Add("ResProbe", 2, "py 任务清单解析失败（资源面缺该段）: " + ex.Message, "SYS");
             }
         }
 

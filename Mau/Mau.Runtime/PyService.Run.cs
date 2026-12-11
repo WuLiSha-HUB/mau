@@ -3,27 +3,25 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace Mau.Runtime
 {
     /// <summary>
-    /// Python 执行服务——短命脚本执行分部（<see cref="PyService"/> partial）。
+    /// Python 执行服务的执行分部（<see cref="PyService"/> partial）——异步任务启动 / 清单 / 回执拉取。
     /// <para>
-    /// <see cref="Run"/>（起-跑-退：异步读流防死锁 + 超时杀树）· <see cref="List"/>（可写受控根内 *.py 扫描）
-    /// · 路径校验族（受控根内 + 存在性判定）。
-    /// </para>
-    /// <para>
-    /// 常驻服务池与 stdio 严格协议归另一分部（<c>PyService.cs</c>）。
+    /// 任务生命周期：Run 启动即返回（后台起-跑-退）→ List 查运行中与已完成 → Get 拉取完成回执（一次性出表）。
+    /// 单次任务超时固定 120 秒（DefaultTimeoutMs）；输出单路上限 60000 字符（MaxOutputChars）。
     /// </para>
     /// </summary>
-    public sealed partial class PyService
+    public partial class PyService
     {
-        // [段1] 短命脚本执行
+        // [段1] 异步任务启动
         /// <summary>
-        /// 执行一个 py 脚本（短命进程）——起-跑-退。
+        /// 异步执行一个 py 脚本——立即返回任务号，后台起-跑-退（超时杀树，固定 120s）。
         /// </summary>
-        /// <param name="argsJson">参数 JSON（script 必填；args 可选；cwd 可选；timeout_ms 可选）</param>
-        /// <returns>结果 JSON 或 ERR| 前缀错误文本</returns>
+        /// <param name="argsJson">参数 JSON（script 必填；args 可选——命令行参数；cwd 可选——默认脚本所在目录）</param>
+        /// <returns>任务 JSON（id / pid / script / state=running / startedAt / timeoutMs）或 ERR| 前缀错误文本</returns>
         public string Run(string argsJson)
         {
             string scriptArg = JsonArgs.Get(argsJson, "script");
@@ -38,27 +36,58 @@ namespace Mau.Runtime
                 return scriptError;
             }
             string pythonError;
-            string python = ResolvePython("", out pythonError);
+            string python = ResolvePython(out pythonError);
             if (python.Length == 0)
             {
                 return pythonError;
             }
-
             string extra = JsonArgs.Get(argsJson, "args");
+            if (extra == "§PARSE_FAIL§")
+            {
+                extra = "";
+            }
             string workDir = JsonArgs.Get(argsJson, "cwd");
-            if (workDir.Length == 0)
+            if (workDir.Length == 0 || workDir == "§PARSE_FAIL§")
             {
                 workDir = Path.GetDirectoryName(script) ?? "";
             }
-            int timeoutMs = ParseTimeout(JsonArgs.Get(argsJson, "timeout_ms"));
 
-            // [段1] 命令行组装——脚本路径加引号（含空格路径）；args 原样追加（调用方负责自洽）
+            // [段1a] 任务登记——并发上限前置校验（超限拒绝，进不了表）
+            PyJob job = new PyJob();
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return "ERR|PY_DISPOSED|执行服务已释放——请重启宿主";
+                }
+                int running = 0;
+                for (int i = 0; i < _jobs.Count; i = i + 1)
+                {
+                    if (!_jobs[i].Finished)
+                    {
+                        running = running + 1;
+                    }
+                }
+                if (running >= MaxRunningJobs)
+                {
+                    return "ERR|PY_TOO_MANY|运行中任务已达上限 " + MaxRunningJobs.ToString() + "——先等现有任务完成（py-list 查看）";
+                }
+                _seq = _seq + 1;
+                job.Id = "py-" + _seq.ToString();
+                job.Script = script;
+                job.Args = extra;
+                job.Cwd = workDir;
+                job.StartedAtMs = Environment.TickCount64;
+                _jobs.Add(job);
+                TrimFinishedLocked();
+            }
+
+            // [段1b] 命令行组装——脚本路径加引号（含空格路径）；args 原样追加（调用方负责自洽）
             string arguments = "-u \"" + script + "\"";
-            if (extra.Length > 0 && extra != "§PARSE_FAIL§")
+            if (extra.Length > 0)
             {
                 arguments = arguments + " " + extra;
             }
-
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = python;
             psi.Arguments = arguments;
@@ -66,6 +95,7 @@ namespace Mau.Runtime
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
+            psi.RedirectStandardInput = true;
             psi.StandardOutputEncoding = Encoding.UTF8;
             psi.StandardErrorEncoding = Encoding.UTF8;
             if (workDir.Length > 0 && Directory.Exists(workDir))
@@ -73,109 +103,160 @@ namespace Mau.Runtime
                 psi.WorkingDirectory = workDir;
             }
 
-            // [段2] 启动 + stdio 采集——单点实现（A365）：逐行泵送（流关闭才结束，不依赖事件回调）+ 超时杀树 + 排空收尾
-            Stopwatch watch = Stopwatch.StartNew();
-            Process proc;
+            // [段1c] 启动——失败回退任务登记（不留在表里）
+            Process proc = new Process();
+            proc.StartInfo = psi;
             try
             {
-                proc = new Process();
-                proc.StartInfo = psi;
                 proc.Start();
             }
             catch (Exception ex)
             {
+                lock (_gate)
+                {
+                    _jobs.Remove(job);
+                }
                 return "ERR|PY_LAUNCH|" + ex.GetType().Name + "|" + ex.Message;
             }
-            StdioCaptureResult capture = StdioCapture.Drain(proc, timeoutMs, MaxOutputChars, MaxOutputChars, delegate (Process target) { KillTree(target); }, "PyService");
-            watch.Stop();
-
-            // [段3] 回执装配——stdout / stderr 全文 + 行数 + 耗时（与历史字段面一致）
-            string outText = capture.Stdout;
-            string errText = capture.Stderr;
-            int exitCode = capture.ExitCode;
-            Dictionary<string, object> fields = new Dictionary<string, object>();
-            fields["exit"] = exitCode;
-            fields["timeout"] = capture.Timeout;
-            fields["stdout"] = outText;
-            fields["stderr"] = errText;
-            fields["stdoutLines"] = CountLines(outText);
-            fields["stderrLines"] = CountLines(errText);
-            fields["elapsedMs"] = watch.ElapsedMilliseconds;
-            fields["script"] = script;
-            return JsonUtil.Serialize(fields);
-        }
-
-        // [段2] 脚本清单
-        /// <summary>
-        /// 列出可用脚本——默认扫 mau 根下 tools/（py 工具线约定面；跳过依赖与构建目录）。
-        /// </summary>
-        /// <param name="argsJson">参数 JSON（dir 可选——受控根内子目录；空 = mau 根的 tools 目录）</param>
-        /// <returns>结果 JSON（scripts 数组）或 ERR| 前缀错误文本</returns>
-        public string List(string argsJson)
-        {
-            string startDir = JsonArgs.Get(argsJson, "dir");
-            if (startDir == "§PARSE_FAIL§")
+            try
             {
-                return "ERR|PY_BAD_ARGS|参数 JSON 解析失败";
+                proc.StandardInput.Close();
             }
-            List<string> roots = new List<string>();
-            if (startDir.Length > 0)
+            catch (Exception ex)
             {
-                string dirError;
-                string resolved = ResolveDirectory(startDir, out dirError);
-                if (resolved.Length == 0)
-                {
-                    return dirError;
-                }
-                roots.Add(resolved);
+                LogStore.Add("PyService", 2, "关闭子进程 stdin 失败: " + ex.Message, "SYS");
             }
-            else
+            lock (_gate)
             {
-                if (_defaultScanDir.Length == 0)
-                {
-                    return "ERR|PY_NOT_CONFIGURED|默认脚本面缺失（无 mau 根）——请显式给 dir";
-                }
-                roots.Add(_defaultScanDir);
+                job.Pid = proc.Id;
+                job.Proc = proc;
             }
 
-            List<string> found = new List<string>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < roots.Count; i = i + 1)
+            // [段1d] 后台采集——阻塞式 Drain 交给线程池（超时杀树 / 读流上限 / 排空收尾归单点实现）
+            Task.Run(delegate
             {
-                if (!Directory.Exists(roots[i]))
-                {
-                    continue;
-                }
-                try
-                {
-                    string[] files = Directory.GetFiles(roots[i], "*.py", SearchOption.AllDirectories);
-                    for (int k = 0; k < files.Length; k = k + 1)
-                    {
-                        string file = files[k];
-                        if (IsSkippedPath(file) || seen.Contains(file))
-                        {
-                            continue;
-                        }
-                        if (found.Count >= 200)
-                        {
-                            break;
-                        }
-                        seen.Add(file);
-                        found.Add(file);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogStore.Add("PyService", 2, "脚本扫描失败: " + ex.Message, "SYS");
-                }
-            }
+                StdioCaptureResult result = StdioCapture.Drain(proc, DefaultTimeoutMs, MaxOutputChars, MaxOutputChars, delegate (Process target) { KillTree(target); }, "PyService");
+                FinishJob(job, result);
+            });
 
             Dictionary<string, object> payload = new Dictionary<string, object>();
-            payload["count"] = found.Count;
-            payload["scripts"] = found;
+            payload["id"] = job.Id;
+            payload["pid"] = job.Pid;
+            payload["script"] = script;
+            payload["state"] = "running";
+            payload["startedAt"] = job.StartedAtMs;
+            payload["timeoutMs"] = DefaultTimeoutMs;
             return JsonUtil.Serialize(payload);
         }
 
+        // [段2] 任务清单
+        /// <summary>
+        /// 任务清单——运行中（含已运行时长）+ 已完成（含退出码 / 耗时；回执内容待 Get 拉取）。
+        /// </summary>
+        /// <param name="argsJson">参数 JSON（当前无参数）</param>
+        /// <returns>结果 JSON（running / finished 数组 + 上限）</returns>
+        public string List(string argsJson)
+        {
+            List<object> running = new List<object>();
+            List<object> finished = new List<object>();
+            lock (_gate)
+            {
+                long now = Environment.TickCount64;
+                for (int i = 0; i < _jobs.Count; i = i + 1)
+                {
+                    PyJob job = _jobs[i];
+                    if (!job.Finished)
+                    {
+                        Dictionary<string, object> row = new Dictionary<string, object>();
+                        row["id"] = job.Id;
+                        row["script"] = job.Script;
+                        row["args"] = job.Args;
+                        row["pid"] = job.Pid;
+                        row["elapsedMs"] = now - job.StartedAtMs;
+                        running.Add(row);
+                    }
+                    else
+                    {
+                        Dictionary<string, object> row = new Dictionary<string, object>();
+                        row["id"] = job.Id;
+                        row["script"] = job.Script;
+                        row["exit"] = job.ExitCode;
+                        row["timeout"] = job.Timeout;
+                        row["elapsedMs"] = job.ElapsedMs;
+                        row["stdoutLines"] = CountLines(job.Stdout);
+                        row["stderrLines"] = CountLines(job.Stderr);
+                        row["truncated"] = job.OutTruncated || job.ErrTruncated;
+                        finished.Add(row);
+                    }
+                }
+            }
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["running"] = running;
+            payload["finished"] = finished;
+            payload["runningLimit"] = MaxRunningJobs;
+            payload["finishedCapacity"] = MaxFinishedJobs;
+            return JsonUtil.Serialize(payload);
+        }
+
+        // [段3] 回执拉取
+        /// <summary>
+        /// 拉取任务回执——运行中返回当前状态（不报错）；已完成返回全量结果并出表（一次性）。
+        /// </summary>
+        /// <param name="argsJson">参数 JSON（id 必填——任务号）</param>
+        /// <returns>结果 JSON 或 ERR| 前缀错误文本</returns>
+        public string Get(string argsJson)
+        {
+            string id = JsonArgs.Get(argsJson, "id");
+            if (id.Length == 0 || id == "§PARSE_FAIL§")
+            {
+                return "ERR|PY_BAD_ARGS|缺少参数 id（任务号；用 py-list 查当前任务）";
+            }
+            lock (_gate)
+            {
+                PyJob? job = null;
+                for (int i = 0; i < _jobs.Count; i = i + 1)
+                {
+                    if (string.Equals(_jobs[i].Id, id, StringComparison.Ordinal))
+                    {
+                        job = _jobs[i];
+                        break;
+                    }
+                }
+                if (job == null)
+                {
+                    return "ERR|PY_JOB_NOT_FOUND|任务不存在或已被拉取：" + id + "（用 py-list 查当前任务）";
+                }
+                if (!job.Finished)
+                {
+                    Dictionary<string, object> runningPayload = new Dictionary<string, object>();
+                    runningPayload["id"] = job.Id;
+                    runningPayload["state"] = "running";
+                    runningPayload["pid"] = job.Pid;
+                    runningPayload["script"] = job.Script;
+                    runningPayload["elapsedMs"] = Environment.TickCount64 - job.StartedAtMs;
+                    runningPayload["note"] = "任务仍在运行——完成后再拉取";
+                    return JsonUtil.Serialize(runningPayload);
+                }
+                _jobs.Remove(job);
+                Dictionary<string, object> payload = new Dictionary<string, object>();
+                payload["id"] = job.Id;
+                payload["state"] = "finished";
+                payload["script"] = job.Script;
+                payload["exit"] = job.ExitCode;
+                payload["timeout"] = job.Timeout;
+                payload["elapsedMs"] = job.ElapsedMs;
+                payload["stdout"] = job.Stdout;
+                payload["stderr"] = job.Stderr;
+                payload["stdoutLines"] = CountLines(job.Stdout);
+                payload["stderrLines"] = CountLines(job.Stderr);
+                payload["outTruncated"] = job.OutTruncated;
+                payload["errTruncated"] = job.ErrTruncated;
+                payload["drained"] = job.Drained;
+                return JsonUtil.Serialize(payload);
+            }
+        }
+
+        // [段4] 路径校验
         /// <summary>
         /// 脚本路径校验——必须在可写受控根内且存在。
         /// </summary>
@@ -192,7 +273,7 @@ namespace Mau.Runtime
                 return "";
             }
             string full = rr.FullPath;
-            if (!InRoots(full))
+            if (!IsUnderWritableRoot(full))
             {
                 error = "ERR|PY_OUT_OF_ROOT|脚本超出受控根范围：" + full;
                 return "";
@@ -203,88 +284,6 @@ namespace Mau.Runtime
                 return "";
             }
             return full;
-        }
-
-        /// <summary>
-        /// 目录路径校验——必须在可写受控根内且存在。
-        /// </summary>
-        /// <param name="dir">目录路径</param>
-        /// <param name="error">错误文本（空=成功）</param>
-        /// <returns>规范全路径（失败返回空串）</returns>
-        private string ResolveDirectory(string dir, out string error)
-        {
-            error = "";
-            RootResolveResult rr = RootPathResolver.Expand(dir, _entries, Environment.CurrentDirectory);
-            if (!rr.Ok)
-            {
-                error = "ERR|PY_BAD_PATH|目录路径非法: " + rr.Message;
-                return "";
-            }
-            string full = rr.FullPath;
-            if (!InRoots(full))
-            {
-                error = "ERR|PY_OUT_OF_ROOT|目录超出受控根范围：" + full;
-                return "";
-            }
-            if (!Directory.Exists(full))
-            {
-                error = "ERR|PY_DIR_NOT_FOUND|目录不存在：" + full;
-                return "";
-            }
-            return full;
-        }
-
-        /// <summary>
-        /// 判定路径是否落在可写受控根内（带分隔符边界——防兄弟目录误判）。
-        /// </summary>
-        /// <param name="full">规范全路径</param>
-        /// <returns>是否在根内</returns>
-        private bool InRoots(string full)
-        {
-            for (int i = 0; i < _roots.Length; i = i + 1)
-            {
-                string root = _roots[i];
-                if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-                if (full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// 扫描跳过判定——依赖与构建目录不进清单。
-        /// </summary>
-        /// <param name="path">文件路径</param>
-        /// <returns>是否跳过</returns>
-        private static bool IsSkippedPath(string path)
-        {
-            string lower = path.ToLowerInvariant();
-            return lower.Contains("\\.venv\\") || lower.Contains("\\venv\\") || lower.Contains("\\node_modules\\")
-                || lower.Contains("\\bin\\") || lower.Contains("\\obj\\") || lower.Contains("\\.git\\")
-                || lower.Contains("\\__pycache__\\") || lower.Contains("\\site-packages\\");
-        }
-
-        // [段4] 退出码
-        /// <summary>
-        /// 退出码读取——进程未退或读取异常返回 -1。
-        /// </summary>
-        /// <param name="proc">目标进程</param>
-        /// <returns>退出码</returns>
-        private static int SafeExitCode(Process proc)
-        {
-            try
-            {
-                return proc.ExitCode;
-            }
-            catch (Exception)
-            {
-                return -1;
-            }
         }
     }
 }

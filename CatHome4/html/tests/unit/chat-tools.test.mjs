@@ -41,7 +41,7 @@ const POOL = [
     // WebCat 4 · VisionCat 3
     'web-search', 'web-ds-search', 'web-fetch', 'web-fetch-jobs', 'image-analyze', 'image-inject', 'image-insert',
     // PyCat 3
-    'py-run', 'py-list', 'py-service',
+    'py-run', 'py-list', 'py-get',
     // DbCat 5（A274）
     'db-put', 'db-query', 'db-get', 'db-update', 'db-delete',
     // DbAdmin 3（库级管理——明细分列 / 建库 / 删库）

@@ -127,7 +127,7 @@ var TOOL_SKELETONS = {
     // py——执行器（PyCat）
     'py-run': 'json',
     'py-list': 'listing',
-    'py-service': 'json',
+    'py-get': 'json',
     // web-fetch——资产下载（WebCat）
     'web-fetch': 'text',
     'web-fetch-jobs': 'json',

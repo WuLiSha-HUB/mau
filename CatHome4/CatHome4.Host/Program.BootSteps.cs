@@ -319,10 +319,8 @@ namespace CH4
             // ShCat Linux 命令行服务——bash 单行指令（解释器读配置 sh.shell_path；Windows 侧 Available=false）
             // 工具面按平台过滤（工具定义 platforms 字段）——Windows 侧 sh-exec 不入池，此处绑定只为让积木拿到具名不可用回执
             DataBox.Bind<Mau.Runtime.IShellService>(CatHome4.Platform.PlatformServices.CreateShell(llmConfig.Get("sh.shell_path", "")));
-            // py 执行与 py 服务进程管理——解释器读配置 py.python_path；句柄归基座持有（design-ch4-pytools §二）
-            // 运行期目录注入——锚文件落点（启动前自愈 + 服务锚；§5.2 清理第③层）
+            // py 执行（异步任务面）——解释器读配置 py.python_path；任务句柄归基座持有（design-ch4-python-scripts §三）
             Mau.Runtime.PyService pySvc = new Mau.Runtime.PyService(WritableRootPaths(workspace));
-            pySvc.Configure(System.IO.Path.Combine(dataRoot, "Data", "runtime"));
             DataBox.Bind<IPyService>(pySvc);
             // node 执行与 node 服务进程管理——解释器读配置 node.node_path；与 py 两侧完全独立（design-ch4-node-services §二）
             // 运行期目录注入——锚文件落点 node_<服务名>.pid（与 py 锚 py_*.pid 分离，各自自愈）
@@ -903,18 +901,7 @@ namespace CH4
                         "检查 Data/runtime 权限后重启（在途任务需重新登记）", "S7");
                 }
             }
-            // py 服务自启——follow=true 的服务随宿主启动拉起（design-ch4-pytools §5.2；接线 2026-10-15）
-            // A260 二期：失败服务逐条接降级登记面（原仅一行 L1 汇总日志，降级事实在启动健康面不可见）
-            {
-                IPyService pyAutostart;
-                if (DataBox.TryResolve<IPyService>(out pyAutostart) && pyAutostart != null)
-                {
-                    string pyResult = pyAutostart.Autostart();
-                    LogStore.Add("CatHome4", 1, "py.boot | " + pyResult, "CONFIG");
-                    ReportPyAutostartDegrade(pyResult);
-                }
-            }
-            // node 服务自启——与 py 两侧独立（各自实例 / 各自锚 / 各自降级码；任一侧失败不阻断另一侧）
+            // node 服务自启——py 侧已改异步任务面（无常驻服务自启），node 侧保持（各自实例 / 各自锚 / 各自降级码）
             {
                 INodeService nodeAutostart;
                 if (DataBox.TryResolve<INodeService>(out nodeAutostart) && nodeAutostart != null)
@@ -989,52 +976,7 @@ namespace CH4
             }
         }
 
-        /// <summary>
-        /// py 自启结果解析——`errors` 数组非空时逐服务登记降级（二期：让 py 服务拉起失败在启动健康面可见）。
-        /// </summary>
-        /// <param name="result">IPyService.Autostart 返回体（JSON 或 ERR| 前缀）</param>
-        internal static void ReportPyAutostartDegrade(string result)
-        {
-            if (result == null || result.Length == 0)
-            {
-                return;
-            }
-            if (result.StartsWith("ERR|", StringComparison.Ordinal))
-            {
-                StartupDegradation.Report("PY_AUTOSTART_FAILED", StartupDegradation.KindExternal, "py 服务",
-                    StartupDegradation.StateUnavailable, "py 自启未执行：" + result,
-                    "配置 py.python_path 后在面板「资源」页签手动启动服务", "S7");
-                return;
-            }
-            System.Text.Json.JsonDocument doc = JsonUtil.Parse(result, "py.autostart");
-            if (doc == null)
-            {
-                StartupDegradation.Report("PY_AUTOSTART_UNPARSED", StartupDegradation.KindInternal, "py 服务",
-                    StartupDegradation.StateUnavailable, "py 自启返回体无法解析：" + TruncateForLog(result, 120),
-                    "内部一致性缺陷（需上报）——附启动报告与日志反馈", "S7");
-                return;
-            }
-            using (doc)
-            {
-                System.Text.Json.JsonElement root = doc.RootElement;
-                System.Text.Json.JsonElement errors;
-                if (!root.TryGetProperty("errors", out errors) || errors.ValueKind != System.Text.Json.JsonValueKind.Array)
-                {
-                    return;
-                }
-                for (int i = 0; i < errors.GetArrayLength(); i = i + 1)
-                {
-                    string name = errors[i].GetString();
-                    if (name == null || name.Length == 0)
-                    {
-                        continue;
-                    }
-                    StartupDegradation.Report("PY_AUTOSTART_FAILED", StartupDegradation.KindExternal, "py 服务",
-                        StartupDegradation.StateUnavailable, "服务自启失败：" + name,
-                        "面板「资源」页签查看该服务错误并手动启动", "S7");
-                }
-            }
-        }
+
 
         /// <summary>
         /// node 自启结果解析——`errors` 数组非空时逐服务登记降级（与 py 分开编码，失败面按面归因）。

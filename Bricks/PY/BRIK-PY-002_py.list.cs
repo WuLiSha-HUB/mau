@@ -2,10 +2,10 @@
 // 积木: py.list
 // ID:   BRIK-PY-002
 // 类别: PY
-// 作用: 列出可用 py 脚本——受控根内 *.py 扫描（可发现性）——LLM 工具 py-list 的语料执行面
+// 作用: py 异步任务清单（运行中 + 已完成，含已运行时长与退出码）——LLM 工具 py-list 的语料执行面
 // 依赖: 无
 // 引用: Mau.Runtime（IPyService / DataBox）
-// 原理: DataBox.TryResolve<IPyService> → List(argsJson)（扫描面 / 依赖目录跳过留服务侧）
+// 原理: DataBox.TryResolve<IPyService> → List(argsJson)（任务表 / 状态与时长留服务侧）
 // 常用: py_cat.mau 认领线——'py.list'[@pylArgs] > @pylRes
 // ═══════════════════════════════════════════════════
 using System;
@@ -19,10 +19,10 @@ namespace Mau.Bricks
     public static class PyListBrick
     {
         /// <summary>
-        /// 列出可用脚本——交宿主 IPyService。
+        /// 任务清单——交宿主 IPyService（运行中 + 已完成）。
         /// </summary>
-        /// <param name="argsJson">工具参数 JSON（dir 可选——受控根内子目录；空 = 仓库 tools 面）</param>
-        /// <param name="result">结果 JSON（scripts 数组）或 ERR| 错误文本</param>
+        /// <param name="argsJson">工具参数 JSON（当前无参数）</param>
+        /// <param name="result">结果 JSON（running / finished 数组）或 ERR| 错误文本</param>
         /// <returns>true=执行完成</returns>
         public static bool List(string argsJson, out string result)
         {
@@ -47,4 +47,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:5FA702F836D818FBB01856BF3CD5CE2B6737902974CECA8D69FED0179D7419FA
+// #MAU_CHECKSUM:SHA256:13EBBCE0C93B273BA0E52559411CFE11C21DBB60F25E9553C7BD925A424E6A6E

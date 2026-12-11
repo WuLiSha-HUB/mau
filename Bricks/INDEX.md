@@ -1,6 +1,6 @@
 ﻿# Mau 积木索引 — INDEX
 
-> 版本：v3.3 | 更新：2026-12-10（mau bricks index --update 源码驱动重建）
+> 版本：v3.3 | 更新：2026-12-11（mau bricks index --update 源码驱动重建）
 > 全量积木登记——一行一条。ID 永不重用。
 
 ## 全部积木
@@ -69,7 +69,7 @@
 | BRIK-PS-001 | ps.exec | PS | PS/BRIK-PS-001_ps.exec.cs | 无 | active |  |
 | BRIK-PY-001 | py.run | PY | PY/BRIK-PY-001_py.run.cs | 无 | active |  |
 | BRIK-PY-002 | py.list | PY | PY/BRIK-PY-002_py.list.cs | 无 | active |  |
-| BRIK-PY-003 | py.service | PY | PY/BRIK-PY-003_py.service.cs | 无 | active |  |
+| BRIK-PY-004 | py.get | PY | PY/BRIK-PY-004_py.get.cs | 无 | active |  |
 | BRIK-QQ-001 | qqbot.send | QQ | QQ/BRIK-QQ-001_qqbot.send.cs | 无 | active |  |
 | BRIK-QQ-002 | qqbot.info | QQ | QQ/BRIK-QQ-002_qqbot.info.cs | 无 | active |  |
 | BRIK-QQ-003 | qqbot.botinfo | QQ | QQ/BRIK-QQ-003_qqbot.botinfo.cs | 无 | active |  |
@@ -131,4 +131,4 @@
 
 ---
 
-_版本：v3.3 | 2026-12-10 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_
+_版本：v3.3 | 2026-12-11 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_

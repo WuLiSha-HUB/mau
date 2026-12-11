@@ -207,12 +207,12 @@ function renderResLoop(loop) {
 function renderResPy(list) {
     resPyEl.textContent = '';
     if (list.length === 0) {
-        resPyEl.appendChild(buildResRow('（无）', '未声明服务或 IPyService 未注入'));
+        resPyEl.appendChild(buildResRow('（无）', '无运行中 py 任务或 IPyService 未注入'));
         return;
     }
     for (var i = 0; i < list.length; i = i + 1) {
         var s = list[i];
-        var state = s.alive ? '运行中' : '未启动';
+        var state = '运行中';
         var detail = state + (s.pid > 0 ? (' · pid=' + s.pid) : '') + ' · ' + fmtResMb(s.ws);
         resPyEl.appendChild(buildResRow(s.name || '(未命名)', detail));
     }

@@ -1,21 +1,22 @@
-﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——BRIK-PY-001 py.run / 002 py.list / 003 py.service 积木执行面）
-// 角色：工具组 Flow——认领 TOOL 域 py-run / py-list / py-service 3 工具（py 执行器面）
+﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——BRIK-PY-001 py.run / 002 py.list / 004 py.get 积木执行面）
+// 角色：工具组 Flow——认领 TOOL 域 py-run / py-list / py-get 3 工具（py 异步任务面）
 // 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 3 线认领执行 → complete_str 回执
-// 载荷协议：officeName = 工具名（py-run / py-list / py-service）；载荷 key "args" = 整包工具参数 JSON
+// 载荷协议：officeName = 工具名（py-run / py-list / py-get）；载荷 key "args" = 整包工具参数 JSON
 // 无值分支：每工具一条认领线，工具名写死在候选列表（信号即解析结果——分支拓扑靠多传感器）
 // 数据面：每线 @xxxOffice/@xxxArgs/@xxxRes 私有盒（FlowId 隔离）；args/result 经 OA 载荷传输（get_str/complete_str）
 // 线程模型（A48 后台化）：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行（主线程零阻塞）
 //   —— 在途期间状态停在 Ready（不接新单，新单留 OA 队列）+ Busy 门防重入（线级唯一在途槽 = 结构性不可并发的锁）
 //   —— 回投由主线程 Drain 应用（代际守卫：超时作废后迟到的结果按代际丢弃）
 //   —— 超时 1200 帧（120s）：后台未回投则主动按失败结算（T_*Abort 回执 ERR 可见）
-// 服务面：py-service 只做启停查（start 等就绪握手可能数秒；stop 优雅退出）——服务调用由各业务组自有积木消费 IPyService
+// 任务面：py-run 异步（启动即返回任务号，脚本在宿主后台线程执行）；py-list 任务清单（运行中 + 已完成）
+//   —— py-get 拉取完成回执（一次性出表）；常驻服务概念已退役（design-ch4-python-scripts §一）
 // 观测：trace 埋点生成器内建 + OA 机制专属 Log（帧号回溯）
-// 变更（2026-10-15 步3）：新建——py 执行器面工具化（design-ch4-pytools §四）
+// 变更（2026-12-11 A435）：重建——旧 py 常驻服务面（py-service start/stop/status）整体退役，改异步任务面
 
-// ── 状态机（3 线——py-run / py-list / py-service）──
+// ── 状态机（3 线——py-run / py-list / py-get）──
 § 'S_Run' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_List' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
-§ 'S_Svc' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Get' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 
 // T_Init：启动初始化自述——Init → Idle 首帧写"空闲待命"（R0.2 外观层：启动即有自述横幅）
 § 'T_Init' : 'S_Run' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
@@ -23,61 +24,59 @@
 // ── 主动传感器壳——3 线探测（纯只读判断积木 → bool 落盒）──
 § 'P_RunOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run"] > @pyrOpen
 § 'P_ListOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-list"] > @pylOpen
-§ 'P_SvcOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-service"] > @pysOpen
+§ 'P_GetOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-get"] > @pygOpen
 
-// ══════════════ py-run 线（短命脚本执行）══════════════
+// ══════════════ py-run 线（异步任务启动）══════════════
 
 // T_RunClaim：探测真 + Idle → 原子接单（竞态失败回 Idle 重试）
 § 'T_RunClaim' : @pyrOpen & 'S_Run' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-run"] > @pyrOffice | 'S_Run' = 'Claimed' | 'S_Run' = 'Idle'
 
-// T_RunArgs：读载荷 args（整包工具参数 JSON——script/args/timeout_ms）+ 执行中自述（par 导线单动作约束——desc 前移）
-§ 'T_RunArgs' : 'S_Run' = 'Claimed' → 'oa.get_str'[@pyrOffice, "args"] > @pyrArgs | 'self.desc'["py 脚本执行中", "", ""] | 'S_Run' = 'Ready' | 'S_Run' = 'Failed'
+// T_RunArgs：读载荷 args（整包工具参数 JSON——script/args/cwd）+ 执行中自述（par 导线单动作约束——desc 前移）
+§ 'T_RunArgs' : 'S_Run' = 'Claimed' → 'oa.get_str'[@pyrOffice, "args"] > @pyrArgs | 'self.desc'["py 任务提交中", "", ""] | 'S_Run' = 'Ready' | 'S_Run' = 'Failed'
 
-// T_RunExec：执行积木（argsJson 整包——积木内部解析；失败侧 ERR 文本也在 @pyrRes）——后台执行
+// T_RunExec：异步启动积木（argsJson 整包——积木内部解析；失败侧 ERR 文本也在 @pyrRes）——后台执行
 § 'T_RunExec' [t=1200, par] : 'S_Run' = 'Ready' → 'py.run'[@pyrArgs] > @pyrRes | 'S_Run' = 'Done' | 'S_Run' = 'Failed'
 
-// T_RunReply：成功回执（result = 结果 JSON）
+// T_RunReply：成功回执（result = 任务 JSON——id / pid / state）
 § 'T_RunReply' : 'S_Run' = 'Done' → 'oa.complete_str'[@pyrOffice, @pyrRes] | 'self.desc'["py 空闲待命", "", ""] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
 
 // T_RunAbort：失败回执（@pyrRes 含 ERR| 文本——失败侧也回执，Dog 可见失败原因）
 § 'T_RunAbort' : 'S_Run' = 'Failed' → 'oa.complete_str'[@pyrOffice, @pyrRes] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
 
-// ══════════════ py-list 线（可发现性）══════════════
-
-// T_ListInit：启动初始化自述——Init → Idle 首帧写"空闲待命"
+// ══════════════ py-list 线（任务清单）══════════════
 § 'T_ListInit' : 'S_List' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
 
 // T_ListClaim：探测真 + Idle → 原子接单
 § 'T_ListClaim' : @pylOpen & 'S_List' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-list"] > @pylOffice | 'S_List' = 'Claimed' | 'S_List' = 'Idle'
 
-// T_ListArgs：读载荷 args（dir 可选）
+// T_ListArgs：读载荷 args（当前无参数——整包透传）
 § 'T_ListArgs' : 'S_List' = 'Claimed' → 'oa.get_str'[@pylOffice, "args"] > @pylArgs | 'S_List' = 'Ready' | 'S_List' = 'Failed'
 
 // T_ListExec：执行积木——后台执行
 § 'T_ListExec' [t=1200, par] : 'S_List' = 'Ready' → 'py.list'[@pylArgs] > @pylRes | 'S_List' = 'Done' | 'S_List' = 'Failed'
 
-// T_ListReply：成功回执（result = scripts 数组 JSON）
+// T_ListReply：成功回执（result = running / finished 数组 JSON）
 § 'T_ListReply' : 'S_List' = 'Done' → 'oa.complete_str'[@pylOffice, @pylRes] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
 
 // T_ListAbort：失败回执
 § 'T_ListAbort' : 'S_List' = 'Failed' → 'oa.complete_str'[@pylOffice, @pylRes] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
 
-// ══════════════ py-service 线（常驻服务启停查）══════════════
+// ══════════════ py-get 线（回执拉取）══════════════
 
-// T_SvcInit：启动初始化自述——Init → Idle 首帧写"空闲待命"
-§ 'T_SvcInit' : 'S_Svc' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Svc' = 'Idle' | 'S_Svc' = 'Idle'
+// T_GetInit：启动初始化自述——Init → Idle 首帧写"空闲待命"
+§ 'T_GetInit' : 'S_Get' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Get' = 'Idle' | 'S_Get' = 'Idle'
 
-// T_SvcClaim：探测真 + Idle → 原子接单
-§ 'T_SvcClaim' : @pysOpen & 'S_Svc' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-service"] > @pysOffice | 'S_Svc' = 'Claimed' | 'S_Svc' = 'Idle'
+// T_GetClaim：探测真 + Idle → 原子接单
+§ 'T_GetClaim' : @pygOpen & 'S_Get' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-get"] > @pygOffice | 'S_Get' = 'Claimed' | 'S_Get' = 'Idle'
 
-// T_SvcArgs：读载荷 args（name/action）+ 执行中自述
-§ 'T_SvcArgs' : 'S_Svc' = 'Claimed' → 'oa.get_str'[@pysOffice, "args"] > @pysArgs | 'self.desc'["py 服务操作中", "", ""] | 'S_Svc' = 'Ready' | 'S_Svc' = 'Failed'
+// T_GetArgs：读载荷 args（id 必填）+ 执行中自述
+§ 'T_GetArgs' : 'S_Get' = 'Claimed' → 'oa.get_str'[@pygOffice, "args"] > @pygArgs | 'self.desc'["py 回执拉取中", "", ""] | 'S_Get' = 'Ready' | 'S_Get' = 'Failed'
 
-// T_SvcExec：执行积木（start 含就绪握手——冷启动可能数秒）——后台执行
-§ 'T_SvcExec' [t=1200, par] : 'S_Svc' = 'Ready' → 'py.service'[@pysArgs] > @pysRes | 'S_Svc' = 'Done' | 'S_Svc' = 'Failed'
+// T_GetExec：执行积木——后台执行（运行中返回状态，已完成返回全量并出表）
+§ 'T_GetExec' [t=1200, par] : 'S_Get' = 'Ready' → 'py.get'[@pygArgs] > @pygRes | 'S_Get' = 'Done' | 'S_Get' = 'Failed'
 
-// T_SvcReply：成功回执（result = 服务态 JSON）
-§ 'T_SvcReply' : 'S_Svc' = 'Done' → 'oa.complete_str'[@pysOffice, @pysRes] | 'self.desc'["py 空闲待命", "", ""] | 'S_Svc' = 'Idle' | 'S_Svc' = 'Idle'
+// T_GetReply：成功回执（result = 任务状态或全量结果 JSON）
+§ 'T_GetReply' : 'S_Get' = 'Done' → 'oa.complete_str'[@pygOffice, @pygRes] | 'self.desc'["py 空闲待命", "", ""] | 'S_Get' = 'Idle' | 'S_Get' = 'Idle'
 
-// T_SvcAbort：失败回执
-§ 'T_SvcAbort' : 'S_Svc' = 'Failed' → 'oa.complete_str'[@pysOffice, @pysRes] | 'S_Svc' = 'Idle' | 'S_Svc' = 'Idle'
+// T_GetAbort：失败回执
+§ 'T_GetAbort' : 'S_Get' = 'Failed' → 'oa.complete_str'[@pygOffice, @pygRes] | 'S_Get' = 'Idle' | 'S_Get' = 'Idle'

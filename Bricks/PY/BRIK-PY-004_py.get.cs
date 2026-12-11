@@ -1,12 +1,12 @@
 ﻿// ═══════════════════════════════════════════════════
-// 积木: py.service
-// ID:   BRIK-PY-003
+// 积木: py.get
+// ID:   BRIK-PY-004
 // 类别: PY
-// 作用: py 常驻服务控制（start 拉起并等就绪 / stop 优雅退出 + 强杀兜底 / status 查进程态）——LLM 工具 py-service 的语料执行面
+// 作用: 拉取 py 异步任务回执（运行中给状态；已完成给全量 stdout/stderr/exit 并出表）——LLM 工具 py-get 的语料执行面
 // 依赖: 无
 // 引用: Mau.Runtime（IPyService / DataBox）
-// 原理: DataBox.TryResolve<IPyService> → Service(argsJson)（进程池 / 就绪握手 / 生命周期留服务侧）
-// 常用: py_cat.mau 认领线——'py.service'[@pysArgs] > @pysRes
+// 原理: DataBox.TryResolve<IPyService> → Get(argsJson)（任务表与一次性出表留服务侧）
+// 常用: py_cat.mau 认领线——'py.get'[@pygArgs] > @pygRes
 // ═══════════════════════════════════════════════════
 using System;
 using Mau.Runtime;
@@ -14,22 +14,22 @@ using Mau.Runtime;
 namespace Mau.Bricks
 {
     /// <summary>
-    /// py 服务控制积木——py-service 工具（PyCat 工具组 Flow 认领线消费）。
+    /// py 回执拉取积木——py-get 工具（PyCat 工具组 Flow 认领线消费）。
     /// </summary>
-    public static class PyServiceBrick
+    public static class PyGetBrick
     {
         /// <summary>
-        /// 服务控制——交宿主 IPyService（进程池与生命周期归服务层，句柄不在 Flow 层）。
+        /// 拉取任务回执——交宿主 IPyService（运行中返回状态；已完成返回全量结果并出表）。
         /// </summary>
-        /// <param name="argsJson">工具参数 JSON（name 必填；action 必填——start|stop|status）</param>
+        /// <param name="argsJson">工具参数 JSON（id 必填——任务号）</param>
         /// <param name="result">结果 JSON 或 ERR| 错误文本</param>
         /// <returns>true=执行完成</returns>
-        public static bool Control(string argsJson, out string result)
+        public static bool Get(string argsJson, out string result)
         {
             result = "";
             if (argsJson == null || argsJson.Length == 0)
             {
-                result = "ERR|PY_BAD_ARGS|缺少参数 name";
+                result = "ERR|PY_BAD_ARGS|缺少参数 id";
                 return false;
             }
             try
@@ -41,7 +41,7 @@ namespace Mau.Bricks
                     result = "ERR|PY_NO_SERVICE|宿主未注入 IPyService";
                     return false;
                 }
-                result = service.Service(argsJson);
+                result = service.Get(argsJson);
                 return true;
             }
             catch (Exception ex)
@@ -52,4 +52,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:CBAB224CDD51AB14F2D25A69A34BC1646A9F68DCFAC9CF8BAAA9F2F98EC233BA
+// #MAU_CHECKSUM:SHA256:F7726D02891BC7AA475170427C24E15A727F9AF09A91030CA6FF7EBD08668185
