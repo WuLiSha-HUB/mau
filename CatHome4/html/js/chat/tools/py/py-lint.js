@@ -6,7 +6,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-lint', {
-    icon: '🩺',
     inputLines: function (a) {
         return ['py 规范扫描 · ' + ovText(a.path)];
     },
@@ -28,5 +27,29 @@ toolDecl('py-lint', {
             return '';
         }
         return ' · ' + ovMetaNum(o, 'total', 0) + ' 问题';
+    },
+    outputLines: function (r, a, isErr) {
+        if (isErr || r === undefined) {
+            return null;
+        }
+        var o = ovJson(r);
+        if (!o) {
+            return null;
+        }
+        if (o.ok === false) {
+            return ['失败 │ ' + ovMetaStr(o, 'error') + ' · ' + ovMetaStr(o, 'message')];
+        }
+        var out = ['合计 ' + ovMetaNum(o, 'total', 0) + ' 处问题'];
+        var items = Array.isArray(o.items) ? o.items : [];
+        for (var i = 0; i < items.length; i = i + 1) {
+            out.push(ovWhere(items[i], true) + ' [' + ovMetaStr(items[i], 'code') + '] ' + ovMetaStr(items[i], 'message'));
+        }
+        if (items.length === 0) {
+            out.push('（无问题）');
+        }
+        if (o.truncated === true) {
+            out.push('⚠️ 已截断——后续条目未回传');
+        }
+        return out;
     }
 });

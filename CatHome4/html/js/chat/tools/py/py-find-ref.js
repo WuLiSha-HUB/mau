@@ -6,7 +6,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-find-ref', {
-    icon: '🔍',
     inputLines: function (a) {
         return ['查 py 引用 · ' + ovText(a.symbol) + ' · 范围 ' + ovText(a.path)];
     },
@@ -35,5 +34,29 @@ toolDecl('py-find-ref', {
         }
         return head + ' · ' + ovMetaNum(o, 'total', items.length) + ' 处'
             + ((parts.length > 0) ? (' · ' + parts.join(' / ')) : '');
+    },
+    outputLines: function (r, a, isErr) {
+        if (isErr || r === undefined) {
+            return null;
+        }
+        var o = ovJson(r);
+        if (!o) {
+            return null;
+        }
+        if (o.ok === false) {
+            return ['失败 │ ' + ovMetaStr(o, 'error') + ' · ' + ovMetaStr(o, 'message')];
+        }
+        var items = Array.isArray(o.items) ? o.items : [];
+        var out = [ovMetaNum(o, 'total', items.length) + ' 处引用 · 扫描 ' + ovMetaNum(o, 'scanned', 0) + ' 文件'];
+        for (var i = 0; i < items.length; i = i + 1) {
+            out.push(ovWhere(items[i], false) + ' [' + ovMetaStr(items[i], 'kind') + ']');
+        }
+        if (items.length === 0) {
+            out.push('（无引用）');
+        }
+        if (o.truncated === true) {
+            out.push('⚠️ 已截断——后续条目未回传');
+        }
+        return out;
     }
 });

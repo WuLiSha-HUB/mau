@@ -5,7 +5,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-list', {
-    icon: '🐍',
     inputLines: function (a) {
         var kind = (typeof a.kind === 'string' && a.kind.length > 0) ? a.kind : 'all';
         return ['列出 py 符号 · ' + ovText(a.path) + ' · 过滤 ' + kind];
@@ -35,5 +34,28 @@ toolDecl('py-list', {
         }
         return head + ' · ' + ovMetaNum(o, 'count', items.length) + ' 项'
             + ((parts.length > 0) ? ('（' + parts.join(' / ') + '）') : '');
+    },
+    outputLines: function (r, a, isErr) {
+        if (isErr || r === undefined) {
+            return null;
+        }
+        var o = ovJson(r);
+        if (!o) {
+            return null;
+        }
+        if (o.ok === false) {
+            return ['失败 │ ' + ovMetaStr(o, 'error') + ' · ' + ovMetaStr(o, 'message')];
+        }
+        var items = Array.isArray(o.items) ? o.items : [];
+        var out = [ovMetaNum(o, 'count', items.length) + ' 项符号'];
+        for (var i = 0; i < items.length; i = i + 1) {
+            var it = items[i];
+            out.push('L' + ovMetaNum(it, 'line', 0) + '–' + ovMetaNum(it, 'endLine', 0)
+                + ' [' + ovMetaStr(it, 'kind') + '] ' + ovMetaStr(it, 'signature'));
+        }
+        if (items.length === 0) {
+            out.push('（无符号）');
+        }
+        return out;
     }
 });

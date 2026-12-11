@@ -5,7 +5,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-check', {
-    icon: '🐍',
     inputLines: function (a) {
         return ['py 语法诊断 · ' + ovText(a.path)];
     },
@@ -27,5 +26,26 @@ toolDecl('py-check', {
             return '';
         }
         return ' · ' + ovMetaNum(o, 'errors', 0) + ' 错';
+    },
+    outputLines: function (r, a, isErr) {
+        if (isErr || r === undefined) {
+            return null;
+        }
+        var o = ovJson(r);
+        if (!o) {
+            return null;
+        }
+        if (o.ok === false) {
+            return ['失败 │ ' + ovMetaStr(o, 'error') + ' · ' + ovMetaStr(o, 'message')];
+        }
+        var out = ['诊断 ' + ovMetaNum(o, 'files', 0) + ' 文件 · ' + ovMetaNum(o, 'errors', 0) + ' 处语法错'];
+        var items = Array.isArray(o.diagnostics) ? o.diagnostics : [];
+        for (var i = 0; i < items.length; i = i + 1) {
+            out.push(ovWhere(items[i], true) + ' [' + ovMetaStr(items[i], 'code') + '] ' + ovMetaStr(items[i], 'message'));
+        }
+        if (items.length === 0) {
+            out.push('（无语法错）');
+        }
+        return out;
     }
 });

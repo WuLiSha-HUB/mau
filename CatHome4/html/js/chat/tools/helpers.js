@@ -98,6 +98,20 @@ function ovShort(p) {
     return (i >= 0 && i + 1 < t.length) ? t.substring(i + 1) : t;
 }
 
+/// 命中位置——「file:line:col」（withCol 真）/「file:line」；字段缺失退化为已有部分
+function ovWhere(it, withCol) {
+    var file = ovMetaStr(it, 'file');
+    var line = ovMetaNum(it, 'line', 0);
+    var col = ovMetaNum(it, 'col', 0);
+    if (file.length === 0) {
+        return 'L' + line;
+    }
+    if (line <= 0) {
+        return file;
+    }
+    return file + ':' + line + ((withCol && col > 0) ? (':' + col) : '');
+}
+
 // ── 结果度量 ──────────────────────────────
 
 /// 结果行数——空结果 0

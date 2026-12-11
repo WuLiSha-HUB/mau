@@ -526,6 +526,7 @@ namespace CatHome4.Core.Tests
             Assert.False(CH4.TimebackProfile.Allows("code_write", "powershell"));
             Assert.False(CH4.TimebackProfile.Allows("code_review", "cs-patch"));
             Assert.True(CH4.TimebackProfile.Allows("code_review", "cs-read"));
+            Assert.True(CH4.TimebackProfile.Allows("code_review", "py-read"));
             Assert.True(CH4.TimebackProfile.Allows("image_vision", "image-inject"));
             Assert.True(CH4.TimebackProfile.Allows("image_vision", "image-analyze"));
             Assert.False(CH4.TimebackProfile.Allows("image_vision", "browser-open"));
@@ -536,6 +537,33 @@ namespace CatHome4.Core.Tests
             Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind("code_review"));
             Assert.Equal(CH4.TimebackProfile.KindReview, CH4.TimebackProfile.Kind("browser_vision"));
             Assert.Equal(CH4.TimebackProfile.KindQuote, CH4.TimebackProfile.Kind("text_search"));
+        }
+        /// <summary>
+        /// 域类型档案——py 工具面归属（A449）：只读七件进审查域；写侧 py-patch 与执行面 py-run 只进实现域；
+        /// 异步三件（py-run-async / py-run-list / py-run-get）任何域都不给——任务号与一次性回执跨域不可追。
+        /// </summary>
+        [Fact]
+        public void Profile_PyToolWhitelist()
+        {
+            string[] pyRead = new string[] { "py-info", "py-check", "py-list", "py-read", "py-find-ref", "py-docstring", "py-lint" };
+            for (int i = 0; i < pyRead.Length; i = i + 1)
+            {
+                Assert.True(CH4.TimebackProfile.Allows("code_review", pyRead[i]), "code_review 缺 " + pyRead[i]);
+                Assert.True(CH4.TimebackProfile.Allows("code_write", pyRead[i]), "code_write 缺 " + pyRead[i]);
+            }
+            Assert.False(CH4.TimebackProfile.Allows("code_review", "py-patch"));
+            Assert.False(CH4.TimebackProfile.Allows("code_review", "py-run"));
+            Assert.True(CH4.TimebackProfile.Allows("code_write", "py-patch"));
+            Assert.True(CH4.TimebackProfile.Allows("code_write", "py-run"));
+            string[] asyncThree = new string[] { "py-run-async", "py-run-list", "py-run-get" };
+            string[] types = CH4.TimebackProfile.Types();
+            for (int t = 0; t < types.Length; t = t + 1)
+            {
+                for (int i = 0; i < asyncThree.Length; i = i + 1)
+                {
+                    Assert.False(CH4.TimebackProfile.Allows(types[t], asyncThree[i]), types[t] + " 不应给 " + asyncThree[i]);
+                }
+            }
         }
 
         /// <summary>

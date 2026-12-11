@@ -13,7 +13,7 @@ function pyJobSec(ms) {
 }
 
 toolDecl('py-run-list', {
-    icon: '📋',
+    icon: '🐍',
     inputLines: function () {
         return ['py 任务清单'];
     },

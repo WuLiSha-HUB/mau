@@ -6,7 +6,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-docstring', {
-    icon: '📝',
     inputLines: function (a) {
         return ['扫描 py docstring 缺口 · ' + ovText(a.path)];
     },
@@ -21,5 +20,27 @@ toolDecl('py-docstring', {
         }
         var total = ovMetaNum(o, 'total', 0);
         return head + ((total === 0) ? ' · 齐备' : (' · ' + total + ' 处缺口'));
+    },
+    outputLines: function (r, a, isErr) {
+        if (isErr || r === undefined) {
+            return null;
+        }
+        var o = ovJson(r);
+        if (!o) {
+            return null;
+        }
+        var total = ovMetaNum(o, 'total', 0);
+        var out = ['扫描 ' + ovMetaNum(o, 'files', 0) + ' 文件 · ' + total + ' 处 docstring 缺口'];
+        var items = Array.isArray(o.items) ? o.items : [];
+        for (var i = 0; i < items.length; i = i + 1) {
+            var it = items[i];
+            var who = ovMetaStr(it, 'kind') + ((ovMetaStr(it, 'name').length > 0) ? (' ' + ovMetaStr(it, 'name')) : '');
+            var miss = Array.isArray(it.missing) ? it.missing.join(' / ') : '';
+            out.push(ovWhere(it, false) + ' [' + who + '] 缺 ' + miss);
+        }
+        if (items.length === 0) {
+            out.push('（docstring 齐备）');
+        }
+        return out;
     }
 });

@@ -6,7 +6,6 @@
 // ═══════════════════════════════════════════
 
 toolDecl('py-patch', {
-    icon: '🩹',
     inputLines: function (a) {
         if (typeof a.symbol === 'string' && a.symbol.length > 0) {
             return ['改写 py 符号 ' + ovText(a.symbol) + ' · ' + ovText(a.file)];

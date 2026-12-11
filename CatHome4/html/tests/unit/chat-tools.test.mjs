@@ -1006,3 +1006,137 @@ describe('PyCat——py 四件回执解析（A439 渲染补全）', () => {
         expect(err.querySelector('.chat-tool').classList.contains('err')).toBe(true);
     });
 });
+
+describe('PyCat——py 书写八件渲染（A450：回执摊平 + 图标随 cs/ts 惯例）', () => {
+    it('图标口径——执行面四件蟒蛇 / 书写八件吃骨架图标（与 cs/ts 同款）', () => {
+        const exec = ['py-run', 'py-run-async', 'py-run-list', 'py-run-get'];
+        for (const n of exec) {
+            const d = window.toolDeclOf(n);
+            expect(d && d.icon, n).toBe('🐍');
+        }
+        const write = ['py-info', 'py-check', 'py-list', 'py-read', 'py-find-ref', 'py-patch', 'py-docstring', 'py-lint'];
+        for (const n of write) {
+            const d = window.toolDeclOf(n);
+            expect(d && d.icon, n).toBeUndefined();
+            expect(window.toolIconOf(n), n).toBe(window.iconOf(n));
+            expect(window.toolIconOf(n), n).not.toBe('🐍');
+        }
+        expect(window.toolIconOf('py-check')).toBe('🩺');
+        expect(window.toolIconOf('py-lint')).toBe('🩺');
+        expect(window.toolIconOf('py-docstring')).toBe('🩺');
+        expect(window.toolIconOf('py-list')).toBe('📂');
+        expect(window.toolIconOf('py-read')).toBe('🔢');
+        expect(window.toolIconOf('py-find-ref')).toBe('🔍');
+        expect(window.toolIconOf('py-patch')).toBe('📝');
+        expect(window.toolIconOf('py-info')).toBe('🧩');
+        expect(window.toolIconOf('cs-check')).toBe(window.toolIconOf('py-check'));
+        expect(window.toolIconOf('ts-list')).toBe(window.toolIconOf('py-list'));
+        expect(window.toolIconOf('ts-lint')).toBe(window.toolIconOf('py-lint'));
+    });
+
+    it('py-check——计数行 + 逐条诊断（file:line:col [code] message）', () => {
+        const res = JSON.stringify({
+            ok: true, files: 1, errors: 1,
+            diagnostics: [{ file: 'probe.py', line: 12, col: 5, code: 'PY_SYNTAX', message: 'invalid syntax' }]
+        });
+        const text = window.buildToolBlock(card('py-check', { path: 'mau:tools/x.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('py 语法诊断 · mau:tools/x.py');
+        expect(text).toContain('诊断 1 文件 · 1 处语法错');
+        expect(text).toContain('probe.py:12:5 [PY_SYNTAX] invalid syntax');
+    });
+
+    it('py-check——零错显式占位', () => {
+        const res = JSON.stringify({ ok: true, files: 1, errors: 0, diagnostics: [] });
+        const text = window.buildToolBlock(card('py-check', { path: 'x.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('（无语法错）');
+    });
+
+    it('py-lint——合计行 + 逐条命中 + 截断显式', () => {
+        const res = JSON.stringify({
+            ok: true, total: 2, truncated: true,
+            items: [
+                { file: 'a.py', line: 3, col: 1, code: 'F401', message: 'imported but unused' },
+                { file: 'a.py', line: 9, col: 5, code: 'E711', message: 'comparison to None' }
+            ]
+        });
+        const text = window.buildToolBlock(card('py-lint', { path: 'mau:tools' }, res), 'toolcard').textContent;
+        expect(text).toContain('合计 2 处问题');
+        expect(text).toContain('a.py:3:1 [F401] imported but unused');
+        expect(text).toContain('a.py:9:5 [E711] comparison to None');
+        expect(text).toContain('已截断');
+    });
+
+    it('py-docstring——缺口逐条（kind name + missing 列表）', () => {
+        const res = JSON.stringify({
+            ok: false, files: 1, total: 1,
+            items: [{ file: 'probe.py', line: 27, kind: 'function', name: 'main', missing: ['Returns'] }]
+        });
+        const text = window.buildToolBlock(card('py-docstring', { path: 'mau:tools/pyprobe/probe.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('扫描 1 文件 · 1 处 docstring 缺口');
+        expect(text).toContain('probe.py:27 [function main] 缺 Returns');
+    });
+
+    it('py-list——符号逐条带行号区间与签名', () => {
+        const res = JSON.stringify({
+            ok: true, count: 1,
+            items: [{ kind: 'function', name: 'main', signature: 'def main()', line: 27, endLine: 59 }]
+        });
+        const text = window.buildToolBlock(card('py-list', { path: 'mau:tools/pyprobe/probe.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('1 项符号');
+        expect(text).toContain('L27–59 [function] def main()');
+    });
+
+    it('py-read——概览：行数 / docstring / imports / 符号（end_line 兼容）', () => {
+        const res = JSON.stringify({
+            ok: true, file: 'C:/x/probe.py', module: true, lines: 63, count: 1,
+            docstring: 'pyprobe —— 跑测脚本',
+            imports: ['   16: import argparse'],
+            symbols: [{ kind: 'function', name: 'main', signature: 'def main()', line: 27, end_line: 59 }]
+        });
+        const text = window.buildToolBlock(card('py-read', { file: 'mau:tools/pyprobe/probe.py' }, res), 'toolcard').textContent;
+        expect(text).toContain('文件 probe.py · 63 行');
+        expect(text).toContain('L27–59 [function] def main()');
+    });
+
+    it('py-read——符号模式：source 原样逐行（行号标注保留）', () => {
+        const res = JSON.stringify({
+            ok: true, file: 'C:/x/probe.py', symbol: 'main', startLine: 27, endLine: 28,
+            lines: 2, source: '   27: def main():\n   28:     pass'
+        });
+        const text = window.buildToolBlock(card('py-read', { file: 'mau:tools/pyprobe/probe.py', symbol: 'main' }, res), 'toolcard').textContent;
+        expect(text).toContain('def main():');
+        expect(text).toContain('27');
+    });
+
+    it('py-find-ref——合计行 + 逐条位置与 kind', () => {
+        const res = JSON.stringify({
+            ok: true, symbol: 'main', scanned: 1, total: 2,
+            items: [{ file: 'probe.py', line: 27, kind: 'decl' }, { file: 'probe.py', line: 63, kind: 'ref' }]
+        });
+        const text = window.buildToolBlock(card('py-find-ref', { path: 'mau:tools/pyprobe', symbol: 'main' }, res), 'toolcard').textContent;
+        expect(text).toContain('2 处引用 · 扫描 1 文件');
+        expect(text).toContain('probe.py:27 [decl]');
+        expect(text).toContain('probe.py:63 [ref]');
+    });
+
+    it('py-info——解释器 / 依赖 / 目标 / ruff 口径摊平', () => {
+        const res = JSON.stringify({
+            ok: true, python: '3.12.10', executable: 'C:\\py\\python.exe', protocol: 'a442',
+            deps: { libcst: '1.9.0', ruff: '0.17.7' }, depsMissing: [],
+            target: { base: 'C:/x/tools', count: 3, files: ['a.py'] },
+            ruff: { select: 'E,W,F', ignore: 'E501', targetVersion: 'py312' }
+        });
+        const text = window.buildToolBlock(card('py-info', { path: 'mau:tools' }, res), 'toolcard').textContent;
+        expect(text).toContain('Python 3.12.10 · 协议 a442');
+        expect(text).toContain('依赖 libcst 1.9.0 / ruff 0.17.7');
+        expect(text).toContain('目标 C:/x/tools · 3 文件');
+        expect(text).toContain('ruff E,W,F · 忽略 E501 · 目标 py312');
+    });
+
+    it('失败态——ok:false 走错误码与消息一行（书写面同族）', () => {
+        const res = JSON.stringify({ ok: false, error: 'PY_SYMBOL_NOT_FOUND', message: '符号不存在: foo' });
+        const text = window.buildToolBlock(card('py-patch', { file: 'x.py', symbol: 'foo' }, res), 'toolcard').textContent;
+        expect(text).toContain('PY_SYMBOL_NOT_FOUND');
+        expect(text).toContain('符号不存在: foo');
+    });
+});
