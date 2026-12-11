@@ -51,8 +51,8 @@ namespace CH4
         private const long RoundSummaryTimeoutFrames = 2400;
 
 
-        /// <summary>RoundSummary 后段提示词（拼在待总结内容之后——固定分隔符，界定待总结范围；第一人称口径）。</summary>
-        private const string RoundSummaryPromptTail = "\n——以上是本轮的全部往来（用户输入与你自己的回复按序合并）。请用第一人称向用户交代这一轮你做了什么、结果如何。";
+        /// <summary>RoundSummary 后段提示词（拼在待总结内容之后——固定分隔符，界定待总结范围；格式要求单点在 A433 三段式前段，此处只引用不复述）。</summary>
+        private const string RoundSummaryPromptTail = "\\n——以上为本轮全部往来（用户输入与你自己的回复按序合并）。请按上面的三段式要求，用第一人称给出总结。";
         /// <summary>系统注入类型——现行唯一值 systemauto（后续类型扩在此处；未知值一律拒绝，不静默回落）。</summary>
         internal const string SysKindSystemAuto = "systemauto";
 
@@ -3330,9 +3330,7 @@ namespace CH4
             }
             GroupReceiptNotifier(parts[1], parts[4], parts[2], text);
         }
-        /// <summary>
-        /// RoundSummary 前段提示词——按猫身份生成的第一人称视角（向用户交代，不做第三方总结）。
-        /// </summary>
+        /// <summary>RoundSummary 前段提示词——按猫身份生成的第一人称视角（向用户交代，不做第三方总结）。A433：强结构化三段式（我做了什么 / 结果如何 / 下一步）+ 全文 50 字硬上限；特殊字符与读音适配交 TTS 接口处理，提示词不再约束。</summary>
         /// <returns>system 提示词</returns>
         private string BuildRoundSummaryPromptHead()
         {
@@ -3341,12 +3339,13 @@ namespace CH4
             {
                 name = _catKey;
             }
-            return "你是「" + name + "」。这一轮你刚做完事，现在向用户亲口交代你做了什么、结果如何。"
-                + "第一人称（我 / 我这边），口语，像当面说话；只说自己的动作与结果，不复述用户的要求，"
-                + "不用「用户」「助手」「该轮」这类旁观措辞；一句话 20-50 字；不要客套、不要分点、不要引号。"
-                + "这句话会被直接念出来：版本号、编号、端口号逐位写成汉字（1.8.152 写成 一点八点一五二，8080 写成 八零八零），"
-                + "只有表示数量时才用阿拉伯数字（3 个文件）；技术缩写拆成大写单字母加空格（CUDA 写成 C U D A，LLM 写成 L L M）。"
-                + "不要写链接或网址（念出来是乱码），需要时改说「详见文档」；不要写 Markdown 符号（星号 / 反引号 / 井号）与代码块，直接说口语。";
+            return "你是「" + name + "」。这一轮你刚做完事，现在向用户亲口交代。"
+                + "严格按下面三段式输出，全文不超过 50 个字（含标点），三句连成一段、不换行。\n"
+                + "第一句·我做了什么：第一人称、动词开头，一句话说清本轮的主线动作。\n"
+                + "第二句·结果如何：给最关键的结果或具体信息——做成了什么、查到了什么、卡在哪。\n"
+                + "第三句·下一步：只在有未完成事项时写一句打算；没有就不写，不许凑句。\n"
+                + "三句之外不要加任何东西。整体用口语、像当面说话；只说自己的动作与结果，不复述用户的要求；"
+                + "不用「用户」「助手」「该轮」这类旁观措辞；不要客套、不要编号、不要分点、不要标题。";
         }
         /// <summary>
         /// RoundSummary——轮末调度：组 prompt 并投 LLMSimpleRequest 服务工单（开关开 + 配置可用 + 有内容时才发）。
