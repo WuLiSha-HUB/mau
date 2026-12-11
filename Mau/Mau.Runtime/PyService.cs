@@ -43,10 +43,10 @@ namespace Mau.Runtime
         private const int DefaultTimeoutMs = 120000;
 
         /// <summary>并发运行上限——超限拒绝（防 py 任务风暴拖垮宿主）</summary>
-        private const int MaxRunningJobs = 8;
+        private const int MaxRunningJobs = 24;
 
         /// <summary>已完成任务保留上限——超限淘汰最老（未拉取的回执随之丢失，出声）</summary>
-        private const int MaxFinishedJobs = 16;
+        private const int MaxFinishedJobs = 48;
 
         /// <summary>进程组句柄——强杀兜底（构造时建立；不可用 null）</summary>
         private readonly object? _jobHandle;
