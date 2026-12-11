@@ -288,13 +288,16 @@ namespace CatHome4.Admin
             return true;
         }
 
-        /// <summary>
-        /// cat.cfg 读取——防御式解析（损坏/缺字段回退默认；不存在返回 null）。
-        /// </summary>
+        /// <summary>cat.cfg 读取——防御式解析（损坏/缺字段回退默认）。文件不存在 = 正常态（猫未建配置 / 已随删猫消失）——静默返回 null 不记日志；读取与解析失败才按损坏告警。</summary>
         /// <param name="path">cfg 路径</param>
         /// <returns>配置数据；损坏 null</returns>
         internal static CatCfgData LoadCatCfg(string path)
         {
+            // 文件不存在 = 正常态（猫未建配置 / 目录已随删猫消失）——静默返回 null，不记日志
+            if (File.Exists(path) == false)
+            {
+                return null;
+            }
             try
             {
                 string json = File.ReadAllText(path);

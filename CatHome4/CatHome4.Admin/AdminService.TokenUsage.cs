@@ -47,6 +47,7 @@ namespace CatHome4.Admin
             long totalCacheHit = 0;
             long totalMiss = 0;
             long badLines = 0;
+            long orphanCats = 0;
             if (dataRoot != null && dataRoot.Length > 0)
             {
                 string root = Path.Combine(dataRoot, "Data", "tokennumber");
@@ -57,6 +58,13 @@ namespace CatHome4.Admin
                     for (int i = 0; i < catDirs.Length; i = i + 1)
                     {
                         string catKey = Path.GetFileName(catDirs[i]);
+                        // A448 孤儿目录——sessions/<catKey>/cat.cfg 已不存在（猫已删）= 无主用量：不入列表、不计合计，数据留盘
+                        string catCfgPath = Path.Combine(dataRoot, "Data", "sessions", catKey, "cat.cfg");
+                        if (File.Exists(catCfgPath) == false)
+                        {
+                            orphanCats = orphanCats + 1;
+                            continue;
+                        }
                         string[] files = Directory.GetFiles(catDirs[i], "*.jsonl");
                         Array.Sort(files, StringComparer.Ordinal);
                         List<string> dayItems = new List<string>();
@@ -126,6 +134,7 @@ namespace CatHome4.Admin
                 ("refreshedAt", startedAt),
                 ("scanMs", scanMs),
                 ("badLines", badLines),
+                ("orphanCats", orphanCats),
                 ("totals", JsonUtil.Raw(JsonUtil.Object(
                     ("requests", totalRequests),
                     ("prompt", totalPrompt),

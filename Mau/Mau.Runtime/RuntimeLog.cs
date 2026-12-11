@@ -79,7 +79,7 @@ namespace Mau.Runtime
                     _rate.Clear();
                 }
                 RateSlot slot;
-                if (!_rate.TryGetValue(key, out slot))
+                if (!_rate.TryGetValue(key, out slot!))
                 {
                     slot = new RateSlot();
                     slot.WindowStartMs = now;

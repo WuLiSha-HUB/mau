@@ -43,6 +43,19 @@ namespace CatHome4.Core.Tests
         }
 
         /// <summary>
+        /// 建一只活猫的会话配置——用量统计按 cat.cfg 存在性判活猫（A448：配置缺失 = 无主用量，不入列表）。
+        /// </summary>
+        /// <param name="root">数据根</param>
+        /// <param name="catKey">猫 key</param>
+        /// <param name="displayName">显示名</param>
+        private static void WriteCatCfg(string root, string catKey, string displayName)
+        {
+            string catDir = Path.Combine(root, "Data", "sessions", catKey);
+            Directory.CreateDirectory(catDir);
+            File.WriteAllText(Path.Combine(catDir, "cat.cfg"), "{\"id\":\"" + catKey + "\",\"displayName\":\"" + displayName + "\"}", new UTF8Encoding(false));
+        }
+
+        /// <summary>
         /// 两猫多行 + 一行坏行——按猫按日聚合正确，坏行计入 badLines 不静默。
         /// </summary>
         [Fact]
@@ -51,6 +64,8 @@ namespace CatHome4.Core.Tests
             string root = NewRoot();
             try
             {
+                WriteCatCfg(root, "catA", "猫A");
+                WriteCatCfg(root, "catB", "猫B");
                 WriteUsage(root, "catA", "20261117", new string[]
                 {
                     "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":100,\"completion\":10,\"cacheHit\":40,\"miss\":60}",
@@ -67,6 +82,7 @@ namespace CatHome4.Core.Tests
                     JsonElement docRoot = doc.RootElement;
                     Assert.True(docRoot.GetProperty("ok").GetBoolean());
                     Assert.Equal(1, docRoot.GetProperty("badLines").GetInt64());
+                    Assert.Equal(0, docRoot.GetProperty("orphanCats").GetInt64());
                     JsonElement totals = docRoot.GetProperty("totals");
                     Assert.Equal(3, totals.GetProperty("requests").GetInt64());
                     Assert.Equal(350, totals.GetProperty("prompt").GetInt64());
@@ -124,22 +140,64 @@ namespace CatHome4.Core.Tests
             {
                 WriteUsage(root, "catA", "20261117", new string[]
                 {
-                    "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":10,\"completion\":1,\"cacheHit\":0,\"miss\":10}"
+                            "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":10,\"completion\":1,\"cacheHit\":0,\"miss\":10}"
                 });
-                string catDir = Path.Combine(root, "Data", "sessions", "catA");
-                Directory.CreateDirectory(catDir);
-                File.WriteAllText(Path.Combine(catDir, "cat.cfg"), "{\"id\":\"catA\",\"displayName\":\"测试猫\"}", new UTF8Encoding(false));
+                WriteCatCfg(root, "catA", "测试猫");
                 WriteUsage(root, "catB", "20261117", new string[]
                 {
-                    "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":10,\"completion\":1,\"cacheHit\":0,\"miss\":10}"
+                            "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":10,\"completion\":1,\"cacheHit\":0,\"miss\":10}"
                 });
+                // catB 有 cat.cfg 但缺 displayName 字段——回落空串（与「无主目录跳过」是两个面）
+                string catBDir = Path.Combine(root, "Data", "sessions", "catB");
+                Directory.CreateDirectory(catBDir);
+                File.WriteAllText(Path.Combine(catBDir, "cat.cfg"), "{\"id\":\"catB\"}", new UTF8Encoding(false));
                 string json = CatHome4.Admin.AdminService.BuildTokenUsageStatsJson(root);
                 using (JsonDocument doc = JsonDocument.Parse(json))
                 {
                     JsonElement cats = doc.RootElement.GetProperty("cats");
+                    Assert.Equal(2, cats.GetArrayLength());
                     Assert.Equal("测试猫", cats[0].GetProperty("displayName").GetString());
                     Assert.Equal("", cats[1].GetProperty("displayName").GetString());
                 }
+            }
+            finally
+            {
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+        }
+        /// <summary>
+        /// 孤儿目录（有用量、无 cat.cfg）——A448：不入 cats 列表、不计入合计，数据留盘；orphanCats 计数出声。
+        /// </summary>
+        [Fact]
+        public void Build_SkipsOrphanCatalogs()
+        {
+            string root = NewRoot();
+            try
+            {
+                WriteCatCfg(root, "catA", "猫A");
+                WriteUsage(root, "catA", "20261117", new string[]
+                {
+                            "{\"ts\":1000,\"round\":0,\"req\":1,\"prompt\":10,\"completion\":1,\"cacheHit\":0,\"miss\":10}"
+                });
+                WriteUsage(root, "catGone", "20261117", new string[]
+                {
+                            "{\"ts\":2000,\"round\":0,\"req\":1,\"prompt\":20,\"completion\":2,\"cacheHit\":0,\"miss\":20}"
+                });
+                string json = CatHome4.Admin.AdminService.BuildTokenUsageStatsJson(root);
+                using (JsonDocument doc = JsonDocument.Parse(json))
+                {
+                    JsonElement docRoot = doc.RootElement;
+                    Assert.Equal(1, docRoot.GetProperty("orphanCats").GetInt64());
+                    JsonElement cats = docRoot.GetProperty("cats");
+                    Assert.Equal(1, cats.GetArrayLength());
+                    Assert.Equal("catA", cats[0].GetProperty("catKey").GetString());
+                    Assert.Equal(1, docRoot.GetProperty("totals").GetProperty("requests").GetInt64());
+                    Assert.Equal(10, docRoot.GetProperty("totals").GetProperty("prompt").GetInt64());
+                }
+                Assert.True(Directory.Exists(Path.Combine(root, "Data", "tokennumber", "catGone")));
             }
             finally
             {
