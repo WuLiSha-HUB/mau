@@ -22,7 +22,7 @@ namespace Mau.Runtime
         /// </summary>
         /// <param name="argsJson">参数 JSON（script 必填；args 可选——命令行参数；cwd 可选——默认脚本所在目录）</param>
         /// <returns>任务 JSON（id / pid / script / state=running / startedAt / timeoutMs）或 ERR| 前缀错误文本</returns>
-        public string Run(string argsJson)
+        public string RunAsync(string argsJson)
         {
             string scriptArg = JsonArgs.Get(argsJson, "script");
             if (scriptArg.Length == 0 || scriptArg == "§PARSE_FAIL§")

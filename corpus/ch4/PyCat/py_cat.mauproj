@@ -1,4 +1,4 @@
-﻿// py_cat.mauproj —— PyCat py 工具组（BRIK-PY-001 py.run / BRIK-PY-002 py.list / BRIK-PY-003 py.service）
+﻿// py_cat.mauproj —— PyCat py 工具组（BRIK-PY-001 py.run / 002 py.list / 004 py.get / 005 py.run_async）
 组: PyCat
-版本: 0.1
+版本: 0.2
 文件: py_cat.mau

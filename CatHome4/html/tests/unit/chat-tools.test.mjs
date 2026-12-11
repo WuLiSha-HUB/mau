@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-// 工具池基准——90 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
+// 工具池基准——107 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
 const POOL = [
     // TextCat 7
     'text-read', 'text-read_lines', 'text-read_between', 'text-write', 'text-append', 'text-replace', 'text-grep',
@@ -40,8 +40,8 @@ const POOL = [
     'restart-full', 'restart-incr', 'restart-host', 'majordomo-cmd', 'majordomo-catinfo',
     // WebCat 4 · VisionCat 3
     'web-search', 'web-ds-search', 'web-fetch', 'web-fetch-jobs', 'image-analyze', 'image-inject', 'image-insert',
-    // PyCat 3
-    'py-run', 'py-list', 'py-get',
+    // PyCat 4（A438——同步执行 / 异步投递 / 清单 / 回执）
+    'py-run', 'py-run-async', 'py-list', 'py-get',
     // DbCat 5（A274）
     'db-put', 'db-query', 'db-get', 'db-update', 'db-delete',
     // DbAdmin 3（库级管理——明细分列 / 建库 / 删库）
@@ -79,9 +79,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 106 件', () => {
+    it('落位表 = 工具池 107 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(106);
+        expect(POOL.length).toBe(107);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {

@@ -70,6 +70,7 @@
 | BRIK-PY-001 | py.run | PY | PY/BRIK-PY-001_py.run.cs | 无 | active |  |
 | BRIK-PY-002 | py.list | PY | PY/BRIK-PY-002_py.list.cs | 无 | active |  |
 | BRIK-PY-004 | py.get | PY | PY/BRIK-PY-004_py.get.cs | 无 | active |  |
+| BRIK-PY-005 | py.run_async | PY | PY/BRIK-PY-005_py.run_async.cs | 无 | active |  |
 | BRIK-QQ-001 | qqbot.send | QQ | QQ/BRIK-QQ-001_qqbot.send.cs | 无 | active |  |
 | BRIK-QQ-002 | qqbot.info | QQ | QQ/BRIK-QQ-002_qqbot.info.cs | 无 | active |  |
 | BRIK-QQ-003 | qqbot.botinfo | QQ | QQ/BRIK-QQ-003_qqbot.botinfo.cs | 无 | active |  |

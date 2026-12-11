@@ -1,47 +1,69 @@
-﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——BRIK-PY-001 py.run / 002 py.list / 004 py.get 积木执行面）
-// 角色：工具组 Flow——认领 TOOL 域 py-run / py-list / py-get 3 工具（py 异步任务面）
-// 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 3 线认领执行 → complete_str 回执
-// 载荷协议：officeName = 工具名（py-run / py-list / py-get）；载荷 key "args" = 整包工具参数 JSON
+﻿// py_cat.mau —— PyCat 语料（CH4 py 工具组——BRIK-PY-001 py.run / 002 py.list / 004 py.get / 005 py.run_async 积木执行面）
+// 角色：工具组 Flow——认领 TOOL 域 py-run / py-run-async / py-list / py-get 4 工具（py 同步 + 异步双面）
+// 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 4 线认领执行 → complete_str 回执
+// 载荷协议：officeName = 工具名（py-run / py-run-async / py-list / py-get）；载荷 key "args" = 整包工具参数 JSON
 // 无值分支：每工具一条认领线，工具名写死在候选列表（信号即解析结果——分支拓扑靠多传感器）
 // 数据面：每线 @xxxOffice/@xxxArgs/@xxxRes 私有盒（FlowId 隔离）；args/result 经 OA 载荷传输（get_str/complete_str）
 // 线程模型（A48 后台化）：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行（主线程零阻塞）
 //   —— 在途期间状态停在 Ready（不接新单，新单留 OA 队列）+ Busy 门防重入（线级唯一在途槽 = 结构性不可并发的锁）
 //   —— 回投由主线程 Drain 应用（代际守卫：超时作废后迟到的结果按代际丢弃）
 //   —— 超时 1200 帧（120s）：后台未回投则主动按失败结算（T_*Abort 回执 ERR 可见）
-// 任务面：py-run 异步（启动即返回任务号，脚本在宿主后台线程执行）；py-list 任务清单（运行中 + 已完成）
-//   —— py-get 拉取完成回执（一次性出表）；常驻服务概念已退役（design-ch4-python-scripts §一）
+// 双面分工（A438）：py-run 同步阻塞（起-跑-退一次返回结果，超时按 timeout_ms）；py-run-async 异步投递（启动即返回任务号）
+//   —— py-list 任务清单（运行中 + 已完成）；py-get 拉取完成回执（一次性出表）；常驻服务概念已退役（design-ch4-python-scripts §一）
 // 观测：trace 埋点生成器内建 + OA 机制专属 Log（帧号回溯）
-// 变更（2026-12-11 A435）：重建——旧 py 常驻服务面（py-service start/stop/status）整体退役，改异步任务面
+// 变更（2026-12-11 A438）：py-run 恢复同步阻塞（最初设计）；异步投递面改名 py-run-async（A435 那套三件降为按需异步组）
 
-// ── 状态机（3 线——py-run / py-list / py-get）──
+// ── 状态机（4 线——py-run / py-run-async / py-list / py-get）──
 § 'S_Run' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_RunAsync' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_List' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Get' = { 'Init', 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 
 // T_Init：启动初始化自述——Init → Idle 首帧写"空闲待命"（R0.2 外观层：启动即有自述横幅）
 § 'T_Init' : 'S_Run' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
 
-// ── 主动传感器壳——3 线探测（纯只读判断积木 → bool 落盒）──
+// ── 主动传感器壳——4 线探测（纯只读判断积木 → bool 落盒）──
 § 'P_RunOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run"] > @pyrOpen
+§ 'P_RunAsyncOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-run-async"] > @pyraOpen
 § 'P_ListOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-list"] > @pylOpen
 § 'P_GetOpen' ↻ [1]: 'oa.is_open'["TOOL", "py-get"] > @pygOpen
 
-// ══════════════ py-run 线（异步任务启动）══════════════
+// ══════════════ py-run 线（同步执行）══════════════
 
 // T_RunClaim：探测真 + Idle → 原子接单（竞态失败回 Idle 重试）
 § 'T_RunClaim' : @pyrOpen & 'S_Run' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-run"] > @pyrOffice | 'S_Run' = 'Claimed' | 'S_Run' = 'Idle'
 
-// T_RunArgs：读载荷 args（整包工具参数 JSON——script/args/cwd）+ 执行中自述（par 导线单动作约束——desc 前移）
-§ 'T_RunArgs' : 'S_Run' = 'Claimed' → 'oa.get_str'[@pyrOffice, "args"] > @pyrArgs | 'self.desc'["py 任务提交中", "", ""] | 'S_Run' = 'Ready' | 'S_Run' = 'Failed'
+// T_RunArgs：读载荷 args（整包工具参数 JSON——script/args/cwd/timeout_ms）+ 执行中自述（par 导线单动作约束——desc 前移）
+§ 'T_RunArgs' : 'S_Run' = 'Claimed' → 'oa.get_str'[@pyrOffice, "args"] > @pyrArgs | 'self.desc'["py 脚本执行中", "", ""] | 'S_Run' = 'Ready' | 'S_Run' = 'Failed'
 
-// T_RunExec：异步启动积木（argsJson 整包——积木内部解析；失败侧 ERR 文本也在 @pyrRes）——后台执行
+// T_RunExec：同步执行积木（内部阻塞至脚本结束或超时；失败侧 ERR 文本也在 @pyrRes）——后台线程执行，主线程零阻塞
 § 'T_RunExec' [t=1200, par] : 'S_Run' = 'Ready' → 'py.run'[@pyrArgs] > @pyrRes | 'S_Run' = 'Done' | 'S_Run' = 'Failed'
 
-// T_RunReply：成功回执（result = 任务 JSON——id / pid / state）
+// T_RunReply：成功回执（result = 结果 JSON——exit / stdout / stderr / 耗时）
 § 'T_RunReply' : 'S_Run' = 'Done' → 'oa.complete_str'[@pyrOffice, @pyrRes] | 'self.desc'["py 空闲待命", "", ""] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
 
 // T_RunAbort：失败回执（@pyrRes 含 ERR| 文本——失败侧也回执，Dog 可见失败原因）
 § 'T_RunAbort' : 'S_Run' = 'Failed' → 'oa.complete_str'[@pyrOffice, @pyrRes] | 'S_Run' = 'Idle' | 'S_Run' = 'Idle'
+
+// ══════════════ py-run-async 线（异步任务启动）══════════════
+
+// T_RunAsyncInit：启动初始化自述——Init → Idle 首帧写"空闲待命"
+§ 'T_RunAsyncInit' : 'S_RunAsync' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_RunAsync' = 'Idle' | 'S_RunAsync' = 'Idle'
+
+// T_RunAsyncClaim：探测真 + Idle → 原子接单
+§ 'T_RunAsyncClaim' : @pyraOpen & 'S_RunAsync' = 'Idle' → 'oa.claim_next_simple'["TOOL", "py-run-async"] > @pyraOffice | 'S_RunAsync' = 'Claimed' | 'S_RunAsync' = 'Idle'
+
+// T_RunAsyncArgs：读载荷 args（整包工具参数 JSON——script/args/cwd）+ 执行中自述
+§ 'T_RunAsyncArgs' : 'S_RunAsync' = 'Claimed' → 'oa.get_str'[@pyraOffice, "args"] > @pyraArgs | 'self.desc'["py 任务提交中", "", ""] | 'S_RunAsync' = 'Ready' | 'S_RunAsync' = 'Failed'
+
+// T_RunAsyncExec：异步启动积木（启动即返回任务号；失败侧 ERR 文本也在 @pyraRes）——后台执行
+§ 'T_RunAsyncExec' [t=1200, par] : 'S_RunAsync' = 'Ready' → 'py.run_async'[@pyraArgs] > @pyraRes | 'S_RunAsync' = 'Done' | 'S_RunAsync' = 'Failed'
+
+// T_RunAsyncReply：成功回执（result = 任务 JSON——id / pid / state）
+§ 'T_RunAsyncReply' : 'S_RunAsync' = 'Done' → 'oa.complete_str'[@pyraOffice, @pyraRes] | 'self.desc'["py 空闲待命", "", ""] | 'S_RunAsync' = 'Idle' | 'S_RunAsync' = 'Idle'
+
+// T_RunAsyncAbort：失败回执
+§ 'T_RunAsyncAbort' : 'S_RunAsync' = 'Failed' → 'oa.complete_str'[@pyraOffice, @pyraRes] | 'S_RunAsync' = 'Idle' | 'S_RunAsync' = 'Idle'
 
 // ══════════════ py-list 线（任务清单）══════════════
 § 'T_ListInit' : 'S_List' = 'Init' → 'self.desc'["py 空闲待命", "", ""] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
