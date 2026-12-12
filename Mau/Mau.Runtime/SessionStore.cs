@@ -75,6 +75,17 @@ namespace Mau.Runtime
                 }
             }
         }
+        /// <summary>
+        /// 会话文件所在目录——会话级附属物（图片固化缓存等）的落点根；取自构造时传入的 .jsonl 路径。
+        /// </summary>
+        public string DirectoryPath
+        {
+            get
+            {
+                string dir = Path.GetDirectoryName(_path);
+                return dir == null ? "" : dir;
+            }
+        }
 
         /// <summary>
         /// 新标识——ticks 字符串（唯一生成点：cat.new 建猫 id / session.fork 新猫 id；会话标识不再是生成物）

@@ -236,6 +236,8 @@ namespace CH4
             session.ArchiveLegacyView();
             // F4 视图——session.new 清前文 → 视图随生命周期清空
             session.ClearView();
+            // A451 图片固化缓存随会话清理（不进旧会话归档）
+            session.ClearImageCache();
             // 注入报告——逐文件结果持久化进视图（视图层普通块：ts=0 居首，前端首块渲染）
             session.SetInjectReport(BuildInjectReportJson(injectResult.Files, injectList, specs));
             // 问题一修复——会话重置显式事件（前端收到后清空气泡再拉 history——消除清空竞态）
@@ -462,6 +464,8 @@ namespace CH4
                 session.Store.Rewrite(session.Context.GetMessages());
                 // 问题一附带——session clear 同步清视图（视图随生命周期清理；注入报告保留——非会话轮次产物）
                 session.ClearView();
+                // A451 图片固化缓存同批清理（与 session.new 同语义）
+                session.ClearImageCache();
                 LogStore.Add("CatHome4", 1, "会话已清空（保留系统提示词）", "CMD");
                 return;
             }

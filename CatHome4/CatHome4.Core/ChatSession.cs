@@ -690,6 +690,23 @@ namespace CH4
         {
             _viewStore.Clear();
         }
+        /// <summary>清空会话图片缓存——session.new / session clear 时调用（A451：图片固化副本随会话生命周期清理）。</summary>
+        public void ClearImageCache()
+        {
+            SessionImageCache.Clear(SessionDirectory);
+        }
+        /// <summary>会话目录——会话级附属物落点根（图片固化缓存）；未持有 store 时为空串。</summary>
+        private string SessionDirectory
+        {
+            get
+            {
+                if (_store == null)
+                {
+                    return "";
+                }
+                return _store.DirectoryPath;
+            }
+        }
 
         /// <summary>
         /// 消息落盘——上下文追加后立即 append（A47 增量落盘：每消息完成即落盘，崩溃只影响最后一行）。
@@ -1511,6 +1528,11 @@ namespace CH4
             if (origin == null)
             {
                 origin = "";
+            }
+            // A451 图片固化——源图首次进入前文即复制为会话副本，引用改指副本：源图此后被覆盖重写，前文 base64 不再变化
+            if (imagesJson != null && imagesJson.Length > 0)
+            {
+                imagesJson = SessionImageCache.Materialize(imagesJson, SessionDirectory);
             }
             // 路径分派——sys 来源套固定行头前缀并落 systemautomessage 块；人工路径落 user 块
             bool isSys = IsSysSource(source);
