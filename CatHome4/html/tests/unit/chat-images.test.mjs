@@ -10,8 +10,8 @@
 // 边界：不测取图端点（宿主契约）；本网守「解析判据 + 渲染顺序」。
 // ═══════════════════════════════════════════
 
-import { beforeAll, describe, expect, it } from 'vitest';
-import { bootChatPage } from './chat-env.mjs';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bootChatPage, clearAreas } from './chat-env.mjs';
 
 beforeAll(async () => {
     await bootChatPage();
@@ -139,5 +139,66 @@ describe('图片包裹渲染', () => {
         expect(bubble.querySelectorAll('.md-block').length).toBe(1);
         const urow = window.buildUserBlock({ text: '普通提问' });
         expect(urow.textContent).toContain('普通提问');
+    });
+});
+
+describe('A459 图片查看器（浮层）', () => {
+    // 每例清场——移除浮层单例 + 清空对话区与待发条（全页收集不受其他用例遗留影响）
+    beforeEach(() => {
+        const old = document.getElementById('imgLightbox');
+        if (old) { old.remove(); }
+        clearAreas();
+        const send = document.getElementById('chatImages');
+        if (send) { send.textContent = ''; }
+    });
+
+    it('点缩略图——浮层打开，计数 1 / N，大图为同一取图 URL', () => {
+        const row = window.buildTextBlock({ text: HEAD });
+        document.getElementById('chatMsgs').appendChild(row);
+        const fig = row.querySelector('.chat-imgs .chat-img');
+        fig.querySelector('img').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        const box = document.getElementById('imgLightbox');
+        expect(box.classList.contains('on')).toBe(true);
+        expect(box.querySelector('.imgbox-count').textContent).toBe('1 / 2');
+        expect(box.querySelector('.imgbox-img').getAttribute('src')).toBe('/api/v1/cache-image/ccbp:a.png');
+    });
+
+    it('切换——点下一张走 2 / 2（全页收集 · 循环）', () => {
+        const row = window.buildTextBlock({ text: HEAD });
+        document.getElementById('chatMsgs').appendChild(row);
+        const fig = row.querySelector('.chat-imgs .chat-img');
+        fig.querySelector('img').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        const box = document.getElementById('imgLightbox');
+        box.querySelector('.imgbox-nav.next').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        expect(box.querySelector('.imgbox-count').textContent).toBe('2 / 2');
+        expect(box.querySelector('.imgbox-img').getAttribute('src')).toBe('/api/v1/cache-image/ccbp:b.png');
+    });
+
+    it('Esc 关闭 + 定位按钮带 data-path 原件', () => {
+        const row = window.buildTextBlock({ text: HEAD });
+        document.getElementById('chatMsgs').appendChild(row);
+        const fig = row.querySelector('.chat-imgs .chat-img');
+        fig.querySelector('img').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        const box = document.getElementById('imgLightbox');
+        expect(box.querySelector('.imgbox-reveal').getAttribute('data-path')).toBe('ccbp:a.png');
+        const esc = new Event('keydown', { bubbles: true });
+        esc.key = 'Escape';
+        document.dispatchEvent(esc);
+        expect(box.classList.contains('on')).toBe(false);
+    });
+
+    it('待发图片条（#chatImages）不在 .chat-imgs 内——点击不打开浮层', () => {
+        const send = document.getElementById('chatImages');
+        const fig = document.createElement('figure');
+        fig.className = 'chat-img';
+        const a = document.createElement('a');
+        const img = document.createElement('img');
+        img.setAttribute('src', '/api/v1/cache-image/x.png');
+        a.appendChild(img);
+        fig.appendChild(a);
+        send.appendChild(fig);
+        img.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        const box = document.getElementById('imgLightbox');
+        expect(box === null || !box.classList.contains('on')).toBe(true);
     });
 });

@@ -127,13 +127,14 @@ function imgUrl(path) {
 }
 
 function imgThumb(item) {
-    // 缩略图——角标（包裹条目）/ 文件名（工具输入） + 点击新标签开原图；取图失败原位回落原始路径文本
+    // 缩略图——角标（包裹条目）/ 文件名（工具输入） + 点击开浮层大图（A459，取代旧「新标签开原图」）；取图失败原位回落原始路径文本
     var label = item.ref ? ('图片' + item.ref) : imgName(item.path);
     var fig = el('figure', 'chat-img');
+    // A459——原始路径随节点携带：浮层「定位」要用原件（href 是编码后的取图 URL，裸文件名分支已丢原路径）
+    fig.setAttribute('data-path', item.path);
     var url = imgUrl(item.path);
     var a = el('a');
     a.href = url;
-    a.target = '_blank';
     a.rel = 'noopener';
     var img = el('img');
     img.src = url;

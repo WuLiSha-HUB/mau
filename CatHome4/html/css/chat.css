@@ -458,13 +458,31 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-img-del:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
 .chat-img-loading { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
 .chat-img-err { color: var(--ch-warn); font-size: var(--ch-fs-tag); }
-/* A65 气泡内图片组——user 泡 / assistant 泡共用（缩略图 + 编号角标；点击新标签开原图） */
+/* A65 气泡内图片组——user 泡 / assistant 泡共用（缩略图 + 编号角标；点击开浮层大图——A459 后不再新标签打开） */
 .chat-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 /* A452（2026-12-14）——气泡内图组父项上限与子图上限对齐（140 → 168）：父项 140 会让 168 宽的图左右各外溢 14px，
    气泡 12px 内边距吸收后仍压住描边（真机实测 img 左缘 219 < 气泡左缘 220）；
    待发图片条（#chatImages）不受影响——其图上限 132/72 仍由基础 .chat-img / .chat-img img 规则约束 */
 .chat-imgs .chat-img { max-width: 168px; }
 .chat-imgs .chat-img img { max-height: 96px; max-width: 168px; }
+/* A459 图片查看器——浮层大图（全页收集 · ← → 切换 · 定位）。层级 10010：低于路径提示浮层 10020
+   （定位失败提示要压在其上）、高于桌宠 9999；按钮固定贴视口边缘——不随图宽变化出界 */
+.imgbox { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10010; display: none; align-items: center; justify-content: center; background: var(--ch-overlay); }
+.imgbox.on { display: flex; }
+.imgbox-stage { display: flex; align-items: center; justify-content: center; max-width: 92vw; max-height: 88vh; }
+.imgbox-img { display: block; max-width: 92vw; max-height: 88vh; border-radius: 4px; box-shadow: 0 8px 32px var(--ch-shadow-strong); background: var(--ch-bg-panel); }
+.imgbox-close { position: fixed; top: 14px; right: 18px; width: 32px; height: 32px; padding: 0; border: 1px solid var(--ch-line); border-radius: 50%; background: var(--ch-bg-panel); color: var(--ch-fg); font-size: var(--ch-fs-title); line-height: 1; cursor: pointer; }
+.imgbox-close:hover { border-color: var(--ch-focus); color: var(--ch-fg-strong); }
+.imgbox-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 40px; height: 64px; padding: 0; border: 1px solid var(--ch-line); border-radius: 8px; background: color-mix(in srgb, var(--ch-bg-panel) 82%, transparent); color: var(--ch-fg-strong); font-size: var(--ch-fs-title); line-height: 1; cursor: pointer; }
+.imgbox-nav:hover { border-color: var(--ch-focus); background: var(--ch-bg-panel); }
+.imgbox-nav.prev { left: 20px; }
+.imgbox-nav.next { right: 20px; }
+.imgbox-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: 80vw; padding: 6px 14px; border-radius: 14px; background: color-mix(in srgb, var(--ch-bg-panel) 88%, transparent); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.imgbox-count { color: var(--ch-fg-strong); }
+.imgbox-label { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imgbox-reveal { border: 1px solid var(--ch-line); border-radius: 10px; background: none; color: var(--ch-fg); padding: 2px 10px; font-family: inherit; font-size: var(--ch-fs-tag); cursor: pointer; }
+.imgbox-reveal:hover:not(:disabled) { border-color: var(--ch-focus); color: var(--ch-fg-strong); }
+.imgbox-reveal:disabled { opacity: 0.45; cursor: default; }
 .chat-user-text { white-space: pre-wrap; }
 /* M4c Note——输入区上方按钮行（不占布局）+ 点击展开气泡区域（popover 贴按钮上方；再点按钮/点外部收起——高度变化零影响聊天区） */
 /* 2026-09-17：横向排布——Note 气泡 + 跳底按钮并排（popover 仍贴 wrap 上方居中） */
