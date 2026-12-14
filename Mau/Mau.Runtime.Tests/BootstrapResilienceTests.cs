@@ -33,9 +33,10 @@ namespace Mau.Runtime.Tests
                     Directory.Delete(root, true);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // 清理失败不影响断言
+                // 清理失败不影响断言（失败必须可见——记账出声）
+                LogStore.Add("Mau", 2, "测试临时目录清理失败: " + root + " | " + ex.Message, "TEST");
             }
         }
 

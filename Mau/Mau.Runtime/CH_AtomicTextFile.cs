@@ -118,9 +118,10 @@ namespace Mau.Runtime
             {
                 File.Copy(fullPath, fullPath + ".broken-" + stamp, false);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // 隔离是尽力动作，失败不阻断读取降级
+                // 隔离是尽力动作，失败不阻断读取降级（失败必须可见——记账出声）
+                LogStore.Add("Mau", 2, "坏原文隔离失败（继续降级读取）: " + fullPath + " | " + ex.Message, "FILE");
             }
             string backupPath = fullPath + LastSuffix;
             if (!File.Exists(backupPath))
@@ -170,9 +171,10 @@ namespace Mau.Runtime
                     {
                         File.Delete(recoveryPath);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
-                        // 临时文件清理失败不影响结果
+                        // 临时文件清理失败不影响结果（失败必须可见——记账出声）
+                        LogStore.Add("Mau", 2, "回滚临时文件清理失败: " + recoveryPath + " | " + ex.Message, "FILE");
                     }
                 }
             }
