@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading.Tasks;
 using System.IO;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -20,9 +21,9 @@ namespace CatHome4.Admin
         /// </summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <returns>200 已定位 / 400 参数非法 / 403 根外 / 404 不存在 / 501 平台不支持</returns>
-        internal static IResult HandlePathsReveal(HttpContext ctx)
+        internal static async Task<IResult> HandlePathsReveal(HttpContext ctx)
         {
-            string path = ReadPathField(ctx);
+            string path = await ReadPathField(ctx);
             if (path.Length == 0)
             {
                 return Results.Json(new { ok = false, code = "BAD_ARGS" }, statusCode: 400);
@@ -34,8 +35,36 @@ namespace CatHome4.Admin
                 LogStore.Add("CatHome4", 2, "路径定位失败：工作区配置不可用", "CHAT");
                 return Results.Json(new { ok = false, code = "NO_WORKSPACE" }, statusCode: 500);
             }
-            // 复用唯一路径归一化实现（含根归属 + 重解析点边界）；recycleRoot 仅写面使用，这里不参与
-            string recycleRoot = Path.Combine(_dataRoot, "Data", "CatTemp", "fs_recycle");
+            // 复用唯一路径归一化实现（含根归属 + 重解析点边界）
+            // 回收站基底——语义对齐 Program.Resolve.WorkspaceRecycleRoot（数据根在根内且可写 → 数据根；否则首个可写根；兜底数据根）
+            // 🔴 构造期对回收站走写语义（FileSystemService 构造内 Resolve(recycleRoot, true)）——基底必须可写：
+            //    直接拼 _dataRoot\Data 会落在只读 data 根内（T30 第二层：端点恒 403 OUT_OF_ROOT）
+            string recycleBase = "";
+            for (int i = 0; i < ws.Roots.Length; i = i + 1)
+            {
+                WorkspaceConfig.RootEntry rootEntry = ws.Roots[i];
+                if (rootEntry.Writable && string.Equals(rootEntry.Path, _dataRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    recycleBase = rootEntry.Path;
+                    break;
+                }
+            }
+            if (recycleBase.Length == 0)
+            {
+                for (int i = 0; i < ws.Roots.Length; i = i + 1)
+                {
+                    if (ws.Roots[i].Writable)
+                    {
+                        recycleBase = ws.Roots[i].Path;
+                        break;
+                    }
+                }
+            }
+            if (recycleBase.Length == 0)
+            {
+                recycleBase = _dataRoot;
+            }
+            string recycleRoot = Path.Combine(recycleBase, "CatTemp", "fs_recycle");
             string full = "";
             try
             {
@@ -73,15 +102,12 @@ namespace CatHome4.Admin
         /// </summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <returns>路径原文（空串 = 参数非法）</returns>
-        private static string ReadPathField(HttpContext ctx)
+        private static async Task<string> ReadPathField(HttpContext ctx)
         {
             string raw = "";
             try
             {
-                using (StreamReader reader = new StreamReader(ctx.Request.Body))
-                {
-                    raw = reader.ReadToEnd();
-                }
+                raw = await ReadBodyText(ctx);
             }
             catch (Exception ex)
             {

@@ -144,5 +144,13 @@ namespace CatHome4.Core.Tests
                 Assert.False(tail, "残留引号 key=" + k);
             }
         }
+        /// <summary>中文双引号句内紧邻——两个引号包裹路径无空格分隔时各自成立（不吞并后续文本）。</summary>
+        [Fact]
+        public void BuildLinks_ChineseQuotesAdjacent_NoSwallow()
+        {
+            Dictionary<string, object> links = CH4.ChatPathLinker.BuildLinks("见\u201ctroot:a.css\u201d与\u201ctroot:sub\u201d两处。", _catKey);
+            Assert.True(links.ContainsKey("troot:a.css"), "第一个中文引号形态未命中；实际 keys=" + string.Join(" | ", links.Keys));
+            Assert.True(links.ContainsKey("troot:sub"), "第二个中文引号形态未命中；实际 keys=" + string.Join(" | ", links.Keys));
+        }
     }
 }

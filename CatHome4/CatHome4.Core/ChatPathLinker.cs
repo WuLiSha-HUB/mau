@@ -18,7 +18,7 @@ namespace CH4
         private const string TailTrimChars = ".,;:!?)]}>，。；：！？）】」』》、”’";
 
         /// <summary>路径字符类排除集——空白、尖括号、竖线、星号、问号与全部引号（含中文引号 / 书名号）</summary>
-        private const string PathStopClass = "\\s\"'`<>|*?��‘’「」『』《》";
+        private const string PathStopClass = "\\s\"'`<>|*?\u201C\u201D‘’「」『』《》";
 
         /// <summary>Windows 绝对路径——盘符 + 分隔符起头</summary>
         private static readonly Regex WinAbsPattern = new Regex(
@@ -57,34 +57,43 @@ namespace CH4
             {
                 return links;
             }
-            FileSystemService fs = ToolCatContext.ResolveCatFileSystem(catKey);
-            if (fs == null)
+            try
             {
-                LogStore.Add("CatHome4", 2, "路径标注跳过：猫级文件系统未注册 | " + catKey, "CHAT");
-                return links;
-            }
-            Dictionary<string, string> roots = fs.DescribeRoots();
-            if (roots == null || roots.Count == 0)
-            {
-                return links;
-            }
-            List<string> candidates = CollectCandidates(text, roots);
-            for (int i = 0; i < candidates.Count; i = i + 1)
-            {
-                string cand = candidates[i];
-                if (links.ContainsKey(cand))
+                FileSystemService fs = ToolCatContext.ResolveCatFileSystem(catKey);
+                if (fs == null)
                 {
-                    continue;
+                    LogStore.Add("CatHome4", 2, "路径标注跳过：猫级文件系统未注册 | " + catKey, "CHAT");
+                    return links;
                 }
-                string resolved = "";
-                string kind = "";
-                if (TryAccept(fs, cand, out resolved, out kind))
+                Dictionary<string, string> roots = fs.DescribeRoots();
+                if (roots == null || roots.Count == 0)
                 {
-                    Dictionary<string, string> item = new Dictionary<string, string>();
-                    item["resolved"] = resolved;
-                    item["kind"] = kind;
-                    links[cand] = item;
+                    LogStore.Add("CatHome4", 2, "路径标注跳过：猫级根表为空 | " + catKey, "CHAT");
+                    return links;
                 }
+                List<string> candidates = CollectCandidates(text, roots);
+                for (int i = 0; i < candidates.Count; i = i + 1)
+                {
+                    string cand = candidates[i];
+                    if (links.ContainsKey(cand))
+                    {
+                        continue;
+                    }
+                    string resolved = "";
+                    string kind = "";
+                    if (TryAccept(fs, cand, out resolved, out kind))
+                    {
+                        Dictionary<string, string> item = new Dictionary<string, string>();
+                        item["resolved"] = resolved;
+                        item["kind"] = kind;
+                        links[cand] = item;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                links.Clear();
+                LogStore.Add("CatHome4", 2, "路径标注失败（本块不带 links）| " + ex.Message, "CHAT");
             }
             return links;
         }
