@@ -51,6 +51,7 @@ mau proj corpus/ch4/<组>/<组>.mauproj -o public/src/<组> --build
 
 > 不可热重载面：宿主程序集 dll 被 ALC 持锁——必须走部署链 + 重启。
 > 新增工具组**首次上线**走 `mau-setup`（prepare）+ 重启；`host-reload` 只做已注册组的替换。
+> **回执判读：** `ok=true` 才是换载实锤（`ok=false` = 未换载）；组加载双败会被登记为不可用，之后调用该组工具直接报 `GROUP_UNAVAILABLE`，修好后重 reload 即清除。
 
 ## 写语料硬约束（高频三条）
 

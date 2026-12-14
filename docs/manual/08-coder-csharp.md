@@ -50,7 +50,7 @@
 
 **cs-* 铁律：** 修改前先读（`cs-read`）· 每步改完立即 `cs-check` + `cs-build` · 裁决以 `cs-build` 为准 · 写操作串行单发 · 改方法体优先 `cs-patch`（只支持方法 / 构造函数体）· 行级与结构级走 `text-*` · 项目有残留编译错先修错误再改 · 被拒参数是保护（改参数不绕行）。
 
-**TypeScript 同构：** 同样的读 / 改 / 验节奏换 `ts-*`（`ts-read` → `ts-patch` → `ts-check`），工程口径以 `tsconfig` 为准（`ts-info` 可查生效档位）。
+**TypeScript / Python 同构：** 同样的读 / 改 / 验节奏——TS 换 `ts-*`（`ts-read` → `ts-patch` → `ts-check`），工程口径以 `tsconfig` 为准（`ts-info` 可查生效档位）；Python 换 `py-*`（`py-read` → `py-patch` → `py-check` + `py-lint`），另有执行面 `py-run`（同步）/ `py-run-async`（异步任务）跑脚本。
 
 ## 编码规范要点
 
@@ -97,7 +97,7 @@
 | `mau verify <file.mau>` | 语料全链检查 |
 | `mau proj <组>.mauproj -o <dir> --build` | 组翻译 + 出 dll |
 | `mau bricks index --update` | 积木索引重建（唯一写入通道） |
-| `SetUp.exe prepare` · `SetUp.exe deploy <目录>` | 仓库内重建 / 发布正式实例 |
+| `SetUp.exe prepare` · `SetUp.exe deploy <目录>` · `SetUp.exe sync-html` | 仓库内重建 / 发布正式实例 / 前端静态资源同步 |
 | `CatHome4.exe --run "<指令>"` | CLI 全链（脚本化跑测） |
 
 ## 仓库约定
@@ -111,6 +111,6 @@
 
 ## 进阶：减少上下文膨胀（timeback）
 
-改码 / 编译 / 跑测的过程输出（编译日志、报错栈、测试流水）体量大且用完即弃——**预期串接 ≥3 次工具调用才收口**的环节，开一个 `code_write` 作用域在其中完成读 / 改 / 编译 / 跑测，收回时只带回「变更位置 + 可复跑跑测」，过程输出留在域内销毁。审查取证（读码 / 查引用）走 `code_review` 域，网页 / 看图走 `browser_vision` / `image_vision` 域。
+改码 / 编译 / 跑测的过程输出（编译日志、报错栈、测试流水）体量大且用完即弃——**预期串接 ≥3 次工具调用才收口**的环节，开一个 `code_write` 作用域在其中完成读 / 改 / 编译 / 跑测，收回时只带回「变更位置 + 可复跑跑测」，过程输出留在域内销毁。审查取证（读码 / 查引用）走 `code_review` 域（C# / TS / Python 三栈），网页 / 看图走 `browser_vision` / `image_vision` 域；`py-run` 视为写面（只在 `code_write` 域可用）。
 
 > 收域后**必按变更位置回读**（未回读 = 本域未闭合）。

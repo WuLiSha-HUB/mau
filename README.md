@@ -22,7 +22,7 @@
 | **多通道** | 浏览器面板 · QQ（@ 收信 / 群留档 / 主动发言）· HTTP 通道（外部程序注入 / 群播报） |
 | **自我成长** | 业务逻辑用自研方言 Mau 表达，改完热重载即生效，不重启 |
 
-**技术栈：** C# / .NET 10（跨 Windows 与 Linux）· 直连 LLM API（自填端点与密钥，无中间平台）· Roslyn / TS 语法树工具 · 原生 HTML / JS / CSS（零框架）· 自研方言 Mau 表达全部业务。
+**技术栈：** C# / .NET 10（跨 Windows 与 Linux）· 直连 LLM API（自填端点与密钥，无中间平台）· Roslyn / TS / Python 语法树与静态分析工具 · 原生 HTML / JS / CSS（零框架）· 自研方言 Mau 表达全部业务。
 
 ---
 
@@ -76,6 +76,7 @@ C:\MauTest\MauOut\CatHome4.exe       # ③ 双击启动（宿主常驻托盘）
 | 语料 `.mau` / 积木 | 组翻译 + 热重载（**零重启**） |
 | 宿主程序集 `CatHome4.*` / `Mau.Runtime` | 部署链 + 重启（热重载无效） |
 | 前端 `html/**` | `SetUp.exe sync-html` —— 刷新即生效 |
+| 外围脚本 `tools/**`（py / node / 部署脚本） | 改即生效、无编译链；常驻服务随宿主启停 |
 
 | 我要… | 去哪 |
 |:--|:--|

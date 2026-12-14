@@ -9,7 +9,7 @@
   <PropertyGroup>
     <Deterministic>true</Deterministic>
     <LangVersion>latest</LangVersion>
-    <Version>2.0.367</Version>
+    <Version>2.0.368</Version>
   </PropertyGroup>
 
 </Project>

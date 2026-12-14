@@ -1,7 +1,7 @@
 ﻿# CatHome4 用户手册
 
 > 面向**使用者**与**接手改造者**的能力全景与基础用法——读完即可上手。
-> 对应版本：**2.0.334** · 仓库：`mau`（Gitee `wu_lisha/mau`，GitHub 镜像 `WuLiSha-HUB/mau`）
+> 对应版本：**2.0.368** · 仓库：`mau`（Gitee `wu_lisha/mau`，GitHub 镜像 `WuLiSha-HUB/mau`）
 
 ---
 
