@@ -460,6 +460,10 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-img-err { color: var(--ch-warn); font-size: var(--ch-fs-tag); }
 /* A65 气泡内图片组——user 泡 / assistant 泡共用（缩略图 + 编号角标；点击新标签开原图） */
 .chat-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+/* A452（2026-12-14）——气泡内图组父项上限与子图上限对齐（140 → 168）：父项 140 会让 168 宽的图左右各外溢 14px，
+   气泡 12px 内边距吸收后仍压住描边（真机实测 img 左缘 219 < 气泡左缘 220）；
+   待发图片条（#chatImages）不受影响——其图上限 132/72 仍由基础 .chat-img / .chat-img img 规则约束 */
+.chat-imgs .chat-img { max-width: 168px; }
 .chat-imgs .chat-img img { max-height: 96px; max-width: 168px; }
 .chat-user-text { white-space: pre-wrap; }
 /* M4c Note——输入区上方按钮行（不占布局）+ 点击展开气泡区域（popover 贴按钮上方；再点按钮/点外部收起——高度变化零影响聊天区） */
@@ -611,6 +615,22 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-bubble .md-block .md-copy-btn.done::after { display: block; }
 .chat-bubble .md-block .md-copy:hover .md-copy-btn { opacity: 1; }
 .chat-bubble .md-block .md-copy-btn:hover { background: var(--ch-hover-overlay); color: var(--ch-fg-strong); }
+
+/* A453 对话内路径节点（2026-12-14）——reply 文本内可达路径与 http(s) 链接
+   路径 = 前置复制按钮 + 链接（点链接在文件管理器中定位、点按钮复制绝对路径；A453 莎裁不做配置开关）
+   路径与 URL 同款描边下划线（静态虚线、hover 实线） */
+.chat-bubble .md-block a.md-path,
+.chat-bubble .md-block a.md-url { color: var(--ch-state-reply); text-decoration: none; cursor: pointer; border-bottom: 1px dashed color-mix(in srgb, var(--ch-state-reply) 45%, transparent); }
+.chat-bubble .md-block a.md-path:hover,
+.chat-bubble .md-block a.md-url:hover { border-bottom-color: var(--ch-state-reply); }
+/* 路径节点包裹层与前置复制按钮——按钮常显低透明度、hover 提亮；图标随 currentColor */
+.chat-bubble .md-block .md-path-wrap { display: inline-flex; align-items: baseline; gap: 2px; }
+.chat-bubble .md-block .md-path-copy { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; padding: 0; border: none; border-radius: 3px; background: none; color: var(--ch-fg-muted); cursor: pointer; vertical-align: -2px; opacity: 0.5; transition: opacity 0.15s, background 0.15s; }
+.chat-bubble .md-block .md-path-copy:hover { opacity: 1; background: var(--ch-hover-overlay); color: var(--ch-fg-strong); }
+.chat-bubble .md-block .md-path-copy svg { display: block; }
+/* 路径提示浮层（paths.js pathToast）——底部居中，2 秒自隐（不引入新块型） */
+.path-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 10020; max-width: 70vw; padding: 6px 14px; border-radius: 14px; background: var(--ch-note-bg); border: 1px solid var(--ch-note-line); color: var(--ch-note-fg); font-size: var(--ch-fs-tag); box-shadow: 0 2px 8px var(--ch-shadow-soft); opacity: 0; pointer-events: none; transition: opacity 0.2s; word-break: break-all; }
+.path-toast.on { opacity: 1; }
 
 /* ============ P6b 节点操作条——text 块底部回滚按钮（⟲ + 悬浮提示） ============ */
 /* 2026-10-06 复归：A167 重构时随 text 件剥离丢失——引擎与指令面（session.rollback）一直在 */

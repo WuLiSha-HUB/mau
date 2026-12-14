@@ -81,6 +81,10 @@ namespace CatHome4.Http
             {
                 return false;
             }
+            if (string.Equals(path, "/api/v1/paths/reveal", StringComparison.Ordinal))
+            {
+                return false;
+            }
             if (path.StartsWith("/api/v1/cache-image/", StringComparison.Ordinal))
             {
                 return false;

@@ -421,7 +421,8 @@ namespace CH4
         /// <param name="m">真实前文消息</param>
         /// <param name="msgIndex">真实前文消息索引（条目业务定位字段）</param>
         /// <param name="reasonDurMs">思考用时（毫秒；-1 = 未记录——载入顶尾补差等无实时数据路径）</param>
-        public void OnAssistantText(LlmMessage m, int msgIndex, long reasonDurMs = -1)
+        /// <param name="catKey">猫 key——可达路径标注的根表来源（空串 = 不标注；载入补差等无会话上下文路径）</param>
+        public void OnAssistantText(LlmMessage m, int msgIndex, long reasonDurMs = -1, string catKey = "")
         {
             // A158 期三——纯文本轮的思考段落条目（工具轮走 OnAssistantToolCalls；缺此路径思考内容在持久区丢失）
             string reasoning = m.ReasoningContent ?? "";
@@ -430,7 +431,14 @@ namespace CH4
                 Append(m, "reason", ViewCardPayload.BuildReason(reasoning, reasonDurMs), msgIndex);
             }
             Dictionary<string, object> payload = new Dictionary<string, object>();
-            payload["text"] = m.Content ?? "";
+            string text = m.Content ?? "";
+            payload["text"] = text;
+            // A453——可达路径标注：内核判定（猫级根表 + 存在性），只把可达项写进载荷；无命中 / 判定不可用 → 不带字段
+            Dictionary<string, object> links = ChatPathLinker.BuildLinks(text, catKey);
+            if (links.Count > 0)
+            {
+                payload["links"] = links;
+            }
             Append(m, "text", payload, msgIndex);
         }
 

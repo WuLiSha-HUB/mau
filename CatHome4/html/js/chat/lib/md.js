@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════
 
 // 行内标记扫描正则——** 优先于 *（交替顺序即优先级）；g 标志 + lastIndex 手动控制（递归重入安全：每轮重设）
-var MD_INLINE_MARK = /(\*\*|\*|`)/g;
+var MD_INLINE_MARK = /(\*\*|\*|`|\[)/g;
 
 function mdEscapeHtml(s) {
     // 文本安全转义——MD 渲染唯一转义入口（XSS 防御：所有用户文本必须先过此函数）
@@ -19,8 +19,85 @@ function mdEscapeAttr(s) {
     return mdEscapeHtml(s).replace(/\n/g, '&#10;');
 }
 
+// ── A453 链接层（2026-12-14）——reply 文本内的可达路径与 http(s) 链接 ─────────
+// links = 内核判定的可达路径映射（payload.links：key = 原文片段 → {resolved, kind}）。
+// 只在 mdParseInline 的纯文本分支生效——`<code>` / `<pre>` 天然不经过本层（代码区自动排除）。
+var MD_LINKS = null;
+
+var MD_URL_RE = /https?:\/\/[^\s<>"]+/g;
+
+// 复制按钮图标——内联 SVG 双框（与 MD 块复制按钮同族；走 currentColor 取色）
+var MD_PATH_COPY_ICON = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M3 10.5V3.5a1 1 0 0 1 1-1h7"/></svg>';
+
+function mdPathAnchor(label, info) {
+    // 裸路径片段——文本自动识别命中（走同一节点构造；label 走转义）
+    return mdPathNode(mdEscapeHtml(label), label, info);
+}
+
+function mdUrlAnchor(url) {
+    // 外部链接——新标签打开（noopener 防 window.opener 回流）
+    return '<a class="md-url" href="' + mdEscapeAttr(url) + '" target="_blank" rel="noopener">' + mdEscapeHtml(url) + '</a>';
+}
+
+function mdHitsOverlap(hits, s, e) {
+    // 区间重叠判定——URL 区间优先占用，路径命中不切开 URL
+    for (var i = 0; i < hits.length; i = i + 1) {
+        if (s < hits[i].e && e > hits[i].s) { return true; }
+    }
+    return false;
+}
+
+function mdLinkify(plain) {
+    // 纯文本 → HTML：http(s) 链接与可达路径生成 <a>，其余走转义；无命中直接转义返回
+    var text = String(plain);
+    var hits = [];
+    MD_URL_RE.lastIndex = 0;
+    var m = MD_URL_RE.exec(text);
+    while (m !== null) {
+        var url = m[0];
+        while (url.length > 0 && ").,;:!?）】".indexOf(url[url.length - 1]) >= 0) {
+            url = url.substring(0, url.length - 1);
+        }
+        if (url.length > 0 && !mdHitsOverlap(hits, m.index, m.index + url.length)) {
+            hits.push({ s: m.index, e: m.index + url.length, html: mdUrlAnchor(url) });
+        }
+        m = MD_URL_RE.exec(text);
+    }
+    var keys = [];
+    if (MD_LINKS) {
+        for (var k in MD_LINKS) {
+            if (Object.prototype.hasOwnProperty.call(MD_LINKS, k) && k.length > 0) { keys.push(k); }
+        }
+        keys.sort(function (a, b) { return b.length - a.length; });
+    }
+    var i;
+    for (i = 0; i < keys.length; i = i + 1) {
+        var key = keys[i];
+        var from = 0;
+        while (from <= text.length - key.length) {
+            var at = text.indexOf(key, from);
+            if (at < 0) { break; }
+            if (!mdHitsOverlap(hits, at, at + key.length)) {
+                hits.push({ s: at, e: at + key.length, html: mdPathAnchor(key, MD_LINKS[key]) });
+            }
+            from = at + key.length;
+        }
+    }
+    if (hits.length === 0) { return mdEscapeHtml(text); }
+    hits.sort(function (a, b) { return a.s - b.s; });
+    var out = '';
+    var pos = 0;
+    for (i = 0; i < hits.length; i = i + 1) {
+        if (hits[i].s > pos) { out += mdEscapeHtml(text.substring(pos, hits[i].s)); }
+        out += hits[i].html;
+        pos = hits[i].e;
+    }
+    if (pos < text.length) { out += mdEscapeHtml(text.substring(pos)); }
+    return out;
+}
+
 function mdParseInline(text) {
-    // 行内解析——**粗体** / *斜体* / `代码`；未闭合标记按原文输出；内层递归（粗体内可含代码）
+    // 行内解析——**粗体** / *斜体* / `代码` / [文本](目标)；未闭合标记按原文输出；内层递归（粗体内可含代码）
     var out = '';
     var pos = 0;
     var n = text.length;
@@ -31,16 +108,28 @@ function mdParseInline(text) {
         var next = (m === null) ? -1 : m.index;
         var kind = (m === null) ? '' : m[1];
         if (next < 0) {
-            out += mdEscapeHtml(text.substring(pos));
+            out += mdLinkify(text.substring(pos));
             break;
         }
         if (next > pos) {
-            out += mdEscapeHtml(text.substring(pos, next));
+            out += mdLinkify(text.substring(pos, next));
+        }
+        // 链接语法——[文本](目标)：构成合法形态出节点；否则 [ 按普通字符输出、位置前进一位（[systemauto] 等不受影响）
+        if (kind === '[') {
+            var link = mdParseLink(text, next);
+            if (link !== null) {
+                out += link.html;
+                pos = link.end;
+                continue;
+            }
+            out += mdEscapeHtml('[');
+            pos = next + 1;
+            continue;
         }
         var end = text.indexOf(kind, next + kind.length);
         if (end < 0) {
             // 未闭合标记——从标记处原样输出（前缀 [pos,next) 已输出；从 pos 重出会重复文本）
-            out += mdEscapeHtml(text.substring(next));
+            out += mdLinkify(text.substring(next));
             break;
         }
         var inner = text.substring(next + kind.length, end);
@@ -54,6 +143,47 @@ function mdParseInline(text) {
         pos = end + kind.length;
     }
     return out;
+}
+
+function mdParseLink(text, start) {
+    // 行内链接解析——`[文本](目标)`；不构成合法形态返回 null（调用方按原文本处理）
+    // 目标允许 <> 包裹（含空格的路径）；空目标 / 未闭合一律 null
+    var close = text.indexOf(']', start + 1);
+    if (close < 0) { return null; }
+    if (text.charAt(close + 1) !== '(') { return null; }
+    var end = text.indexOf(')', close + 2);
+    if (end < 0) { return null; }
+    var label = text.substring(start + 1, close);
+    var target = text.substring(close + 2, end).trim();
+    if (target.length > 1 && target.charAt(0) === '<' && target.charAt(target.length - 1) === '>') {
+        target = target.substring(1, target.length - 1).trim();
+    }
+    if (target.length === 0) { return null; }
+    var html = mdLinkHtml(label, target);
+    if (html === null) { return null; }
+    return { html: html, end: end + 1 };
+}
+
+function mdLinkHtml(label, target) {
+    // 链接目标分派——http(s) 出外链；本地路径只在可达映射内出路径节点（内核判定为准）；其余不支持 → null（按原文本）
+    var inner = mdParseInline(label);
+    if (/^https?:\/\//i.test(target)) {
+        return '<a class="md-url" href="' + mdEscapeAttr(target) + '" target="_blank" rel="noopener">' + inner + '</a>';
+    }
+    if (MD_LINKS) {
+        var info = MD_LINKS[target];
+        if (info) {
+            return mdPathNode(inner, target, info);
+        }
+    }
+    return null;
+}
+
+function mdPathNode(labelHtml, label, info) {
+    // 路径节点——前置复制按钮 + 链接（labelHtml = 已渲染的显示文本；label = data-path 原文）
+    var resolved = (info && typeof info.resolved === 'string') ? info.resolved : '';
+    var kind = (info && typeof info.kind === 'string') ? info.kind : 'file';
+    return '<span class="md-path-wrap"><button type="button" class="md-path-copy" data-resolved="' + mdEscapeAttr(resolved) + '" title="复制路径：' + mdEscapeAttr(resolved) + '">' + MD_PATH_COPY_ICON + '</button><a class="md-path" data-path="' + mdEscapeAttr(label) + '" data-resolved="' + mdEscapeAttr(resolved) + '" data-kind="' + mdEscapeAttr(kind) + '" title="' + mdEscapeAttr(resolved) + '">' + labelHtml + '</a></span>';
 }
 
 function mdIsTableSep(line) {
@@ -123,10 +253,13 @@ function mdRenderTable(rows, hasHeader) {
     return html;
 }
 
-function mdToHtml(md) {
+function mdToHtml(md, links) {
     // 主入口——MD 文本 → 受控 HTML 字符串。空输入返回空串。
     // 分块策略：逐行扫描 + 收集器缓冲（表格/列表/段落按类型聚合，遇新块或空行 flush）
-    if (!md) { return ''; }
+    // A453——links = 内核判定的可达路径映射（可选；缺省沿用外层上下文——```markdown 递归块同源）
+    var prevLinks = MD_LINKS;
+    if (links && typeof links === 'object') { MD_LINKS = links; }
+    if (!md) { MD_LINKS = prevLinks; return ''; }
     var lines = String(md).replace(/\r\n/g, '\n').replace(/\t/g, '    ').split('\n');
     var out = [];
     var i = 0;
@@ -280,5 +413,6 @@ function mdToHtml(md) {
     if (inCode) {
         out.push('<div class="md-copy"><pre><code>' + mdEscapeHtml(codeBuf.join('\n')) + '</code></pre></div>');
     }
+    MD_LINKS = prevLinks;
     return out.join('\n');
 }

@@ -64,5 +64,37 @@ namespace CatHome4.Platform.Windows
                 LogStore.Add("CatHome4", 2, "打开链接失败：" + url + "——" + ex.Message, "SHELL");
             }
         }
+
+        /// <summary>
+        /// 在文件管理器中定位文件 / 打开目录——只定位不执行（不运行目标文件）。
+        /// </summary>
+        /// <param name="path">目标路径（空串 / 不存在返回 false）</param>
+        /// <returns>true = 已发起定位</returns>
+        public bool RevealPath(string path)
+        {
+            if (path == null || path.Length == 0)
+            {
+                return false;
+            }
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Process.Start("explorer.exe", path);
+                    return true;
+                }
+                if (File.Exists(path))
+                {
+                    Process.Start("explorer.exe", "/select,\"" + path + "\"");
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                LogStore.Add("CatHome4", 2, "定位路径失败：" + path + " | " + ex.Message, "SHELL");
+                return false;
+            }
+        }
     }
 }

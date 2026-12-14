@@ -445,6 +445,16 @@ namespace CatHome4.Admin
         {
             RegisterChatImageRoutes(sink);
             RegisterChatAudioRoutes(sink);
+            RegisterChatPathRoutes(sink);
+        }
+
+        /// <summary>
+        /// 路径定位路由注册——对话页（A453：reply 内可达路径「在文件管理器中定位」）。
+        /// </summary>
+        /// <param name="sink">HTTP 路由注册面</param>
+        internal static void RegisterChatPathRoutes(IHttpRouteSink sink)
+        {
+            sink.MapPost("/api/v1/paths/reveal", (Delegate)HandlePathsReveal);
         }
 
         /// <summary>

@@ -2439,7 +2439,7 @@ namespace CH4
                 LoopTiming.Accumulate("cs.done.append", ElapsedMsSince(textTicks));
                 NoteTimebackEvent();
                 textTicks = Stopwatch.GetTimestamp();
-                _viewStore.OnAssistantText(LastMessage(), _context.GetMessageCount() - 1, TakeReasonDuration());
+                _viewStore.OnAssistantText(LastMessage(), _context.GetMessageCount() - 1, TakeReasonDuration(), _catKey);
                 LoopTiming.Accumulate("cs.done.view", ElapsedMsSince(textTicks));
                 // A196 临时区——本轮收尾写空态（内容已由持久区承载）
                 _viewBus.SetLive("empty", "");

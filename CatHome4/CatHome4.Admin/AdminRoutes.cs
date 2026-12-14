@@ -64,6 +64,9 @@ namespace CatHome4.Admin
             // [段8] 打开数据目录——前端按钮（explorer.exe 打开持久化 Data 目录）
             sink.MapPost("/api/v1/open-data-dir", (Delegate)AdminService.HandleOpenDataDir);
 
+            // [段8b] 路径定位——reply 文本内可达路径「在文件管理器中定位」（A453；只定位不执行）
+            sink.MapPost("/api/v1/paths/reveal", (Delegate)AdminService.HandlePathsReveal);
+
             // [段9] 对话图片附件——上传 + 取图（主端口注册；每猫 / majordomo 对话页走对话页注册面）
             sink.MapPost("/api/v1/chat-images", (Delegate)AdminService.HandleChatImagesUpload);
             sink.MapGet("/api/v1/cache-image/{**file}", (Delegate)AdminService.HandleCacheImageGet);

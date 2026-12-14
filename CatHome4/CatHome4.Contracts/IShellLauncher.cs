@@ -19,5 +19,12 @@
         /// </summary>
         /// <param name="url">目标地址（空串直接忽略）</param>
         void OpenUrl(string url);
+
+        /// <summary>
+        /// 在文件管理器中定位文件 / 打开目录（只定位不执行：不运行目标文件）。
+        /// </summary>
+        /// <param name="path">目标路径（空串 / 不存在直接忽略）</param>
+        /// <returns>true = 已发起定位；false = 未执行（路径不存在 / 平台无桌面）</returns>
+        bool RevealPath(string path);
     }
 }

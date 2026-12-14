@@ -101,6 +101,16 @@ namespace CatHome4.Platform.Linux
         }
 
         /// <summary>
+        /// 在文件管理器中定位文件——无桌面环境不提供（返回 false，调用方据此回 501）。
+        /// </summary>
+        /// <param name="path">目标路径</param>
+        /// <returns>恒 false（Linux 部署形态为无头服务器）</returns>
+        public bool RevealPath(string path)
+        {
+            return false;
+        }
+
+        /// <summary>
         /// 交 <c>xdg-open</c> 处理——失败只出声不抛（与 Windows 实现同口径：打开失败不改业务状态）。
         /// </summary>
         /// <param name="target">目录 / 文件 / URL</param>
