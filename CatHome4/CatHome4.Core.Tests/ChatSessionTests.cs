@@ -71,6 +71,12 @@ namespace CatHome4.Core.Tests
             /// <summary>流式窗口模拟——产 Text 后挂起等待此事件（A393 起无用户取消通道，放行只由测试置位；null=不挂起）</summary>
             public AutoResetEvent HoldStream;
 
+            /// <summary>A456——link 态挂起：请求已发出、首个语义增量帧未到（AutoResetEvent；null=不挂起；ct 取消即抛出）</summary>
+            public AutoResetEvent HoldLink;
+
+            /// <summary>A456——wait 态挂起：Retrying 事件后（重试退避；AutoResetEvent；null=不挂起；ct 取消即抛出）</summary>
+            public AutoResetEvent HoldWait;
+
             /// <summary>
             /// 流式对话——按队列返回工具调用或纯文本。
             /// </summary>
@@ -82,6 +88,14 @@ namespace CatHome4.Core.Tests
             public async IAsyncEnumerable<LlmStreamEvent> ChatStream(LlmMessage[] messages, ToolSpec[] tools, string userId = "", [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
             {
                 CallCount = CallCount + 1;
+                // A456——link 态挂起：模拟请求已发出、首个语义增量帧未到（ct 取消即中断）
+                if (HoldLink != null)
+                {
+                    while (!HoldLink.WaitOne(50))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                    }
+                }
                 // S2 错误注入——前 N 次调用产出 Error 事件（对应 Runtime 重试耗尽前/后两态）
                 if (CallCount <= FailTimes)
                 {
@@ -119,6 +133,14 @@ namespace CatHome4.Core.Tests
                 if (EmitRetry)
                 {
                     yield return new LlmStreamEvent(LlmStreamKind.Retrying, "RETRY|1/3|ERR|TRANSPORT|模拟网络抖动");
+                    // A456——wait 态挂起：模拟重试退避（ct 取消即中断）
+                    if (HoldWait != null)
+                    {
+                        while (!HoldWait.WaitOne(50))
+                        {
+                            ct.ThrowIfCancellationRequested();
+                        }
+                    }
                     // 运行态七态——退避结束、重发开始（真实 Runtime：退避后重发前产 RetryResume；2026-09-16）
                     yield return new LlmStreamEvent(LlmStreamKind.RetryResume, "");
                 }
@@ -1790,6 +1812,93 @@ namespace CatHome4.Core.Tests
             Assert.True(host.ViewEvents.TryGetValue("runState", out runStates));
             Assert.True(runStates.Count > 0);
             Assert.Equal("idle", runStates[runStates.Count - 1]);
+        }
+        /// <summary>
+        /// A456 停止扩 link 态——请求已发出、首个语义增量帧未到时点停止：直接中断本次 API 网络请求（视为未发出），
+        /// 本轮按 A393 同口径收尾（notice 上屏 · 不重发 · 无 error 气泡 · 请求计数回退）。
+        /// </summary>
+        [Fact]
+        public void Pause_WhileLink_AbortsRequestImmediately()
+        {
+            MockLlm llm = new MockLlm();
+            llm.ReplyText = "不该出现的回复";
+            llm.HoldLink = new AutoResetEvent(false);
+            MockHost host = new MockHost();
+            CH4.ChatSession session = CreateSession(llm);
+            session.AttachHost(host);
+            host.Session = session;
+            session.PostUserMessage("测试 link 态停止");
+            // 泵帧直到进入 link 态（后台请求已发出、挂起在 HoldLink——首个事件未产出）
+            string stateName = "";
+            for (int i = 0; i < 200; i = i + 1)
+            {
+                session.Pump();
+                Thread.Sleep(5);
+                int reqs;
+                session.GetRunState(out stateName, out reqs);
+                if (stateName == "link")
+                {
+                    break;
+                }
+            }
+            Assert.Equal("link", stateName);
+            Assert.False(session.IsIdle);
+            // link 态点停止——直接中断本次 API 网络请求
+            session.Pause();
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle);
+            // 请求只发过 1 次——中断即停，不重发不续传
+            Assert.Equal(1, llm.CallCount);
+            // notice 提示上屏（A393 同口径）
+            Assert.True(host.ViewEvents.ContainsKey("notice"));
+            // 无 error 气泡——非错误中止
+            Assert.False(host.ViewEvents.ContainsKey("error"));
+            // 视为未发出——roundsum requests 回退为 0
+            List<string> rsEvents;
+            Assert.True(host.ViewEvents.TryGetValue("roundsum", out rsEvents));
+            Assert.True(rsEvents.Count >= 1);
+            using (JsonDocument rd = JsonDocument.Parse(rsEvents[rsEvents.Count - 1]))
+            {
+                Assert.Equal(0, rd.RootElement.GetProperty("data").GetProperty("requests").GetInt64());
+            }
+        }
+        /// <summary>
+        /// A456 停止扩重试退避态（link 的变形）——Retrying 后退避中（wait 态）点停止：同样立即中断本次 API 请求。
+        /// </summary>
+        [Fact]
+        public void Pause_WhileRetryWait_AbortsRequestImmediately()
+        {
+            MockLlm llm = new MockLlm();
+            llm.ReplyText = "不该出现的回复";
+            llm.EmitRetry = true;
+            llm.HoldWait = new AutoResetEvent(false);
+            MockHost host = new MockHost();
+            CH4.ChatSession session = CreateSession(llm);
+            session.AttachHost(host);
+            host.Session = session;
+            session.PostUserMessage("测试 wait 态停止");
+            // 泵帧直到进入 wait 态（Retrying 已产、退避挂起在 HoldWait）
+            string stateName = "";
+            for (int i = 0; i < 200; i = i + 1)
+            {
+                session.Pump();
+                Thread.Sleep(5);
+                int reqs;
+                session.GetRunState(out stateName, out reqs);
+                if (stateName == "wait")
+                {
+                    break;
+                }
+            }
+            Assert.Equal("wait", stateName);
+            Assert.False(session.IsIdle);
+            // wait 态点停止——直接中断本次 API 网络请求
+            session.Pause();
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle);
+            Assert.Equal(1, llm.CallCount);
+            Assert.True(host.ViewEvents.ContainsKey("notice"));
+            Assert.False(host.ViewEvents.ContainsKey("error"));
         }
         /// <summary>
         /// P10 roundsum 重建归并——多轮会话重建后 GetBlocks 顺序：roundsum 位于所属轮末块之后、下一轮块之前

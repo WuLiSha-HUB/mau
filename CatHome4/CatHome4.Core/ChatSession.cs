@@ -231,9 +231,11 @@ namespace CH4
         /// <summary>STREAM_CLOSED 续传标志——SSE 流未以 [DONE] 结束时置位（PumpLlm 检查；续传后复位）</summary>
         private bool _streamClosedRetry;
 
-        // [段2b] 停止续推——抑制标志（A393：不再物理取消在途流，只在下次请求前拦下）
-        /// <summary>停止续推标志——HTTP 线程置位（volatile 跨线程可见）；主线程在下次发起 LLM 请求前消费：不发请求，本轮自然收尾并推 notice 气泡</summary>
+        // [段2b] 停止续推——抑制标志（A393）+ link 态直接中断本次请求（A456）
+        /// <summary>停止续推标志——HTTP 线程置位（volatile 跨线程可见）；主线程在下次发起 LLM 请求前消费：不发请求，本轮自然收尾并推 notice 气泡；link 态（含重试退避 wait 态）置位即直接中断在途请求（A456）</summary>
         private volatile bool _stopRequested;
+        /// <summary>本次请求取消源——A456：link 态（含重试退避 wait 态）停止时直接中断在途 API 请求（每次 LaunchLlm 重建）</summary>
+        private volatile System.Threading.CancellationTokenSource _llmCts;
         /// <summary>
         /// 继续请求标志——HTTP 线程置位（volatile 跨线程可见），主线程 Pump 消费（Idle 时启动继续轮）。
         /// </summary>
@@ -308,7 +310,7 @@ namespace CH4
         /// <summary>态字段锁——后台消费线程切态、主线程结算与读面（design-ch4-llm §2.1 线程安全）</summary>
         private readonly object _phaseLock = new object();
 
-        /// <summary>本轮 API 请求次数——每次 LaunchLlm 累加（含重试重发与空回复续传；= link 段数）</summary>
+        /// <summary>本轮 API 请求次数——每次 LaunchLlm 累加（含重试重发与空回复续传；= link 段数）；A456 停止中断的请求回退（视为未发出）</summary>
         private int _requestCount;
 
         /// <summary>运行态常量——空闲（本地·空转：轮未开始或收尾中；不计时——只作态名）</summary>
@@ -1127,8 +1129,9 @@ namespace CH4
         }
 
         /// <summary>
-        /// 停止续推——不打断在途请求与工具批，只抑制下一次 LLM 请求发起；本轮自然收尾并推 notice 气泡（A393）。
-        /// 线程安全：仅置位（volatile 标志跨线程可见）；消费在续推点（LaunchLlm 闸门）与轮末。
+        /// 停止续推——抑制下一次 LLM 请求发起，本轮自然收尾并推 notice 气泡（A393）。
+        /// A456：当前为 link 态（含重试退避 wait 态）时，直接中断本次 API 网络请求（视为未发出）；其余态不打断在途流与工具批。
+        /// 线程安全：置位 volatile 标志 + 取消本次请求取消源（跨线程可见）；消费在续推点（LaunchLlm 闸门）与轮末。
         /// </summary>
         public void Pause()
         {
@@ -1138,6 +1141,30 @@ namespace CH4
                 return;
             }
             _stopRequested = true;
+            // A456——link 态（含重试退避 wait 态）：直接中断本次 API 网络请求（视为未发出）
+            int kind;
+            lock (_phaseLock)
+            {
+                kind = _phaseKind;
+            }
+            if (kind == PhaseLink || kind == PhaseWait)
+            {
+                System.Threading.CancellationTokenSource cts = _llmCts;
+                if (cts != null)
+                {
+                    try
+                    {
+                        cts.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // 并发竞争：请求已结束、旧取消源已释放——停止标志已置位，闸门照常收尾
+                        LogStore.Add("CatHome4", 2, "停止中断未命中在途请求（取消源已释放）: cat=" + _catKey, "CHAT");
+                    }
+                }
+                LogStore.Add("CatHome4", 1, "收到停止指令——link 态：直接中断本次 API 请求（视为未发出）", "CHAT");
+                return;
+            }
             LogStore.Add("CatHome4", 1, "收到停止指令——本轮跑完后不再自动续推（可用继续按钮续推）", "CHAT");
         }
         /// <summary>
@@ -1594,9 +1621,17 @@ namespace CH4
             _reqBasePrompt = _usagePrompt;
             _reqBaseCompletion = _usageCompletion;
             _reqBaseCacheHit = _usageCacheHit;
+            // A456——本次请求取消源：link 态（含重试退避 wait 态）停止时直接中断在途请求（每次请求重建，旧源释放）
+            System.Threading.CancellationTokenSource prevCts = _llmCts;
+            System.Threading.CancellationTokenSource cts = new System.Threading.CancellationTokenSource();
+            _llmCts = cts;
+            if (prevCts != null)
+            {
+                prevCts.Dispose();
+            }
             System.Threading.Tasks.Task.Run(delegate
             {
-                _ = ConsumeLlmStream(messages);
+                _ = ConsumeLlmStream(messages, cts.Token);
             });
             _phase = ChatPhase.LlmRunning;
             _phaseFrames = 0;
@@ -1667,10 +1702,11 @@ namespace CH4
 
         /// <summary>
         /// 后台消费 LLM 流——写会话槽 + SSE 转发 + 结算行。Task.Run 执行——异常全兜底（错误可见性）。
-        /// A393 起**无外部取消通道**（用户中断路径退役）：令牌恒为 None，流只能自然结束或由 Runtime 超时/物理中断收场。
+        /// A456：令牌来自本次请求取消源——link 态（含重试退避 wait 态）停止时直接中断本次请求（视为未发出）；其余态无外部取消（A393 语义）。
         /// </summary>
         /// <param name="messages">消息序列</param>
-        private async System.Threading.Tasks.Task ConsumeLlmStream(LlmMessage[] messages)
+        /// <param name="ct">本次请求取消令牌（IsCancellationRequested 为真 = 用户停止中断）</param>
+        private async System.Threading.Tasks.Task ConsumeLlmStream(LlmMessage[] messages, System.Threading.CancellationToken ct)
         {
             try
             {
@@ -1678,7 +1714,7 @@ namespace CH4
                 StringBuilder text = new StringBuilder();
                 string toolCalls = "";
                 _finishReason = "";
-                await foreach (LlmStreamEvent ev in _llmRuntime.ChatStream(messages, _tools, ResolveCacheIsolationKey(), System.Threading.CancellationToken.None))
+                await foreach (LlmStreamEvent ev in _llmRuntime.ChatStream(messages, _tools, ResolveCacheIsolationKey(), ct))
                 {
                     if (ev.Kind == LlmStreamKind.Text)
                     {
@@ -1854,6 +1890,14 @@ namespace CH4
             }
             catch (System.OperationCanceledException ex)
             {
+                // A456 停止中断——link 态（含重试退避 wait 态）点停止：取消源已置位 → 视为本次请求未发出
+                // （不进错误/续传语义；请求计数回退，随后 LaunchLlm 闸门转 Done——收尾走 A393 同口径）
+                if (ct.IsCancellationRequested)
+                {
+                    _requestCount = _requestCount - 1;
+                    LogStore.Add("CatHome4", 1, "停止中断已生效——本次 API 请求已中断（视为未发出）: cat=" + _catKey, "CHAT");
+                    return;
+                }
                 // 超时兜底——HttpClient.Timeout（60s）抛 TaskCanceledException（OCE 子类）：取消 = 超时/物理中断 → 置位续传（不静默吞并）
                 _llmError = true;
                 _streamClosedRetry = true;
