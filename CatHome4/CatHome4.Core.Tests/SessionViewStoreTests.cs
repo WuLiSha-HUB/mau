@@ -755,5 +755,33 @@ namespace CatHome4.Core.Tests
             reloaded.Load();
             Assert.Equal(3, reloaded.GetBlocks().Length);
         }
+
+        // ── A457 双注入报告 ─────────────────────────
+
+        /// <summary>双注入报告——系统前文块在前、初始插入块在后；读回序保持</summary>
+        [Fact]
+        public void SetInjectReports_TwoBlocks_SystemThenInsert()
+        {
+            _store.SetInjectReports("{\"files\":[{\"file\":\"a.md\",\"status\":\"ok\"}]}", "{\"kind\":\"insert\",\"files\":[{\"file\":\"b.md\",\"status\":\"ok\"}]}");
+            List<string> list = _store.GetInjectReportList();
+            Assert.Equal(2, list.Count);
+            Assert.Contains("a.md", list[0]);
+            Assert.Contains("\"kind\":\"insert\"", list[1]);
+            CH4.SessionViewStore reloaded = new CH4.SessionViewStore(_path);
+            reloaded.Load();
+            List<string> back = reloaded.GetInjectReportList();
+            Assert.Equal(2, back.Count);
+            Assert.Contains("a.md", back[0]);
+            Assert.Contains("\"kind\":\"insert\"", back[1]);
+        }
+
+        /// <summary>双注入报告——insertJson 空时只出系统前文块（不出空块）</summary>
+        [Fact]
+        public void SetInjectReports_EmptyInsert_OnlySystemBlock()
+        {
+            _store.SetInjectReports("{\"files\":[]}", "");
+            Assert.Single(_store.GetInjectReportList());
+        }
+
     }
 }

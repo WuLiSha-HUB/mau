@@ -25,6 +25,15 @@ namespace CatHome4.Admin
         /// <summary>注入清单——session.new 重注入用</summary>
         public string[] InjectList;
 
+        /// <summary>初始插入清单——session.new 重注入用（A457）</summary>
+        public string[] InsertList;
+
+        /// <summary>新会话初始化请求开关——session.new 用（A458）</summary>
+        public bool InitRequest;
+
+        /// <summary>新会话初始化请求文本——session.new 用（A458）</summary>
+        public string InitRequestText;
+
         /// <summary>工具声明面——session.new 重注入用</summary>
         public ToolSpec[] ToolSpecs;
 
@@ -185,6 +194,9 @@ namespace CatHome4.Admin
             target.Session = _chatBridge.DefaultSession;
             target.Persona = _chatBridge.DefaultPersona;
             target.InjectList = _chatBridge.DefaultInjectList;
+            target.InsertList = _chatBridge.DefaultInsertList;
+            target.InitRequest = _chatBridge.DefaultInitRequest;
+            target.InitRequestText = _chatBridge.DefaultInitRequestText;
             target.ToolSpecs = _chatBridge.DefaultToolSpecs;
             target.LocalCatControl = false;
             target.MainEntry = true;
@@ -215,6 +227,9 @@ namespace CatHome4.Admin
             target.Session = cat.Session;
             target.Persona = cat.Persona;
             target.InjectList = cat.InjectList;
+            target.InsertList = cat.InsertList;
+            target.InitRequest = cat.InitRequest;
+            target.InitRequestText = cat.InitRequestText;
             target.ToolSpecs = cat.ToolSpecs;
             target.LocalCatControl = true;
             target.MainEntry = false;
@@ -445,7 +460,7 @@ namespace CatHome4.Admin
         /// <returns>true=已受理</returns>
         private static bool RouteSessionNew(InputTarget target, string line)
         {
-            _chatBridge.HandleSessionNew(target.Session, target.Persona, target.InjectList, target.ToolSpecs);
+            _chatBridge.HandleSessionNew(target.Session, target.Persona, target.InjectList, target.InsertList, target.ToolSpecs, null, null, target.InitRequest, target.InitRequestText);
             return true;
         }
         /// <summary>
@@ -457,7 +472,7 @@ namespace CatHome4.Admin
         private static bool RouteSessionNewInline(InputTarget target, string line)
         {
             string content = line.Length > 12 ? line.Substring(12).Trim() : "";
-            _chatBridge.HandleSessionNew(target.Session, target.Persona, target.InjectList, target.ToolSpecs, content, "");
+            _chatBridge.HandleSessionNew(target.Session, target.Persona, target.InjectList, target.InsertList, target.ToolSpecs, content, "", target.InitRequest, target.InitRequestText);
             return true;
         }
 
@@ -593,7 +608,7 @@ namespace CatHome4.Admin
             {
                 return "ERR|CAT_BUSY|猫忙——仅在空闲时可重建: " + useKey;
             }
-            _chatBridge.HandleSessionNew(cat.Session, cat.Persona, cat.InjectList, cat.ToolSpecs, firstMessage, origin);
+            _chatBridge.HandleSessionNew(cat.Session, cat.Persona, cat.InjectList, cat.InsertList, cat.ToolSpecs, firstMessage, origin, cat.InitRequest, cat.InitRequestText);
             return "ok|" + useKey;
         }
 

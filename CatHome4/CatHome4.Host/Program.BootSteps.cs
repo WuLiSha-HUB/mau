@@ -650,6 +650,9 @@ namespace CH4
             CatHostService.CatCfgData defaultCfg = CatHostService.LoadCatCfg(Path.Combine(dataRoot, "Data", "sessions", "majordomo", "cat.cfg"));
             _chatBridge.DefaultPersona = "";
             _chatBridge.DefaultInjectList = new string[0];
+            _chatBridge.DefaultInsertList = new string[0];
+            _chatBridge.DefaultInitRequest = false;
+            _chatBridge.DefaultInitRequestText = "";
             string defaultToolNames = "";
             if (defaultCfg != null)
             {
@@ -669,6 +672,15 @@ namespace CH4
                 {
                     _chatBridge.DefaultInjectList = defaultCfg.InjectList;
                 }
+                if (defaultCfg.InsertList != null)
+                {
+                    _chatBridge.DefaultInsertList = defaultCfg.InsertList;
+                }
+                _chatBridge.DefaultInitRequest = defaultCfg.InitRequest;
+                if (defaultCfg.InitRequestText != null)
+                {
+                    _chatBridge.DefaultInitRequestText = defaultCfg.InitRequestText;
+                }
                 if (defaultCfg.ToolNames != null)
                 {
                     defaultToolNames = defaultCfg.ToolNames;
@@ -681,6 +693,7 @@ namespace CH4
             AdminService._defaultApiConfigId = defaultApiConfigId;
             AdminService._defaultReasoningEffort = defaultCfg != null ? AdminService.NormalizeReasoningEffort(defaultCfg.ReasoningEffort) : "";
             // R2.3 默认猫 qqbot 配置已移除（A298）
+            bool defaultImplicitNew = false;
             if (chatStore.TryLoad(out restored))
             {
                 chatCtx.ReplaceMessages(restored);
@@ -689,8 +702,14 @@ namespace CH4
             else
             {
                 // 无前文 = 隐式新会话——按 cat.cfg injectList 清单注入（M2d：不再走全局 workspace.inject）
-                string injectPrompt = _chatBridge.BuildPrompt(workspace, _chatBridge.DefaultToolSpecs, _chatBridge.DefaultPersona, _chatBridge.DefaultInjectList);
-                chatCtx.SetSystemPrompt(injectPrompt);
+                defaultImplicitNew = true;
+                InjectPromptResult defaultInject = _chatBridge.BuildPrompt(workspace, _chatBridge.DefaultToolSpecs, _chatBridge.DefaultPersona, _chatBridge.DefaultInjectList, _chatBridge.DefaultInsertList);
+                chatCtx.SetSystemPrompt(defaultInject.Prompt);
+                // A457 初始插入——接在系统前文之后（user 消息；不出视图块——加载情况由 inject_report 报告承担）
+                if (defaultInject.InsertText != null && defaultInject.InsertText.Length > 0)
+                {
+                    chatCtx.AddUserMessage(defaultInject.InsertText);
+                }
                 Console.WriteLine("[CMD] 新会话注入: " + _chatBridge.DefaultInjectList.Length.ToString() + " 个文件");
             }
             // 会话标识 ≡ 猫 key（唯一标识——不再有独立"会话身份"层）；首启 / 外部改写时校正并回写
@@ -723,6 +742,19 @@ namespace CH4
             _chatBridge.DefaultSession.LoadView();
             // A201 会话元数据——启动恢复（实例 ID / 创建时刻 / 两级 token 累计 + A202 请求边界态；文件缺失走首建）
             _chatBridge.DefaultSession.LoadMeta();
+            // A458 隐式新会话初始化请求——无前文建会话后自动发首条 user 请求（开关开 + 文本非空）
+            if (defaultImplicitNew && _chatBridge.DefaultInitRequest)
+            {
+                string defaultInitText = _chatBridge.DefaultInitRequestText == null ? "" : _chatBridge.DefaultInitRequestText.Trim();
+                if (defaultInitText.Length > 0)
+                {
+                    _chatBridge.DefaultSession.PostUserMessage(defaultInitText, "user", "", "");
+                }
+                else
+                {
+                    LogStore.Add("CatHome4", 2, "新会话初始化请求未发——开关开但文本空: cat=majordomo", "CHAT");
+                }
+            }
             // LLM 注入探测——默认端点解析（无默认端点 = 未注入；启动失败语义由语料面消费时暴露）
             CH_LlmApiConfig llmProbeConfig = apiConfigStore.ResolveDefault();
             if (apiConfigStore.LastLoadError.Length > 0)
@@ -810,7 +842,7 @@ namespace CH4
                 LogStore.Add("CatHome4", 2, "轮末重建未执行（猫条目缺失）: cat=" + session.Id, "CHAT");
                 return false;
             }
-            _chatBridge.HandleSessionNew(cat.Session, cat.Persona, cat.InjectList, cat.ToolSpecs, firstMessage, origin);
+            _chatBridge.HandleSessionNew(cat.Session, cat.Persona, cat.InjectList, cat.InsertList, cat.ToolSpecs, firstMessage, origin, cat.InitRequest, cat.InitRequestText);
             return true;
         }
     }

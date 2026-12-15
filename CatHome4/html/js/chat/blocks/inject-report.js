@@ -21,8 +21,10 @@ function injectReportHtml(p) {
     var ok = d.ok || 0;
     var missing = d.missing || 0;
     var failed = d.failed || 0;
+    // A457——载荷 kind：缺省=系统前文加载 / insert=初始插入加载（题头分区）
+    var headLabel = (d.kind === 'insert') ? '初始插入加载' : '前文加载';
     var html = '<div class="inject-report">'
-        + '<div class="ir-head">📚 前文加载：' + ok + '/' + total + ' 成功'
+        + '<div class="ir-head">📚 ' + headLabel + '：' + ok + '/' + total + ' 成功'
         + (missing > 0 ? ' · 缺失 ' + missing : '')
         + (failed > 0 ? ' · 失败 ' + failed : '')
         + '</div>';

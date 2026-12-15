@@ -59,6 +59,15 @@ namespace CatHome4.Admin
             /// <summary>前文注入清单——cat.cfg 持久化（M2d；空=不注入）</summary>
             public string[] InjectList;
 
+            /// <summary>初始插入清单——cat.cfg 持久化（A457；空=不插入）</summary>
+            public string[] InsertList;
+
+            /// <summary>新会话初始化请求开关——cat.cfg 持久化（A458；true=新会话后自动发首条 user 请求）</summary>
+            public bool InitRequest;
+
+            /// <summary>新会话初始化请求文本——cat.cfg 持久化（A458；空=不发）</summary>
+            public string InitRequestText;
+
             /// <summary>加载包挂载清单——cat.cfg 持久化（R4；空=未挂载任何包）</summary>
             public string[] Packs;
 
@@ -125,6 +134,15 @@ namespace CatHome4.Admin
             /// <summary>前文注入清单——文件寻址数组（id:相对路径；空=不注入）</summary>
             public string[] InjectList { get; set; }
 
+            /// <summary>初始插入清单——文件寻址数组（A457；空=不插入）</summary>
+            public string[] InsertList { get; set; }
+
+            /// <summary>新会话初始化请求开关——缺省 false（A458）</summary>
+            public bool InitRequest { get; set; }
+
+            /// <summary>新会话初始化请求文本——空=不发（A458）</summary>
+            public string InitRequestText { get; set; }
+
             /// <summary>人工输入空闲注入开关——缺省 false（=现状：人工输入可轮内插入）</summary>
             public bool UserInjectIdleOnly { get; set; }
 
@@ -179,6 +197,9 @@ namespace CatHome4.Admin
             /// <summary>新猫默认前文注入清单（完整路径数组；空=不注入）</summary>
             public string[] DefaultInjectList { get; set; }
 
+            /// <summary>新猫默认初始插入清单（完整路径数组；A457；空=不插入）</summary>
+            public string[] DefaultInsertList { get; set; }
+
             /// <summary>新猫默认人工输入空闲注入开关（缺省 false）</summary>
             public bool DefaultUserInjectIdleOnly { get; set; }
         }
@@ -217,6 +238,7 @@ namespace CatHome4.Admin
                     data.DefaultPersona = GetStringProp(root, "defaultPersona");
                     data.DefaultToolNames = GetStringProp(root, "defaultToolNames");
                     data.DefaultInjectList = GetStringArrayProp(root, "defaultInjectList");
+                    data.DefaultInsertList = GetStringArrayProp(root, "defaultInsertList");
                     data.DefaultPacks = GetStringArrayProp(root, "defaultPacks");
                     data.DefaultUserInjectIdleOnly = GetBoolProp(root, "defaultUserInjectIdleOnly");
                     return data;
@@ -241,6 +263,7 @@ namespace CatHome4.Admin
                 defaultPersona = data.DefaultPersona,
                 defaultToolNames = ValidateToolNames(data.DefaultToolNames),
                 defaultInjectList = data.DefaultInjectList,
+                defaultInsertList = data.DefaultInsertList,
                 defaultPacks = data.DefaultPacks,
                 defaultUserInjectIdleOnly = data.DefaultUserInjectIdleOnly
             };
@@ -314,6 +337,9 @@ namespace CatHome4.Admin
                     data.Persona = GetStringProp(root, "persona");
                     data.ToolNames = GetStringProp(root, "toolNames");
                     data.InjectList = GetStringArrayProp(root, "injectList");
+                    data.InsertList = GetStringArrayProp(root, "insertList");
+                    data.InitRequest = GetBoolProp(root, "initRequest");
+                    data.InitRequestText = GetStringProp(root, "initRequestText");
                     data.EnabledRoots = GetStringArrayProp(root, "enabledRoots");
                     data.Packs = GetStringArrayProp(root, "packs");
                     data.DbLibs = GetStringArrayProp(root, "dbLibs");
@@ -351,6 +377,9 @@ namespace CatHome4.Admin
             data.Persona = cat.Persona;
             data.ToolNames = cat.ToolNames;
             data.InjectList = cat.InjectList;
+            data.InsertList = cat.InsertList;
+            data.InitRequest = cat.InitRequest;
+            data.InitRequestText = cat.InitRequestText;
             data.Packs = cat.Packs;
             data.UserInjectIdleOnly = cat.UserInjectIdleOnly;
             data.AutoRetryOnError = cat.AutoRetryOnError;
@@ -559,6 +588,9 @@ namespace CatHome4.Admin
                 // M2c 写时校验——序列化前比对内置清单过滤非法名（外部损坏防御：持久化面只落合法名）
                 toolNames = validToolNames,
                 injectList = data.InjectList,
+                insertList = data.InsertList,
+                initRequest = data.InitRequest,
+                initRequestText = data.InitRequestText,
                 enabledRoots = data.EnabledRoots,
                 packs = data.Packs,
                 dbLibs = data.DbLibs,
@@ -605,6 +637,13 @@ namespace CatHome4.Admin
             {
                 injectList = new string[0];
             }
+            string[] insertList = cfg.InsertList;
+            if (insertList == null)
+            {
+                insertList = new string[0];
+            }
+            bool initRequest = cfg.InitRequest;
+            string initRequestText = cfg.InitRequestText == null ? "" : cfg.InitRequestText;
             string toolNames = "";
             if (cfg.ToolNames != null)
             {
@@ -619,6 +658,9 @@ namespace CatHome4.Admin
                 // 默认猫——静态面更新（session.new 重注入消费）
                 _chatBridge.DefaultPersona = persona;
                 _chatBridge.DefaultInjectList = injectList;
+                _chatBridge.DefaultInsertList = insertList;
+                _chatBridge.DefaultInitRequest = initRequest;
+                _chatBridge.DefaultInitRequestText = initRequestText;
                 _chatBridge.DefaultToolSpecs = specs;
                 // 授权面原始串——实时解析输入（改配置即改内存；design-ch4-tools §三·十一）
                 _chatBridge.DefaultToolNames = toolNames;
@@ -659,6 +701,9 @@ namespace CatHome4.Admin
             }
             cat.Type = cfg.Type == null ? "" : cfg.Type;
             cat.InjectList = injectList;
+            cat.InsertList = insertList;
+            cat.InitRequest = initRequest;
+            cat.InitRequestText = initRequestText;
             cat.ToolNames = toolNames;
             cat.ToolSpecs = specs;
             cat.UserInjectIdleOnly = cfg.UserInjectIdleOnly;
@@ -747,13 +792,17 @@ namespace CatHome4.Admin
                 data.Persona = tpl.DefaultPersona != null ? tpl.DefaultPersona : "";
                 data.ToolNames = tpl.DefaultToolNames != null ? tpl.DefaultToolNames : "";
                 data.InjectList = tpl.DefaultInjectList != null ? tpl.DefaultInjectList : new string[0];
+                data.InsertList = tpl.DefaultInsertList != null ? tpl.DefaultInsertList : new string[0];
             }
             else
             {
                 data.Persona = "";
                 data.ToolNames = "";
                 data.InjectList = new string[0];
+                data.InsertList = new string[0];
             }
+            data.InitRequest = false;
+            data.InitRequestText = "";
 
             if (tpl != null)
             {

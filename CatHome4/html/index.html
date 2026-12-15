@@ -414,6 +414,17 @@
                 <input id="catCfgInjectAdd" placeholder="添加路径（如 ccbp:L1/Tree.md）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                 <button id="catCfgInjectAddBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">添加</button>
             </div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">初始插入 List（insertList——新会话重建后作为首条 user 消息插入前文；语法同 injectList：id:相对路径 / 绝对路径 / 目录）</label>
+            <div id="catCfgInsert" style="margin-top:5px"></div>
+            <div style="display:flex;gap:6px;margin-top:6px">
+                <input id="catCfgInsertAdd" placeholder="添加路径（如 ccbp:L2/Worker/Coder）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                <button id="catCfgInsertAddBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">添加</button>
+            </div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:8px;display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="catCfgInitRequest"> 新会话初始化请求（initRequest——开=新会话后自动发首条 user 请求）
+            </label>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:8px;display:block">初始化请求文本（initRequestText——新会话自动发送的首条 user 文本；空=不发并记 WARN）</label>
+            <textarea id="catCfgInitRequestText" rows="2" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
             <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">
                 加载包挂载（packs——池内 key 子集；挂载后本猫可用 pack 工具按需注入；空=未挂载；池在「配置页 → 加载包池」管理）
             </label>

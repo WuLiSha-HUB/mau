@@ -374,6 +374,8 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 /* 注入报告（朴素件）——新会话前文加载明细（📚 汇总头 + 逐文件三态）
    2026-10-03 形态改判：去气泡壳——浅底与描边全撤 */
 #chatMsgs .chat-bubble.inject { color: var(--ch-inject-fg); }
+/* A457 注入报告气泡——默认按最宽平铺（系统前文加载 / 初始插入加载两块同宽） */
+#chatMsgs .chat-row[data-type="inject_report"] .chat-bubble { width: 100%; }
 .inject-report .ir-head { color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 4px; }
 .inject-report .ir-list { display: flex; flex-direction: column; gap: 2px; }
 .inject-report .ir-item { word-break: break-all; white-space: pre-wrap; }

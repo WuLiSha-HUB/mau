@@ -7,6 +7,7 @@ var catCfgModal = document.getElementById('catCfgModal');
 var catCfgTarget = '';
 var catCfgAllTools = [];
 var catCfgInjectList = [];
+var catCfgInsertList = [];
 var catCfgAllPacks = [];
 // A381——QQ 机器人池（绑定下拉用）与群清单提示（渠道白名单参考）
 var catCfgAllQqBots = [];
@@ -41,6 +42,9 @@ function openCatCfg(catId, name) {
             document.getElementById('catCfgPersona').value = d.persona || '';
             renderToolChecks(d.toolNames || '');
             renderInjectList(d.injectList || []);
+            renderInsertList(d.insertList || []);
+            document.getElementById('catCfgInitRequest').checked = !!d.initRequest;
+            document.getElementById('catCfgInitRequestText').value = d.initRequestText || '';
             catCfgAllPacks = d.allPacks || [];
             renderPackChecks(catCfgAllPacks, d.packs || []);
             // A381——QQ 渠道绑定四字段（机器人 / 收信 / 发言 / 渠道白名单）
@@ -359,6 +363,45 @@ enableDragSort('catCfgInject', function (from, to) {
     renderInjectList(catCfgInjectList);
 });
 
+// A457 初始插入 List 渲染——同 injectList 交互（拖动调序 / 移除）
+function renderInsertList(list) {
+    catCfgInsertList = list.slice();
+    var box = document.getElementById('catCfgInsert');
+    box.textContent = '';
+    for (var i = 0; i < catCfgInsertList.length; i++) {
+        (function (idx) {
+            var row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:3px';
+            row.draggable = true;
+            row.title = '拖动调整顺序（保存后生效）';
+            var handle = document.createElement('span');
+            handle.textContent = '≡';
+            handle.style.cssText = 'color:var(--ch-fg-weak);font-size:var(--ch-fs-tag);cursor:move';
+            row.appendChild(handle);
+            var txt = document.createElement('span');
+            txt.textContent = catCfgInsertList[idx];
+            txt.style.cssText = 'flex:1;color:var(--ch-ok-weak);font-size:var(--ch-fs-tag);word-break:break-all';
+            row.appendChild(txt);
+            var rm = document.createElement('button');
+            rm.textContent = '移除';
+            rm.className = 'btn-mini tight danger';
+            rm.onclick = function () {
+                catCfgInsertList.splice(idx, 1);
+                renderInsertList(catCfgInsertList);
+            };
+            row.appendChild(rm);
+            box.appendChild(row);
+        })(i);
+    }
+}
+
+// 初始插入 List 拖拽接线——拖动即改数组顺序，保存按钮落盘
+enableDragSort('catCfgInsert', function (from, to) {
+    var moved = catCfgInsertList.splice(from, 1)[0];
+    catCfgInsertList.splice(to, 0, moved);
+    renderInsertList(catCfgInsertList);
+});
+
 // A320 主题色下拉——色板取 ui-common.js 的 CAT_THEME_COLORS（与群聊气泡 / 成员球同一份定义）；选项前色点 + 旁侧色块预览
 function renderThemeColorOptions(current) {
     var sel = document.getElementById('catCfgTheme');
@@ -475,6 +518,9 @@ function saveCatCfg() {
         persona: document.getElementById('catCfgPersona').value,
         toolNames: toolNames.join(','),
         injectList: catCfgInjectList,
+        insertList: catCfgInsertList,
+        initRequest: document.getElementById('catCfgInitRequest').checked,
+        initRequestText: document.getElementById('catCfgInitRequestText').value,
         packs: collectPackChecks(),
         userInjectIdleOnly: document.getElementById('catCfgIdleOnly').checked,
         autoRetryOnError: document.getElementById('catCfgAutoRetry').checked,
@@ -538,6 +584,18 @@ document.getElementById('catCfgInjectAddBtn').onclick = function () {
     catCfgInjectList.push(val);
     input.value = '';
     renderInjectList(catCfgInjectList);
+};
+document.getElementById('catCfgInsertAddBtn').onclick = function () {
+    var input = document.getElementById('catCfgInsertAdd');
+    var val = input.value.trim();
+    if (val.length === 0) { return; }
+    if (!isValidInjectPath(val)) {
+        document.getElementById('catCfgMsg').textContent = '路径拒绝——只接受完整路径（绝对路径或 id: 命名空间）: ' + val;
+        return;
+    }
+    catCfgInsertList.push(val);
+    input.value = '';
+    renderInsertList(catCfgInsertList);
 };
 // 默认猫配置入口——统一由多猫页 Majordomo 行「配置」按钮承担（openCatCfg 见 panel.js renderCatCard；F2.1 对话页签已移除，页面无独立 chatCfg 元素）
 

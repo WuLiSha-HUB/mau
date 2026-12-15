@@ -508,6 +508,14 @@ namespace CatHome4.Admin
             sb.AppendLine("  persona=" + cfg.Persona);
             sb.AppendLine("  toolNames=" + cfg.ToolNames);
             sb.AppendLine("  injectList=" + JoinArray(cfg.InjectList));
+            sb.AppendLine("  insertList=" + JoinArray(cfg.InsertList));
+            string initRequestText = "false";
+            if (cfg.InitRequest)
+            {
+                initRequestText = "true";
+            }
+            sb.AppendLine("  initRequest=" + initRequestText);
+            sb.AppendLine("  initRequestText=" + (cfg.InitRequestText == null ? "" : cfg.InitRequestText));
             sb.AppendLine("  packs=" + JoinArray(cfg.Packs));
             sb.AppendLine("  enabledRoots=" + JoinArray(cfg.EnabledRoots));
             sb.AppendLine("  dbLibs=" + JoinArray(cfg.DbLibs));
@@ -708,6 +716,34 @@ namespace CatHome4.Admin
                 cfg.InjectList = paths;
                 applied = "injectList=" + JoinArray(paths);
             }
+            else if (field == "insertList")
+            {
+                string[] insertPaths = ParseInjectList(value);
+                cfg.InsertList = insertPaths;
+                applied = "insertList=" + JoinArray(insertPaths);
+            }
+            else if (field == "initRequest")
+            {
+                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.InitRequest = true;
+                    applied = "initRequest=true";
+                }
+                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
+                {
+                    cfg.InitRequest = false;
+                    applied = "initRequest=false";
+                }
+                else
+                {
+                    return "cat.cfg.set | initRequest 非法值: " + value + "（true/false）";
+                }
+            }
+            else if (field == "initRequestText")
+            {
+                cfg.InitRequestText = value;
+                applied = "initRequestText（" + value.Length.ToString() + " 字符）";
+            }
             else if (field == "packs")
             {
                 string[] packKeys = SplitList(value);
@@ -886,7 +922,7 @@ namespace CatHome4.Admin
             }
             else
             {
-                return "cat.cfg.set | 非法字段: " + field + "（可用: displayName/apiConfigId/persona/type/toolNames/injectList/packs/dbLibs/enabledRoots/userInjectIdleOnly/reasoningEffort/appearanceId/themeColor/qqbotId/qqbotEnable/qqbotGroups/qqbotCanSend）";
+                return "cat.cfg.set | 非法字段: " + field + "（可用: displayName/apiConfigId/persona/type/toolNames/injectList/insertList/initRequest/initRequestText/packs/dbLibs/enabledRoots/userInjectIdleOnly/reasoningEffort/appearanceId/themeColor/qqbotId/qqbotEnable/qqbotGroups/qqbotCanSend）";
             }
             // [段2] 全量写回 + 生效入队（与端点同源：写后 catcfg.apply 主线程泵消费）
             SaveCatCfgData(id, cfg);
@@ -1323,6 +1359,9 @@ namespace CatHome4.Admin
                 string type = "";
                 string toolNames = "";
                 string[] injectList = new string[0];
+                string[] insertList = new string[0];
+                bool initRequest = false;
+                string initRequestText = "";
                 string[] packs = new string[0];
                 bool userInjectIdleOnly = false;
                 bool autoRetryOnError = false;
@@ -1352,6 +1391,15 @@ namespace CatHome4.Admin
                     if (cfgData.InjectList != null)
                     {
                         injectList = cfgData.InjectList;
+                    }
+                    if (cfgData.InsertList != null)
+                    {
+                        insertList = cfgData.InsertList;
+                    }
+                    initRequest = cfgData.InitRequest;
+                    if (cfgData.InitRequestText != null)
+                    {
+                        initRequestText = cfgData.InitRequestText;
                     }
                     if (cfgData.Packs != null)
                     {
@@ -1389,6 +1437,7 @@ namespace CatHome4.Admin
                         persona = tpl.DefaultPersona != null ? tpl.DefaultPersona : "";
                         toolNames = tpl.DefaultToolNames != null ? tpl.DefaultToolNames : "";
                         injectList = tpl.DefaultInjectList != null ? tpl.DefaultInjectList : new string[0];
+                        insertList = tpl.DefaultInsertList != null ? tpl.DefaultInsertList : new string[0];
                         packs = tpl.DefaultPacks != null ? tpl.DefaultPacks : new string[0];
                         userInjectIdleOnly = tpl.DefaultUserInjectIdleOnly;
                     }
@@ -1409,6 +1458,9 @@ namespace CatHome4.Admin
                 meta.Type = type;
                 meta.ToolNames = toolNames;
                 meta.InjectList = injectList;
+                meta.InsertList = insertList;
+                meta.InitRequest = initRequest;
+                meta.InitRequestText = initRequestText;
                 meta.Packs = packs;
                 meta.UserInjectIdleOnly = userInjectIdleOnly;
                 meta.AutoRetryOnError = autoRetryOnError;
@@ -1480,6 +1532,7 @@ namespace CatHome4.Admin
                 SessionStore store = new SessionStore(Path.Combine(_dataRoot, "Data", "sessions", id, id + ".jsonl"));
                 store.SessionId = id;
                 LlmMessage[] restored;
+                bool implicitNew = false;
                 if (store.TryLoad(out restored))
                 {
                     context.ReplaceMessages(restored);
@@ -1487,10 +1540,16 @@ namespace CatHome4.Admin
                 else
                 {
                     // 无前文 = 新猫——按 cat.cfg injectList 清单注入（M2d：仅读 List 内文件，List 外一律不加载）
+                    implicitNew = true;
                     WorkspaceConfig workspace = null;
                     DataBox.TryResolve<WorkspaceConfig>(out workspace);
-                    string injectPrompt = _chatBridge.BuildPrompt(workspace, cat.ToolSpecs, cat.Persona, cat.InjectList);
-                    context.SetSystemPrompt(injectPrompt);
+                    InjectPromptResult injectResult = _chatBridge.BuildPrompt(workspace, cat.ToolSpecs, cat.Persona, cat.InjectList, cat.InsertList);
+                    context.SetSystemPrompt(injectResult.Prompt);
+                    // A457 初始插入——接在系统前文之后（user 消息；不出视图块——加载情况由 inject_report 报告承担）
+                    if (injectResult.InsertText != null && injectResult.InsertText.Length > 0)
+                    {
+                        context.AddUserMessage(injectResult.InsertText);
+                    }
                 }
                 // 会话标识 ≡ 猫 key（唯一标识——不再有独立"会话身份"层）；哨兵：标识被外部改写时校正并回写（常态恒等不触发）
                 if (!string.Equals(store.SessionId, id, StringComparison.Ordinal))
@@ -1517,6 +1576,19 @@ namespace CatHome4.Admin
                 // [段3b] 视图面 / 元数据面——读盘恢复（A201 会话元数据：实例 ID / 创建时刻 / 两级 token 累计 + A202 请求边界态；文件缺失走首建）
                 session.LoadView();
                 session.LoadMeta();
+                // A458 隐式新会话初始化请求——无前文建会话后自动发首条 user 请求（开关开 + 文本非空）
+                if (implicitNew && cat.InitRequest)
+                {
+                    string initText = cat.InitRequestText == null ? "" : cat.InitRequestText.Trim();
+                    if (initText.Length > 0)
+                    {
+                        session.PostUserMessage(initText, "user", "", "");
+                    }
+                    else
+                    {
+                        LogStore.Add("CatHome4", 2, "新会话初始化请求未发——开关开但文本空: cat=" + id, "CHAT");
+                    }
+                }
                 _chatBridge.RegisterSession(session);
                 cat.Session = session;
                 return true;
@@ -1647,6 +1719,9 @@ namespace CatHome4.Admin
             shell.Session = session;
             shell.Persona = _chatBridge.DefaultPersona;
             shell.InjectList = _chatBridge.DefaultInjectList;
+            shell.InsertList = _chatBridge.DefaultInsertList;
+            shell.InitRequest = _chatBridge.DefaultInitRequest;
+            shell.InitRequestText = _chatBridge.DefaultInitRequestText;
             shell.ToolSpecs = _chatBridge.DefaultToolSpecs;
             return shell;
         }

@@ -410,6 +410,9 @@ namespace CatHome4.Admin
                 persona = cfg.Persona,
                 toolNames = cfg.ToolNames,
                 injectList = cfg.InjectList,
+                insertList = cfg.InsertList,
+                initRequest = cfg.InitRequest,
+                initRequestText = cfg.InitRequestText,
                 packs = cfg.Packs,
                 dbLibs = cfg.DbLibs,
                 allLibs = allDbLibs,
@@ -491,6 +494,9 @@ namespace CatHome4.Admin
             bool typePresent = false;
             bool toolNamesPresent = false;
             bool injectListPresent = false;
+            bool insertListPresent = false;
+            bool initRequestPresent = false;
+            bool initRequestTextPresent = false;
             bool packsPresent = false;
             bool dbLibsPresent = false;
             bool enabledRootsPresent = false;
@@ -518,6 +524,9 @@ namespace CatHome4.Admin
             int themeColorValue = 0;
             bool themeColorFormError = false;
             List<string> injectList = new List<string>();
+            List<string> insertList = new List<string>();
+            bool initRequest = false;
+            string initRequestText = "";
             List<string> enabledRoots = new List<string>();
             List<string> packs = new List<string>();
             List<string> dbLibs = new List<string>();
@@ -542,6 +551,9 @@ namespace CatHome4.Admin
                     packsPresent = root.TryGetProperty("packs", out probeEl);
                     dbLibsPresent = root.TryGetProperty("dbLibs", out probeEl);
                     injectListPresent = root.TryGetProperty("injectList", out probeEl);
+                    insertListPresent = root.TryGetProperty("insertList", out probeEl);
+                    initRequestPresent = root.TryGetProperty("initRequest", out probeEl);
+                    initRequestTextPresent = root.TryGetProperty("initRequestText", out probeEl);
                     // A381——猫级 QQ 渠道四字段（缺省 = 保留旧值，与其余字段同语义）
                     qqbotIdPresent = root.TryGetProperty("qqbotId", out probeEl);
                     qqbotEnablePresent = root.TryGetProperty("qqbotEnable", out probeEl);
@@ -564,6 +576,8 @@ namespace CatHome4.Admin
                     }
                     userInjectIdleOnly = GetBoolProp(root, "userInjectIdleOnly");
                     autoRetryOnError = GetBoolProp(root, "autoRetryOnError");
+                    initRequest = GetBoolProp(root, "initRequest");
+                    initRequestText = GetJsonString(root, "initRequestText");
                     reasoningEffort = GetJsonString(root, "reasoningEffort");
                     appearanceIdValue = GetJsonString(root, "appearanceId");
                     // A381——猫级 QQ 渠道四字段取值（qqbotGroups：渠道白名单，群别名 / 群名 / OpenID）
@@ -670,6 +684,31 @@ namespace CatHome4.Admin
                                     else
                                     {
                                         LogStore.Add("CatHome4", 2, "猫配置：注入路径被拒绝（非法格式）" + got, "CONFIG");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    JsonElement insertEl;
+                    if (root.TryGetProperty("insertList", out insertEl) && insertEl.ValueKind == JsonValueKind.Array)
+                    {
+                        for (int i = 0; i < insertEl.GetArrayLength(); i++)
+                        {
+                            JsonElement item = insertEl[i];
+                            if (item.ValueKind == JsonValueKind.String)
+                            {
+                                string got = item.GetString();
+                                if (got != null && got.Length > 0)
+                                {
+                                    // 初始插入清单——与 injectList 同规（只接受完整路径；非法不录入）
+                                    string trimmed = got.Trim();
+                                    if (IsValidInjectPath(trimmed))
+                                    {
+                                        insertList.Add(trimmed);
+                                    }
+                                    else
+                                    {
+                                        LogStore.Add("CatHome4", 2, "猫配置：初始插入路径被拒绝（非法格式）" + got, "CONFIG");
                                     }
                                 }
                             }
@@ -809,6 +848,18 @@ namespace CatHome4.Admin
             {
                 cfg.InjectList = injectList.ToArray();
             }
+            if (insertListPresent)
+            {
+                cfg.InsertList = insertList.ToArray();
+            }
+            if (initRequestPresent)
+            {
+                cfg.InitRequest = initRequest;
+            }
+            if (initRequestTextPresent)
+            {
+                cfg.InitRequestText = initRequestText;
+            }
             if (packsPresent)
             {
                 cfg.Packs = packs.ToArray();
@@ -874,6 +925,7 @@ namespace CatHome4.Admin
             string defaultPersona = "";
             string defaultToolNames = "";
             string[] defaultInjectList = new string[0];
+            string[] defaultInsertList = new string[0];
             string[] defaultPacks = new string[0];
             bool defaultUserInjectIdleOnly = false;
             if (tpl != null)
@@ -894,6 +946,10 @@ namespace CatHome4.Admin
                 {
                     defaultInjectList = tpl.DefaultInjectList;
                 }
+                if (tpl.DefaultInsertList != null)
+                {
+                    defaultInsertList = tpl.DefaultInsertList;
+                }
                 if (tpl.DefaultPacks != null)
                 {
                     defaultPacks = tpl.DefaultPacks;
@@ -907,6 +963,7 @@ namespace CatHome4.Admin
                 defaultPersona = defaultPersona,
                 defaultToolNames = defaultToolNames,
                 defaultInjectList = defaultInjectList,
+                defaultInsertList = defaultInsertList,
                 defaultPacks = defaultPacks,
                 defaultUserInjectIdleOnly = defaultUserInjectIdleOnly,
                 allToolNames = GetConfigurableToolNames(),
@@ -932,6 +989,7 @@ namespace CatHome4.Admin
             string defaultPersona = "";
             string defaultToolNames = "";
             List<string> defaultInjectList = new List<string>();
+            List<string> defaultInsertList = new List<string>();
             List<string> defaultPacks = new List<string>();
             bool defaultUserInjectIdleOnly = false;
             try
@@ -984,6 +1042,30 @@ namespace CatHome4.Admin
                             }
                         }
                     }
+                    JsonElement dInsertEl;
+                    if (root.TryGetProperty("defaultInsertList", out dInsertEl) && dInsertEl.ValueKind == JsonValueKind.Array)
+                    {
+                        for (int i = 0; i < dInsertEl.GetArrayLength(); i++)
+                        {
+                            JsonElement item = dInsertEl[i];
+                            if (item.ValueKind == JsonValueKind.String)
+                            {
+                                string got = item.GetString();
+                                if (got != null && got.Length > 0)
+                                {
+                                    string trimmed = got.Trim();
+                                    if (IsValidInjectPath(trimmed))
+                                    {
+                                        defaultInsertList.Add(trimmed);
+                                    }
+                                    else
+                                    {
+                                        LogStore.Add("CatHome4", 2, "全局默认模板：初始插入路径被拒绝（非法格式）" + got, "CONFIG");
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             catch (Exception)
@@ -996,6 +1078,7 @@ namespace CatHome4.Admin
             string[] removedDefaultToolNames;
             data.DefaultToolNames = ValidateToolNames(defaultToolNames, out removedDefaultToolNames);
             data.DefaultInjectList = defaultInjectList.ToArray();
+            data.DefaultInsertList = defaultInsertList.ToArray();
             data.DefaultPacks = defaultPacks.ToArray();
             data.DefaultUserInjectIdleOnly = defaultUserInjectIdleOnly;
             SaveCatDefaultCfg(data);

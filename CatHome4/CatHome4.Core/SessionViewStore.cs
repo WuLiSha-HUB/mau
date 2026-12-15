@@ -95,6 +95,85 @@ namespace CH4
             AppendLine(BuildBlockLine(block));
         }
         /// <summary>
+        /// 双注入报告（A457）——系统前文加载 + 初始插入加载两块并列（ts=0 居首；system 在前 · insert 在后）。
+        /// 覆写语义——同型旧块全部移除后重建；insertJson 空 = 只出系统前文块。
+        /// </summary>
+        /// <param name="systemJson">系统前文加载报告 JSON</param>
+        /// <param name="insertJson">初始插入加载报告 JSON（空=不出第二块）</param>
+        public void SetInjectReports(string systemJson, string insertJson)
+        {
+            RemoveInjectReportBlock();
+            List<ViewBlock> fresh = new List<ViewBlock>();
+            if (systemJson != null && systemJson.Length > 0)
+            {
+                fresh.Add(NewBlock(InjectReportType, systemJson, 0, -1, false));
+            }
+            if (insertJson != null && insertJson.Length > 0)
+            {
+                fresh.Add(NewBlock(InjectReportType, insertJson, 0, -1, false));
+            }
+            for (int i = fresh.Count - 1; i >= 0; i = i - 1)
+            {
+                _blocks.Insert(0, fresh[i]);
+            }
+            for (int i = 0; i < fresh.Count; i = i + 1)
+            {
+                AppendLine(BuildBlockLine(fresh[i]));
+            }
+            if (fresh.Count == 0)
+            {
+                Rewrite();
+            }
+        }
+        /// <summary>
+        /// 注入报告 JSON 全量——按容器序（系统前文在前 · 初始插入在后）；无报告=空列表。
+        /// </summary>
+        /// <returns>载荷列表</returns>
+        public List<string> GetInjectReportList()
+        {
+            List<string> list = new List<string>();
+            for (int i = 0; i < _blocks.Count; i = i + 1)
+            {
+                if (_blocks[i].RenderType == InjectReportType)
+                {
+                    list.Add(_blocks[i].Payload ?? "");
+                }
+            }
+            return list;
+        }
+        /// <summary>注入报告 kind 读取——缺省 ""=系统前文 / "insert"=初始插入（A457；解析失败按缺省处理）</summary>
+        /// <param name="payload">报告 JSON</param>
+        /// <returns>kind 值</returns>
+        private static string ReadInjectReportKind(string payload)
+        {
+            if (payload == null || payload.Length == 0)
+            {
+                return "";
+            }
+            try
+            {
+                using (JsonDocument doc = JsonUtil.ParseStrict(payload))
+                {
+                    JsonElement root = doc.RootElement;
+                    JsonElement kindEl;
+                    if (root.TryGetProperty("kind", out kindEl) && kindEl.ValueKind == JsonValueKind.String)
+                    {
+                        string got = kindEl.GetString();
+                        if (got != null)
+                        {
+                            return got;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 解析失败当缺省（系统前文）——不阻断载入，但出声
+                LogStore.Add("SessionViewStore", 2, "注入报告 kind 解析失败，按系统前文处理: " + ex.Message, "SYS");
+            }
+            return "";
+        }
+        /// <summary>
         /// 注入报告 JSON——读（前端渲染数据源 / 留档；空串=无注入报告）
         /// </summary>
         /// <returns>注入报告 JSON</returns>
@@ -284,10 +363,22 @@ namespace CH4
             }
             if (type == InjectReportType)
             {
-                // 覆写语义——多行同型只认最后一条（正常路径下文件内至多一条：Clear/Rewrite 会压实）
-                // 置首——保持容器内 ts 升序（归并依赖各源有序；报告 ts=0 恒最小）
-                RemoveInjectReportBlock();
-                _blocks.Insert(0, block);
+                // A457——同型可有两块（系统前文加载 / 初始插入加载，按 payload.kind 区分）：同 kind 覆写不重复，异 kind 并存
+                string kind = ReadInjectReportKind(block.Payload);
+                for (int i = _blocks.Count - 1; i >= 0; i = i - 1)
+                {
+                    if (_blocks[i].RenderType == InjectReportType && string.Equals(ReadInjectReportKind(_blocks[i].Payload), kind, StringComparison.Ordinal))
+                    {
+                        _blocks.RemoveAt(i);
+                    }
+                }
+                // 置首组末尾——保持容器内 ts 升序（归并依赖各源有序；报告 ts=0 恒最小）
+                int at = 0;
+                while (at < _blocks.Count && _blocks[at].RenderType == InjectReportType)
+                {
+                    at = at + 1;
+                }
+                _blocks.Insert(at, block);
                 return;
             }
             _blocks.Add(block);
@@ -895,8 +986,24 @@ namespace CH4
             sb.Append("- 区间：" + range + "\n");
             sb.Append("- 块数：user " + userCount.ToString() + " · 回复 " + replyCount.ToString() + " · 轮结算 " + _roundSums.Count.ToString() + "\n\n");
             sb.Append("---\n\n");
-            // [段3] 加载报告段 + 对话段
-            AppendInjectReportSection(sb, GetInjectReport());
+            // [段3] 加载报告段（A457：系统前文 + 初始插入按 kind 分题头）+ 对话段
+            List<string> legacyReports = GetInjectReportList();
+            if (legacyReports.Count == 0)
+            {
+                AppendInjectReportSection(sb, "", "## 新会话加载报告");
+            }
+            else
+            {
+                for (int i = 0; i < legacyReports.Count; i = i + 1)
+                {
+                    string reportTitle = "## 新会话加载报告";
+                    if (ReadInjectReportKind(legacyReports[i]) == "insert")
+                    {
+                        reportTitle = "## 初始插入加载报告";
+                    }
+                    AppendInjectReportSection(sb, legacyReports[i], reportTitle);
+                }
+            }
             sb.Append("---\n\n");
             sb.Append("## 对话\n\n");
             sb.Append(body.ToString());
@@ -994,9 +1101,9 @@ namespace CH4
         /// <summary>加载报告段渲染——旧会话注入报告（逐文件清单 + 工具组清单）；无报告记一行，解析失败降级为原文</summary>
         /// <param name="sb">目标缓冲</param>
         /// <param name="injectReport">注入报告 JSON（空=无）</param>
-        private static void AppendInjectReportSection(StringBuilder sb, string injectReport)
+        private static void AppendInjectReportSection(StringBuilder sb, string injectReport, string title)
         {
-            sb.Append("## 新会话加载报告\n\n");
+            sb.Append(title + "\n\n");
             if (injectReport == null || injectReport.Length == 0)
             {
                 sb.Append("- 无（旧会话未生成注入报告）\n\n");

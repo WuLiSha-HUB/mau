@@ -24,6 +24,15 @@ namespace CH4
         /// <summary>默认猫注入清单——空=不注入（M2d）</summary>
         private string[] _defaultInjectList = new string[0];
 
+        /// <summary>默认猫初始插入清单——空=不插入（A457）</summary>
+        private string[] _defaultInsertList = new string[0];
+
+        /// <summary>默认猫新会话初始化请求开关（A458）</summary>
+        private bool _defaultInitRequest;
+
+        /// <summary>默认猫新会话初始化请求文本（A458）</summary>
+        private string _defaultInitRequestText = "";
+
         /// <summary>默认猫工具声明面——Bootstrap 按 toolNames 裁剪（M2c；session.new 重注入复用）</summary>
         private ToolSpec[] _defaultToolSpecs;
 
@@ -39,13 +48,13 @@ namespace CH4
 
         // [段3] 注入依赖
         /// <summary>注入提示词构建委托——入口壳提供（LoadCatDefaultCfg/FallbackBaseRole——CatCfg 域持有）</summary>
-        private readonly Func<WorkspaceConfig, ToolSpec[], string, string[], InjectPromptResult> _buildInjectPrompt;
+        private readonly Func<WorkspaceConfig, ToolSpec[], string, string[], string[], InjectPromptResult> _buildInjectPrompt;
 
         /// <summary>
         /// 建立会话协调桥——注入提示词构建委托（入口壳 CatCfg 域提供——角色段/注入知识/工具声明拼装）。
         /// </summary>
-        /// <param name="buildInjectPrompt">注入提示词构建：workspace/specs/persona/injectList → 提示词 + 逐文件结果</param>
-        public ChatBridge(Func<WorkspaceConfig, ToolSpec[], string, string[], InjectPromptResult> buildInjectPrompt)
+        /// <param name="buildInjectPrompt">注入提示词构建：workspace/specs/persona/injectList/insertList → 提示词 + 初始插入 + 逐文件结果</param>
+        public ChatBridge(Func<WorkspaceConfig, ToolSpec[], string, string[], string[], InjectPromptResult> buildInjectPrompt)
         {
             _buildInjectPrompt = buildInjectPrompt;
         }
@@ -69,6 +78,27 @@ namespace CH4
         {
             get { return _defaultInjectList; }
             set { _defaultInjectList = value; }
+        }
+
+        /// <summary>默认猫初始插入清单——空=不插入（A457）</summary>
+        public string[] DefaultInsertList
+        {
+            get { return _defaultInsertList; }
+            set { _defaultInsertList = value; }
+        }
+
+        /// <summary>默认猫新会话初始化请求开关（A458）</summary>
+        public bool DefaultInitRequest
+        {
+            get { return _defaultInitRequest; }
+            set { _defaultInitRequest = value; }
+        }
+
+        /// <summary>默认猫新会话初始化请求文本（A458）</summary>
+        public string DefaultInitRequestText
+        {
+            get { return _defaultInitRequestText; }
+            set { _defaultInitRequestText = value; }
         }
 
         /// <summary>默认猫工具声明面——按 toolNames 裁剪（M2c）</summary>
@@ -207,14 +237,18 @@ namespace CH4
         }
 
         /// <summary>
-        /// 显式新会话处理——session.new 指令执行体（M2 参数化：按会话 persona/injectList/声明面重注入 + 清前文 + 落盘 + 审计）。
+        /// 显式新会话处理——session.new 指令执行体（M2 参数化：按会话 persona/injectList/声明面重注入 + 清前文 + 落盘 + 审计；A457 初始插入；A458 初始化请求）。
         /// </summary>
         /// <param name="session">目标会话</param>
         /// <param name="persona">角色段（空=仅基础角色）</param>
-        /// <param name="injectList">注入清单（空=不注入）</param>
+        /// <param name="injectList">注入清单（系统前文；空=不注入）</param>
+        /// <param name="insertList">初始插入清单（A457；空=不插入）</param>
         /// <param name="specs">该会话工具声明面（裁剪后）</param>
         /// <param name="firstMessage">重建后注入的初始消息（空 = 只重建，回到空闲）</param>
-        public void HandleSessionNew(ChatSession session, string persona, string[] injectList, ToolSpec[] specs, string firstMessage = null, string origin = null)
+        /// <param name="origin">初始消息来源锚（组派单用；空=非组注入）</param>
+        /// <param name="initRequest">新会话初始化请求开关（A458）</param>
+        /// <param name="initRequestText">新会话初始化请求文本（A458；空=不发）</param>
+        public void HandleSessionNew(ChatSession session, string persona, string[] injectList, string[] insertList, ToolSpec[] specs, string firstMessage = null, string origin = null, bool initRequest = false, string initRequestText = "")
         {
             WorkspaceConfig ws = null;
             DataBox.TryResolve<WorkspaceConfig>(out ws);
@@ -226,9 +260,15 @@ namespace CH4
                 session.SetDisplayName(ChatSession.DisplayNameProvider(session.Id));
             }
             // 会话标识 ≡ 猫 key（唯一标识）——session.new 不再另起会话身份（LLM 侧身份随猫稳定）
-            InjectPromptResult injectResult = _buildInjectPrompt(ws, specs, persona, injectList);
+            InjectPromptResult injectResult = _buildInjectPrompt(ws, specs, persona, injectList, insertList);
             session.Context.SetSystemPrompt(injectResult.Prompt);
             session.Context.Clear();
+            // A457 初始插入——重建时直接写前文（user 消息；原文拼接无头部说明行），先于落盘；不出视图块（同系统提示词：加载情况由 inject_report 报告承担）
+            LlmMessage? insertMsg = null;
+            if (injectResult.InsertText != null && injectResult.InsertText.Length > 0)
+            {
+                insertMsg = session.Context.AddUserMessage(injectResult.InsertText);
+            }
             // E3 真实 usage 统计——新会话零统计起算
             session.ResetStats();
             session.Store.Rewrite(session.Context.GetMessages());
@@ -238,8 +278,8 @@ namespace CH4
             session.ClearView();
             // A451 图片固化缓存随会话清理（不进旧会话归档）
             session.ClearImageCache();
-            // 注入报告——逐文件结果持久化进视图（视图层普通块：ts=0 居首，前端首块渲染）
-            session.SetInjectReport(BuildInjectReportJson(injectResult.Files, injectList, specs));
+            // 注入报告——两块并列（A457：系统前文加载 + 初始插入加载；视图层普通块 ts=0 居首）
+            session.SetInjectReports(BuildInjectReportJson(injectResult.Files, injectList, specs), BuildInsertReportJson(injectResult.InsertFiles, insertList));
             // 问题一修复——会话重置显式事件（前端收到后清空气泡再拉 history——消除清空竞态）
             session.PushSessionReset();
             // 运行态盒——按会话键 + 旧全局键兼容（design-ch4-llm §2.1 会话态独立持有）
@@ -251,6 +291,32 @@ namespace CH4
                 injectCount = injectList.Length;
             }
             string summary = "会话已重建：注入 " + injectCount.ToString() + " 个知识文件，前文已清空";
+            if (insertMsg != null)
+            {
+                summary = summary + " · 初始插入 " + injectResult.InsertText.Length.ToString() + " 字";
+            }
+            // A458 新会话初始化请求——创建新会话即自动注入（user 路径；先于 firstMessage）
+            if (initRequest)
+            {
+                string initText = initRequestText == null ? "" : initRequestText.Trim();
+                if (initText.Length > 0)
+                {
+                    if (session.PostUserMessage(initText, "user", "", ""))
+                    {
+                        summary = summary + " · 已发初始化请求 " + initText.Length.ToString() + " 字";
+                    }
+                    else
+                    {
+                        summary = summary + " · 初始化请求未受理";
+                        LogStore.Add("CatHome4", 2, "新会话初始化请求未受理: cat=" + session.Id, "CHAT");
+                    }
+                }
+                else
+                {
+                    summary = summary + " · 初始化请求未发（文本空）";
+                    LogStore.Add("CatHome4", 2, "新会话初始化请求未发——开关开但文本空: cat=" + session.Id, "CHAT");
+                }
+            }
             // A309 初始消息——重建收尾后注入（user 路径；自然起轮；origin 供组回执锚定）
             string first = firstMessage == null ? "" : firstMessage.Trim();
             if (first.Length > 0)
@@ -348,18 +414,65 @@ namespace CH4
         }
 
         /// <summary>
+        /// 构建初始插入加载报告 JSON（A457）——载荷与系统前文报告同形（files/total/ok/missing/failed），另带 kind="insert" 区分；无 toolGroups。
+        /// </summary>
+        /// <param name="files">初始插入逐文件结果（null=空）</param>
+        /// <param name="insertList">初始插入清单（null=空）</param>
+        /// <returns>报告 JSON（无文件=空串——不出第二块）</returns>
+        private static string BuildInsertReportJson(List<InjectFileResult> files, string[] insertList)
+        {
+            if (files == null || files.Count == 0)
+            {
+                return "";
+            }
+            List<string> fileItems = new List<string>();
+            int total = 0;
+            int ok = 0;
+            int missing = 0;
+            int failed = 0;
+            for (int i = 0; i < files.Count; i = i + 1)
+            {
+                InjectFileResult f = files[i];
+                string status = f.Status;
+                if (status == "ok") { ok = ok + 1; }
+                else if (status == "missing") { missing = missing + 1; }
+                else { failed = failed + 1; }
+                fileItems.Add(JsonUtil.Object(
+                    ("file", f.File),
+                    ("status", status),
+                    ("message", f.Message ?? ""),
+                    ("chars", f.Chars)));
+                total = total + 1;
+            }
+            int insertCount = 0;
+            if (insertList != null)
+            {
+                insertCount = insertList.Length;
+            }
+            return JsonUtil.Object(
+                ("kind", "insert"),
+                ("files", JsonUtil.RawArray(fileItems.ToArray())),
+                ("total", total),
+                ("ok", ok),
+                ("missing", missing),
+                ("failed", failed),
+                ("injectCount", insertCount));
+        }
+
+        /// <summary>
         /// 构建注入摘要文本——/new 指令同步回复面（注入前文与工具气泡可回显给外部通道）。
         /// 纯构建：读 workspace + 调注入提示词构建委托（不触碰会话状态——WS 线程安全）；真正 session.new 由主线程泵异步执行。
         /// </summary>
         /// <param name="persona">角色段</param>
         /// <param name="injectList">注入清单（null=不注入）</param>
         /// <param name="specs">工具声明面</param>
+        /// <param name="insertList">初始插入清单（A457；null=不插入）</param>
         /// <returns>摘要文本（注入文件三态 + 工具组清单）</returns>
-        public string BuildInjectSummary(string persona, string[] injectList, ToolSpec[] specs)
+        public string BuildInjectSummary(string persona, string[] injectList, ToolSpec[] specs, string[] insertList = null)
         {
             WorkspaceConfig ws = null;
             DataBox.TryResolve<WorkspaceConfig>(out ws);
-            InjectPromptResult injectResult = _buildInjectPrompt(ws, specs, persona, injectList);
+            InjectPromptResult injectResult = _buildInjectPrompt(ws, specs, persona, injectList, insertList);
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
             if (injectList != null && injectList.Length > 0)
             {
@@ -427,16 +540,17 @@ namespace CH4
         }
 
         /// <summary>
-        /// 构建注入系统提示词——转发注入委托（入口壳 CatCfg 域实现——角色 + 注入知识 + 工具语义声明）。
+        /// 构建注入系统提示词——转发注入委托（入口壳 CatCfg 域实现——角色 + 注入知识 + 初始插入 A457）。
         /// </summary>
         /// <param name="workspace">工作区配置（roots + inject 清单）</param>
         /// <param name="specs">工具声明表</param>
         /// <param name="persona">角色段</param>
-        /// <param name="injectList">注入清单</param>
-        /// <returns>系统提示词</returns>
-        public string BuildPrompt(WorkspaceConfig workspace, ToolSpec[] specs, string persona, string[] injectList)
+        /// <param name="injectList">注入清单（系统前文）</param>
+        /// <param name="insertList">初始插入清单（A457；空=不插入）</param>
+        /// <returns>注入提示词构建结果——提示词 + 逐文件结果 + 初始插入</returns>
+        public InjectPromptResult BuildPrompt(WorkspaceConfig workspace, ToolSpec[] specs, string persona, string[] injectList, string[] insertList)
         {
-            return _buildInjectPrompt(workspace, specs, persona, injectList).Prompt;
+            return _buildInjectPrompt(workspace, specs, persona, injectList, insertList);
         }
 
         /// <summary>
@@ -488,6 +602,12 @@ internal sealed class InjectPromptResult
 
     /// <summary>逐文件结果——按注入清单序（ok/missing/error）</summary>
     public List<InjectFileResult> Files;
+
+    /// <summary>初始插入正文（A457——insertList 逐文件拼接；空=无初始插入）</summary>
+    public string InsertText;
+
+    /// <summary>初始插入逐文件结果（A457——按 insertList 序）</summary>
+    public List<InjectFileResult> InsertFiles;
 }
 
 /// <summary>

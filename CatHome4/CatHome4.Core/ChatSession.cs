@@ -831,6 +831,16 @@ namespace CH4
             _viewStore.SetInjectReport(json);
         }
 
+        /// <summary>
+        /// 设置双注入报告（A457）——系统前文加载 + 初始插入加载两块并列（视图层普通块：ts=0 居首）。
+        /// </summary>
+        /// <param name="systemJson">系统前文加载报告 JSON</param>
+        /// <param name="insertJson">初始插入加载报告 JSON（空=不出第二块）</param>
+        public void SetInjectReports(string systemJson, string insertJson)
+        {
+            _viewStore.SetInjectReports(systemJson, insertJson);
+        }
+
         /// <summary>内存视图块——按生成序（history 数据源；F4 视图持久化）</summary>
         public ViewBlock[] GetViewBlocks()
         {
