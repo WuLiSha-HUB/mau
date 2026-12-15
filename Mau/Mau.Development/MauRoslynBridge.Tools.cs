@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Mau.Development
 {
@@ -725,20 +726,34 @@ namespace Mau.Development
             StringBuilder sb = new StringBuilder();
             if (className.Length == 0)
             {
-                // 全项目类清单
+                // 全项目类型清单（类 / 结构 / 接口 / 记录 / 枚举）
                 int classCount = 0;
                 foreach (KeyValuePair<string, SyntaxTree> pair in cache.Trees)
                 {
                     SyntaxNode root = pair.Value.GetRoot();
                     foreach (SyntaxNode node in root.DescendantNodes())
                     {
-                        ClassDeclarationSyntax? decl = node as ClassDeclarationSyntax;
+                        TypeDeclarationSyntax? decl = node as TypeDeclarationSyntax;
                         if (decl != null)
                         {
                             classCount = classCount + 1;
-                            int lineNumber = decl.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                            sb.Append(decl.Identifier.Text + "（" + RelativeToProject(cache, pair.Key) + " L" + lineNumber + "）");
+                            FileLinePositionSpan declSpan = decl.GetLocation().GetLineSpan();
+                            sb.Append(TypeKindLabel(decl) + " " + decl.Identifier.Text + "（" + RelativeToProject(cache, pair.Key) + " L" + (declSpan.StartLinePosition.Line + 1) + "-" + (declSpan.EndLinePosition.Line + 1) + "）");
                             string summary = FirstSummary(decl);
+                            if (summary.Length > 0)
+                            {
+                                sb.Append(" // " + summary);
+                            }
+                            sb.Append(Environment.NewLine);
+                            continue;
+                        }
+                        EnumDeclarationSyntax? enumDecl = node as EnumDeclarationSyntax;
+                        if (enumDecl != null)
+                        {
+                            classCount = classCount + 1;
+                            FileLinePositionSpan enumSpan = enumDecl.GetLocation().GetLineSpan();
+                            sb.Append("枚举 " + enumDecl.Identifier.Text + "（" + RelativeToProject(cache, pair.Key) + " L" + (enumSpan.StartLinePosition.Line + 1) + "-" + (enumSpan.EndLinePosition.Line + 1) + "）");
+                            string summary = FirstSummary(enumDecl);
                             if (summary.Length > 0)
                             {
                                 sb.Append(" // " + summary);
@@ -749,10 +764,10 @@ namespace Mau.Development
                 }
                 // 统一口径（A210）：头（ok/tool/target/items）+ 摘要行 + 清单行
                 Dictionary<string, object> listMeta = new Dictionary<string, object>();
-                sb.Insert(0, MetaHead("cs-list", true, cache.AssemblyName, classCount, listMeta) + Environment.NewLine + Echo(cache.AssemblyName, classCount + " 类") + Environment.NewLine);
+                sb.Insert(0, MetaHead("cs-list", true, cache.AssemblyName, classCount, listMeta) + Environment.NewLine + Echo(cache.AssemblyName, classCount + " 类型") + Environment.NewLine);
                 if (classCount == 0)
                 {
-                    sb.Append("（无类声明）");
+                    sb.Append("（无类型声明）");
                 }
             }
             else
@@ -760,21 +775,43 @@ namespace Mau.Development
                 List<ClassPart> parts = FindClassParts(cache, className);
                 if (parts.Count == 0)
                 {
-                    result = "ERR|CLASS_NOT_FOUND|类不存在: " + className;
-                    return false;
+                    EnumDeclarationSyntax? enumDecl = FindEnumNode(cache, className);
+                    if (enumDecl == null)
+                    {
+                        result = "ERR|CLASS_NOT_FOUND|类不存在: " + className;
+                        return false;
+                    }
+                    FileLinePositionSpan enumSpan = enumDecl.GetLocation().GetLineSpan();
+                    StringBuilder enumBody = new StringBuilder();
+                    enumBody.Append("枚举 " + className + "（" + RelativeToProject(cache, enumDecl.SyntaxTree.FilePath) + " L" + (enumSpan.StartLinePosition.Line + 1) + "-" + (enumSpan.EndLinePosition.Line + 1) + "）" + Environment.NewLine);
+                    string enumSummary = FirstSummary(enumDecl);
+                    if (enumSummary.Length > 0)
+                    {
+                        enumBody.Append("/// " + enumSummary + Environment.NewLine);
+                    }
+                    AppendEnumLines(enumDecl, enumBody);
+                    Dictionary<string, object> enumMeta = new Dictionary<string, object>();
+                    sb.Append(MetaHead("cs-list", true, className, enumDecl.Members.Count, enumMeta));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(Echo(className, enumDecl.Members.Count + " 成员"));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(enumBody.ToString());
+                    result = TrimResult(sb.ToString(), MaxResultChars);
+                    return true;
                 }
                 int memberCount = 0;
                 StringBuilder body = new StringBuilder();
                 for (int i = 0; i < parts.Count; i = i + 1)
                 {
-                    ClassDeclarationSyntax foundNode = parts[i].Node;
+                    TypeDeclarationSyntax foundNode = parts[i].Node;
                     memberCount = memberCount + foundNode.Members.Count;
                     if (i > 0)
                     {
                         body.Append(Environment.NewLine);
                     }
-                    string lineText = (foundNode.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString();
-                    body.Append("类 " + className + "（" + RelativeToProject(cache, parts[i].Tree.FilePath) + " L" + lineText + "）");
+                    FileLinePositionSpan foundSpan = foundNode.GetLocation().GetLineSpan();
+                    string lineText = (foundSpan.StartLinePosition.Line + 1).ToString() + "-" + (foundSpan.EndLinePosition.Line + 1).ToString();
+                    body.Append(TypeKindLabel(foundNode) + " " + className + "（" + RelativeToProject(cache, parts[i].Tree.FilePath) + " L" + lineText + "）");
                     if (parts.Count > 1)
                     {
                         body.Append("——partial 合并 " + parts.Count + " 处声明·第 " + (i + 1) + " 分部");
@@ -810,6 +847,25 @@ namespace Mau.Development
             string path = Arg(args, "path");
             string className = Arg(args, "class");
             string member = Arg(args, "member");
+            string startArg = Arg(args, "start");
+            string endArg = Arg(args, "end");
+            int rangeStart = 0;
+            int rangeEnd = 0;
+            if (startArg.Length > 0 && (!int.TryParse(startArg, out rangeStart) || rangeStart < 1))
+            {
+                result = "ERR|BAD_ARGS|start 必须是正整数: " + startArg;
+                return false;
+            }
+            if (endArg.Length > 0 && (!int.TryParse(endArg, out rangeEnd) || rangeEnd < 1))
+            {
+                result = "ERR|BAD_ARGS|end 必须是正整数: " + endArg;
+                return false;
+            }
+            if (rangeStart > 0 && rangeEnd > 0 && rangeStart > rangeEnd)
+            {
+                result = "ERR|BAD_ARGS|行区间非法: start " + rangeStart + " > end " + rangeEnd;
+                return false;
+            }
             string csproj;
             string entryError;
             if (!ResolveSingleProject(path, className, out csproj, out entryError))
@@ -822,12 +878,69 @@ namespace Mau.Development
             List<ClassPart> parts = FindClassParts(cache, className);
             if (parts.Count == 0)
             {
-                result = "ERR|CLASS_NOT_FOUND|类不存在: " + className;
-                return false;
+                EnumDeclarationSyntax? enumDecl = FindEnumNode(cache, className);
+                if (enumDecl == null)
+                {
+                    result = "ERR|CLASS_NOT_FOUND|类不存在: " + className;
+                    return false;
+                }
+                string enumResult = ReadEnum(cache, enumDecl, className, member, rangeStart, rangeEnd);
+                if (enumResult.StartsWith("ERR|", StringComparison.Ordinal))
+                {
+                    result = enumResult;
+                    return false;
+                }
+                result = TrimResult(enumResult, MaxResultChars);
+                return true;
             }
             StringBuilder sb = new StringBuilder();
             if (member.Length == 0)
             {
+                if (rangeStart > 0 || rangeEnd > 0)
+                {
+                    ClassPart rangePart = null!;
+                    for (int i = 0; i < parts.Count; i = i + 1)
+                    {
+                        FileLinePositionSpan partSpan = parts[i].Node.GetLocation().GetLineSpan();
+                        int partLo = partSpan.StartLinePosition.Line + 1;
+                        int partHi = partSpan.EndLinePosition.Line + 1;
+                        bool startIn = rangeStart == 0 || (rangeStart >= partLo && rangeStart <= partHi);
+                        bool endIn = rangeEnd == 0 || (rangeEnd >= partLo && rangeEnd <= partHi);
+                        if (startIn && endIn)
+                        {
+                            rangePart = parts[i];
+                            break;
+                        }
+                    }
+                    if (rangePart == null)
+                    {
+                        result = "ERR|BAD_ARGS|行区间不落在任何分部内（" + className + " " + parts.Count + " 个分部）: " + rangeStart + "-" + rangeEnd;
+                        return false;
+                    }
+                    FileLinePositionSpan rangeSpan = rangePart.Node.GetLocation().GetLineSpan();
+                    int rangeLo = rangeSpan.StartLinePosition.Line + 1;
+                    int rangeHi = rangeSpan.EndLinePosition.Line + 1;
+                    string sliceError;
+                    string sliceText = SliceLines(rangePart.Tree, rangeLo, rangeHi, rangeStart, rangeEnd, out sliceError);
+                    if (sliceError.Length > 0)
+                    {
+                        result = "ERR|BAD_ARGS|" + sliceError + "（" + className + " " + RelativeToProject(cache, rangePart.Tree.FilePath) + " L" + rangeLo + "-" + rangeHi + "）";
+                        return false;
+                    }
+                    int sliceStart = rangeStart > 0 ? rangeStart : rangeLo;
+                    int sliceEnd = rangeEnd > 0 ? rangeEnd : rangeHi;
+                    Dictionary<string, object> rangeMeta = new Dictionary<string, object>();
+                    rangeMeta["file"] = rangePart.Tree.FilePath;
+                    rangeMeta["start"] = sliceStart;
+                    rangeMeta["end"] = sliceEnd;
+                    sb.Append(MetaHead("cs-read", true, className, sliceEnd - sliceStart + 1, rangeMeta));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(Echo(className, (sliceEnd - sliceStart + 1) + " 行"));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(NumberedSource(sliceText, sliceStart));
+                    result = TrimResult(sb.ToString(), MaxResultChars);
+                    return true;
+                }
                 // 类概览——统一口径（A210）：头（ok/tool/target/items）+ 摘要行 + 逐分部节
                 Dictionary<string, object> classMeta = new Dictionary<string, object>();
                 sb.Append(MetaHead("cs-read", true, className, parts.Count, classMeta));
@@ -836,9 +949,9 @@ namespace Mau.Development
                 for (int i = 0; i < parts.Count; i = i + 1)
                 {
                     sb.Append(Environment.NewLine);
-                    ClassDeclarationSyntax partNode = parts[i].Node;
+                    TypeDeclarationSyntax partNode = parts[i].Node;
                     FileLinePositionSpan span = partNode.GetLocation().GetLineSpan();
-                    sb.Append("类 " + className + "（" + parts[i].Tree.FilePath + " L" + (span.StartLinePosition.Line + 1) + "-" + (span.EndLinePosition.Line + 1) + "）");
+                    sb.Append(TypeKindLabel(partNode) + " " + className + "（" + parts[i].Tree.FilePath + " L" + (span.StartLinePosition.Line + 1) + "-" + (span.EndLinePosition.Line + 1) + "）");
                     if (parts.Count > 1)
                     {
                         sb.Append("——partial 合并 " + parts.Count + " 处·第 " + (i + 1) + " 分部");
@@ -877,18 +990,161 @@ namespace Mau.Development
                 int memberEndLine = memberSpan.EndLinePosition.Line + 1;
                 int memberLines = memberEndLine - memberStartLine + 1;
                 string memberTarget = className + "." + member;
-                Dictionary<string, object> readMeta = new Dictionary<string, object>();
-                readMeta["file"] = memberNode.SyntaxTree.FilePath;
-                readMeta["start"] = memberStartLine;
-                readMeta["end"] = memberEndLine;
-                sb.Append(MetaHead("cs-read", true, memberTarget, memberLines, readMeta));
-                sb.Append(Environment.NewLine);
-                sb.Append(Echo(memberTarget, memberLines + " 行"));
-                sb.Append(Environment.NewLine);
-                sb.Append(NumberedSource(memberSource, memberStartLine));
+                if (rangeStart > 0 || rangeEnd > 0)
+                {
+                    string memberSliceError;
+                    string memberSlice = SliceLines(memberNode.SyntaxTree, memberStartLine, memberEndLine, rangeStart, rangeEnd, out memberSliceError);
+                    if (memberSliceError.Length > 0)
+                    {
+                        result = "ERR|BAD_ARGS|" + memberSliceError + "（" + memberTarget + "）";
+                        return false;
+                    }
+                    int memberSliceStart = rangeStart > 0 ? rangeStart : memberStartLine;
+                    int memberSliceEnd = rangeEnd > 0 ? rangeEnd : memberEndLine;
+                    Dictionary<string, object> sliceMeta = new Dictionary<string, object>();
+                    sliceMeta["file"] = memberNode.SyntaxTree.FilePath;
+                    sliceMeta["start"] = memberSliceStart;
+                    sliceMeta["end"] = memberSliceEnd;
+                    sb.Append(MetaHead("cs-read", true, memberTarget, memberSliceEnd - memberSliceStart + 1, sliceMeta));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(Echo(memberTarget, (memberSliceEnd - memberSliceStart + 1) + " 行"));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(NumberedSource(memberSlice, memberSliceStart));
+                }
+                else
+                {
+                    Dictionary<string, object> readMeta = new Dictionary<string, object>();
+                    readMeta["file"] = memberNode.SyntaxTree.FilePath;
+                    readMeta["start"] = memberStartLine;
+                    readMeta["end"] = memberEndLine;
+                    sb.Append(MetaHead("cs-read", true, memberTarget, memberLines, readMeta));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(Echo(memberTarget, memberLines + " 行"));
+                    sb.Append(Environment.NewLine);
+                    sb.Append(NumberedSource(memberSource, memberStartLine));
+                }
             }
             result = TrimResult(sb.ToString(), MaxResultChars);
             return true;
+        }
+        /// <summary>
+        /// 枚举读取——cs-read 的 enum 分支（成员清单 / 成员单读 / 行区间切片）
+        /// </summary>
+        /// <param name="cache">项目缓存</param>
+        /// <param name="enumDecl">枚举声明</param>
+        /// <param name="className">枚举名</param>
+        /// <param name="member">成员名（空=清单）</param>
+        /// <param name="rangeStart">行区间起（0=缺省）</param>
+        /// <param name="rangeEnd">行区间止（0=缺省）</param>
+        /// <returns>结果文本；ERR 文本直接返回</returns>
+        private string ReadEnum(ProjectCache cache, EnumDeclarationSyntax enumDecl, string className, string member, int rangeStart, int rangeEnd)
+        {
+            FileLinePositionSpan enumSpan = enumDecl.GetLocation().GetLineSpan();
+            int enumLo = enumSpan.StartLinePosition.Line + 1;
+            int enumHi = enumSpan.EndLinePosition.Line + 1;
+            StringBuilder sb = new StringBuilder();
+            if (member.Length > 0)
+            {
+                EnumMemberDeclarationSyntax target = null!;
+                foreach (EnumMemberDeclarationSyntax candidate in enumDecl.Members)
+                {
+                    if (candidate.Identifier.Text == member)
+                    {
+                        target = candidate;
+                        break;
+                    }
+                }
+                if (target == null)
+                {
+                    return "ERR|MEMBER_NOT_FOUND|成员不存在: " + className + "." + member + "（枚举成员）";
+                }
+                FileLinePositionSpan targetSpan = target.GetLocation().GetLineSpan();
+                int lo = targetSpan.StartLinePosition.Line + 1;
+                int hi = targetSpan.EndLinePosition.Line + 1;
+                string memberSliceError;
+                string memberSlice = SliceLines(enumDecl.SyntaxTree, lo, hi, rangeStart, rangeEnd, out memberSliceError);
+                if (memberSliceError.Length > 0)
+                {
+                    return "ERR|BAD_ARGS|" + memberSliceError + "（" + className + "." + member + "）";
+                }
+                int memberSliceStart = rangeStart > 0 ? rangeStart : lo;
+                int memberSliceEnd = rangeEnd > 0 ? rangeEnd : hi;
+                Dictionary<string, object> memberMeta = new Dictionary<string, object>();
+                memberMeta["file"] = enumDecl.SyntaxTree.FilePath;
+                memberMeta["start"] = memberSliceStart;
+                memberMeta["end"] = memberSliceEnd;
+                sb.Append(MetaHead("cs-read", true, className + "." + member, memberSliceEnd - memberSliceStart + 1, memberMeta));
+                sb.Append(Environment.NewLine);
+                sb.Append(Echo(className + "." + member, (memberSliceEnd - memberSliceStart + 1) + " 行"));
+                sb.Append(Environment.NewLine);
+                sb.Append(NumberedSource(memberSlice, memberSliceStart));
+                return sb.ToString();
+            }
+            if (rangeStart > 0 || rangeEnd > 0)
+            {
+                string enumSliceError;
+                string enumSlice = SliceLines(enumDecl.SyntaxTree, enumLo, enumHi, rangeStart, rangeEnd, out enumSliceError);
+                if (enumSliceError.Length > 0)
+                {
+                    return "ERR|BAD_ARGS|" + enumSliceError + "（枚举 " + className + " " + RelativeToProject(cache, enumDecl.SyntaxTree.FilePath) + " L" + enumLo + "-" + enumHi + "）";
+                }
+                int enumSliceStart = rangeStart > 0 ? rangeStart : enumLo;
+                int enumSliceEnd = rangeEnd > 0 ? rangeEnd : enumHi;
+                Dictionary<string, object> enumRangeMeta = new Dictionary<string, object>();
+                enumRangeMeta["file"] = enumDecl.SyntaxTree.FilePath;
+                enumRangeMeta["start"] = enumSliceStart;
+                enumRangeMeta["end"] = enumSliceEnd;
+                sb.Append(MetaHead("cs-read", true, className, enumSliceEnd - enumSliceStart + 1, enumRangeMeta));
+                sb.Append(Environment.NewLine);
+                sb.Append(Echo(className, (enumSliceEnd - enumSliceStart + 1) + " 行"));
+                sb.Append(Environment.NewLine);
+                sb.Append(NumberedSource(enumSlice, enumSliceStart));
+                return sb.ToString();
+            }
+            Dictionary<string, object> enumMeta = new Dictionary<string, object>();
+            sb.Append(MetaHead("cs-read", true, className, enumDecl.Members.Count, enumMeta));
+            sb.Append(Environment.NewLine);
+            sb.Append(Echo(className, enumDecl.Members.Count + " 成员"));
+            sb.Append(Environment.NewLine);
+            sb.Append(Environment.NewLine);
+            sb.Append("枚举 " + className + "（" + enumDecl.SyntaxTree.FilePath + " L" + enumLo + "-" + enumHi + "）" + Environment.NewLine);
+            string summary = FirstSummary(enumDecl);
+            if (summary.Length > 0)
+            {
+                sb.Append("/// " + summary + Environment.NewLine);
+            }
+            AppendEnumLines(enumDecl, sb);
+            return sb.ToString();
+        }
+        /// <summary>
+        /// 行区间切片——取目标区间 [lo, hi] 内请求的行区间文本（请求 0=取边界；越界返回 error）
+        /// </summary>
+        /// <param name="tree">语法树</param>
+        /// <param name="lo">目标区间起行</param>
+        /// <param name="hi">目标区间止行</param>
+        /// <param name="reqStart">请求起行（0=缺省）</param>
+        /// <param name="reqEnd">请求止行（0=缺省）</param>
+        /// <param name="error">错误文本（空=通过）</param>
+        /// <returns>切片文本</returns>
+        private static string SliceLines(SyntaxTree tree, int lo, int hi, int reqStart, int reqEnd, out string error)
+        {
+            error = "";
+            int startLine = reqStart > 0 ? reqStart : lo;
+            int endLine = reqEnd > 0 ? reqEnd : hi;
+            if (startLine < lo || endLine > hi || startLine > endLine)
+            {
+                error = "行区间超出目标区间（可用 L" + lo + "-" + hi + "）: " + startLine + "-" + endLine;
+                return "";
+            }
+            SourceText text = tree.GetText();
+            if (endLine > text.Lines.Count)
+            {
+                error = "行区间超出文件行数（" + text.Lines.Count + " 行）: " + endLine;
+                return "";
+            }
+            int startPos = text.Lines[startLine - 1].Start;
+            int endPos = text.Lines[endLine - 1].End;
+            return text.ToString(new TextSpan(startPos, endPos - startPos));
         }
 
         /// <summary>
@@ -955,12 +1211,13 @@ namespace Mau.Development
         /// </summary>
         /// <param name="classNode">类声明</param>
         /// <param name="sb">输出</param>
-        private static void AppendMemberLines(ClassDeclarationSyntax classNode, StringBuilder sb)
+        private static void AppendMemberLines(TypeDeclarationSyntax classNode, StringBuilder sb)
         {
             for (int i = 0; i < classNode.Members.Count; i = i + 1)
             {
                 MemberDeclarationSyntax member = classNode.Members[i];
-                string lineText = (member.GetLocation().GetLineSpan().StartLinePosition.Line + 1).ToString();
+                FileLinePositionSpan memberSpan = member.GetLocation().GetLineSpan();
+                string lineText = (memberSpan.StartLinePosition.Line + 1).ToString() + "-" + (memberSpan.EndLinePosition.Line + 1).ToString();
                 string summary = FirstSummary(member);
                 MethodDeclarationSyntax? method = member as MethodDeclarationSyntax;
                 if (method != null)
@@ -1012,6 +1269,26 @@ namespace Mau.Development
                     continue;
                 }
                 sb.Append("成员 '" + member.GetType().Name + "' // L" + lineText + Environment.NewLine);
+            }
+        }
+        /// <summary>
+        /// 枚举成员行——名称 + 起止行 + summary（enum 只读面）
+        /// </summary>
+        /// <param name="enumDecl">枚举声明</param>
+        /// <param name="sb">输出</param>
+        private static void AppendEnumLines(EnumDeclarationSyntax enumDecl, StringBuilder sb)
+        {
+            for (int i = 0; i < enumDecl.Members.Count; i = i + 1)
+            {
+                EnumMemberDeclarationSyntax member = enumDecl.Members[i];
+                FileLinePositionSpan memberSpan = member.GetLocation().GetLineSpan();
+                sb.Append("枚举成员 '" + member.Identifier.Text + "' // L" + (memberSpan.StartLinePosition.Line + 1) + "-" + (memberSpan.EndLinePosition.Line + 1));
+                string summary = FirstSummary(member);
+                if (summary.Length > 0)
+                {
+                    sb.Append(" /// " + summary);
+                }
+                sb.Append(Environment.NewLine);
             }
         }
 

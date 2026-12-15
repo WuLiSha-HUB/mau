@@ -83,10 +83,16 @@ namespace Mau.Development
                 SyntaxTree tree = cache.Trees[keys[k]];
                 foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
                 {
-                    ClassDeclarationSyntax? classDecl = node as ClassDeclarationSyntax;
-                    if (classDecl != null)
+                    TypeDeclarationSyntax? typeDecl = node as TypeDeclarationSyntax;
+                    if (typeDecl != null)
                     {
-                        AddFindHit(cache, tree, classDecl, "类", classDecl.Identifier.Text, "", query, exact, partial, ref total);
+                        AddFindHit(cache, tree, typeDecl, TypeKindLabel(typeDecl), typeDecl.Identifier.Text, "", query, exact, partial, ref total);
+                        continue;
+                    }
+                    EnumDeclarationSyntax? enumDecl = node as EnumDeclarationSyntax;
+                    if (enumDecl != null)
+                    {
+                        AddFindHit(cache, tree, enumDecl, "枚举", enumDecl.Identifier.Text, "", query, exact, partial, ref total);
                         continue;
                     }
                     MethodDeclarationSyntax? methodDecl = node as MethodDeclarationSyntax;
@@ -202,29 +208,44 @@ namespace Mau.Development
             SyntaxNode? current = node.Parent;
             while (current != null)
             {
-                ClassDeclarationSyntax? classDecl = current as ClassDeclarationSyntax;
-                if (classDecl != null)
+                TypeDeclarationSyntax? typeDecl = current as TypeDeclarationSyntax;
+                if (typeDecl != null)
                 {
-                    return classDecl.Identifier.Text;
-                }
-                StructDeclarationSyntax? structDecl = current as StructDeclarationSyntax;
-                if (structDecl != null)
-                {
-                    return structDecl.Identifier.Text;
-                }
-                InterfaceDeclarationSyntax? interfaceDecl = current as InterfaceDeclarationSyntax;
-                if (interfaceDecl != null)
-                {
-                    return interfaceDecl.Identifier.Text;
-                }
-                RecordDeclarationSyntax? recordDecl = current as RecordDeclarationSyntax;
-                if (recordDecl != null)
-                {
-                    return recordDecl.Identifier.Text;
+                    return typeDecl.Identifier.Text;
                 }
                 current = current.Parent;
             }
             return "";
+        }
+
+        /// <summary>
+        /// 类型声明标签——class / struct / interface / record → 类 / 结构 / 接口 / 记录
+        /// </summary>
+        /// <param name="decl">类型声明节点</param>
+        /// <returns>中文标签</returns>
+        private static string TypeKindLabel(TypeDeclarationSyntax decl)
+        {
+            ClassDeclarationSyntax? classDecl = decl as ClassDeclarationSyntax;
+            if (classDecl != null)
+            {
+                return "类";
+            }
+            StructDeclarationSyntax? structDecl = decl as StructDeclarationSyntax;
+            if (structDecl != null)
+            {
+                return "结构";
+            }
+            InterfaceDeclarationSyntax? interfaceDecl = decl as InterfaceDeclarationSyntax;
+            if (interfaceDecl != null)
+            {
+                return "接口";
+            }
+            RecordDeclarationSyntax? recordDecl = decl as RecordDeclarationSyntax;
+            if (recordDecl != null)
+            {
+                return "记录";
+            }
+            return "类型";
         }
     }
 }

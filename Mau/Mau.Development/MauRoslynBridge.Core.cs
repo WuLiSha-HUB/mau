@@ -29,14 +29,14 @@ namespace Mau.Development
         private ProjectCache EnsureProject(string csproj)
         {
             ProjectCache cache = null!;
-            if (_pool.TryGetValue(csproj, out cache))
+            if (_pool.TryGetValue(csproj, out cache) && CsprojUnchanged(cache))
             {
                 cache.LastAccess = Environment.TickCount64;
                 return cache;
             }
             lock (_poolGate)
             {
-                if (_pool.TryGetValue(csproj, out cache))
+                if (_pool.TryGetValue(csproj, out cache) && CsprojUnchanged(cache))
                 {
                     cache.LastAccess = Environment.TickCount64;
                     return cache;
@@ -63,7 +63,7 @@ namespace Mau.Development
             for (int i = 0; i < cache.SourceFiles.Length; i = i + 1)
             {
                 string filePath = cache.SourceFiles[i];
-                SyntaxTree tree = ParseFile(filePath);
+                SyntaxTree tree = ParseFile(filePath, cache.ParseOptions);
                 cache.Trees[filePath] = tree;
                 cache.Stamps[filePath] = SnapshotOf(filePath);
             }
@@ -83,6 +83,11 @@ namespace Mau.Development
             cache.NullableEnable = false;
             cache.IsExe = false;
             cache.DefaultExcludes = new List<string>();
+            cache.LangVersionRaw = "";
+            cache.CompileRemoves = new List<string>();
+            cache.CompileIncludes = new List<string>();
+            List<string> defineConstants = new List<string>();
+            string configuration = "Debug";
             try
             {
                 XDocument doc = XDocument.Load(cache.CsprojPath);
@@ -130,12 +135,181 @@ namespace Mau.Development
                             }
                         }
                     }
+                    // LangVersion——项目语言版本（缺省 / 未识别回落 C# 12）
+                    XElement? langVersion = property.Element("LangVersion");
+                    if (langVersion != null && !string.IsNullOrWhiteSpace(langVersion.Value))
+                    {
+                        cache.LangVersionRaw = langVersion.Value.Trim();
+                    }
+                    // DefineConstants——字面符号（$(...) 引用留待 BuildPreprocessorSymbols 出声跳过）
+                    XElement? defineEl = property.Element("DefineConstants");
+                    if (defineEl != null && !string.IsNullOrWhiteSpace(defineEl.Value))
+                    {
+                        string[] parts = defineEl.Value.Split(';', ',');
+                        for (int d = 0; d < parts.Length; d = d + 1)
+                        {
+                            string item = parts[d].Trim();
+                            if (item.Length > 0 && !defineConstants.Contains(item))
+                            {
+                                defineConstants.Add(item);
+                            }
+                        }
+                    }
+                    // Configuration——缺省 Debug（决定 DEBUG / TRACE 派生）
+                    XElement? configurationEl = property.Element("Configuration");
+                    if (configurationEl != null && !string.IsNullOrWhiteSpace(configurationEl.Value))
+                    {
+                        configuration = configurationEl.Value.Trim();
+                    }
+                }
+                // Compile Remove / Include——编译项面（扫描面与编译面同源）
+                foreach (XElement itemGroup in doc.Descendants("ItemGroup"))
+                {
+                    foreach (XElement compile in itemGroup.Elements("Compile"))
+                    {
+                        XAttribute? removeAttr = compile.Attribute("Remove");
+                        if (removeAttr != null && !string.IsNullOrWhiteSpace(removeAttr.Value))
+                        {
+                            string[] parts = removeAttr.Value.Split(';');
+                            for (int r = 0; r < parts.Length; r = r + 1)
+                            {
+                                string item = parts[r].Trim();
+                                if (item.Length > 0 && !cache.CompileRemoves.Contains(item))
+                                {
+                                    cache.CompileRemoves.Add(item);
+                                }
+                            }
+                        }
+                        XAttribute? includeAttr = compile.Attribute("Include");
+                        if (includeAttr != null && !string.IsNullOrWhiteSpace(includeAttr.Value))
+                        {
+                            string[] parts = includeAttr.Value.Split(';');
+                            for (int r = 0; r < parts.Length; r = r + 1)
+                            {
+                                string item = parts[r].Trim();
+                                if (item.Length > 0 && !cache.CompileIncludes.Contains(item))
+                                {
+                                    cache.CompileIncludes.Add(item);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             catch (Exception ex)
             {
                 // 解析失败保留默认——语义诊断可能噪音，cs.build 权威兜底
                 LogStore.Add("Mau", 2, "csproj 解析失败，保留默认: " + ex.Message, "SYS");
+            }
+            cache.PreprocessorSymbols = BuildPreprocessorSymbols(cache.Tfm, configuration, defineConstants);
+            cache.ParseOptions = new CSharpParseOptions(ParseLangVersion(cache.LangVersionRaw), preprocessorSymbols: cache.PreprocessorSymbols);
+            cache.CsprojSnapshot = SnapshotOf(cache.CsprojPath);
+        }
+        /// <summary>
+        /// LangVersion 解析——csproj 字面量 → Roslyn LanguageVersion（缺省 / 未识别回落 C# 12）
+        /// </summary>
+        /// <param name="raw">csproj LangVersion 原文</param>
+        /// <returns>语言版本</returns>
+        private static LanguageVersion ParseLangVersion(string raw)
+        {
+            string value = raw.Trim();
+            if (value.Length == 0)
+            {
+                return LanguageVersion.CSharp12;
+            }
+            LanguageVersion parsed;
+            if (LanguageVersionFacts.TryParse(value, out parsed))
+            {
+                return parsed;
+            }
+            LogStore.Add("Mau", 2, "csproj LangVersion 未识别，回落 C# 12: " + raw, "SYS");
+            return LanguageVersion.CSharp12;
+        }
+        /// <summary>
+        /// 预处理符号集——csproj DefineConstants + Configuration 派生（DEBUG / TRACE）+ TFM 派生（NET / NETCOREAPP / NETx_y）
+        /// </summary>
+        /// <param name="tfm">目标框架</param>
+        /// <param name="configuration">配置（Debug / Release）</param>
+        /// <param name="defineConstants">csproj 字面 DefineConstants 条目</param>
+        /// <returns>符号集</returns>
+        private static string[] BuildPreprocessorSymbols(string tfm, string configuration, List<string> defineConstants)
+        {
+            List<string> symbols = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < defineConstants.Count; i = i + 1)
+            {
+                string item = defineConstants[i];
+                if (item.StartsWith("$(", StringComparison.Ordinal))
+                {
+                    LogStore.Add("Mau", 2, "DefineConstants 引用未展开，跳过: " + item, "SYS");
+                    continue;
+                }
+                if (seen.Add(item))
+                {
+                    symbols.Add(item);
+                }
+            }
+            if (string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase))
+            {
+                if (seen.Add("TRACE"))
+                {
+                    symbols.Add("TRACE");
+                }
+            }
+            else
+            {
+                if (seen.Add("DEBUG"))
+                {
+                    symbols.Add("DEBUG");
+                }
+                if (seen.Add("TRACE"))
+                {
+                    symbols.Add("TRACE");
+                }
+            }
+            string tfmName = tfm.Trim();
+            int dash = tfmName.IndexOf('-');
+            if (dash >= 0)
+            {
+                tfmName = tfmName.Substring(0, dash);
+            }
+            if (tfmName.StartsWith("net", StringComparison.OrdinalIgnoreCase) && tfmName.Length > 3 && char.IsDigit(tfmName[3]))
+            {
+                if (seen.Add("NET"))
+                {
+                    symbols.Add("NET");
+                }
+                if (seen.Add("NETCOREAPP"))
+                {
+                    symbols.Add("NETCOREAPP");
+                }
+                string symbol = "NET" + tfmName.Substring(3).Replace('.', '_');
+                if (seen.Add(symbol))
+                {
+                    symbols.Add(symbol);
+                }
+            }
+            return symbols.ToArray();
+        }
+        /// <summary>
+        /// csproj 快照对账——csproj 变更（LangVersion / DefineConstants / Compile 项）须重建缓存（符号集变了要整树重解析）
+        /// </summary>
+        /// <param name="cache">项目缓存</param>
+        /// <returns>true=csproj 未变（缓存可用）</returns>
+        private static bool CsprojUnchanged(ProjectCache cache)
+        {
+            try
+            {
+                ProjectSnapshot now = SnapshotOf(cache.CsprojPath);
+                return now.Utc == cache.CsprojSnapshot.Utc && now.Length == cache.CsprojSnapshot.Length;
+            }
+            catch (IOException)
+            {
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true;
             }
         }
 
@@ -200,11 +374,44 @@ namespace Mau.Development
                         break;
                     }
                 }
+                // Compile Remove——编译项排除（扫描面与编译面同源）
+                for (int r = 0; r < cache.CompileRemoves.Count; r = r + 1)
+                {
+                    if (MatchesCompilePattern(rel, cache.CompileRemoves[r]))
+                    {
+                        excluded = true;
+                        break;
+                    }
+                }
                 if (excluded)
                 {
                     continue;
                 }
                 result.Add(path);
+            }
+            // Compile Include——编译项显式包含（排除面上的补回 / 显式列出的源文件）
+            for (int i = 0; i < cache.CompileIncludes.Count; i = i + 1)
+            {
+                string includeItem = cache.CompileIncludes[i].Replace('/', '\\');
+                if (includeItem.IndexOf('*') >= 0 || includeItem.IndexOf("$(", StringComparison.Ordinal) >= 0)
+                {
+                    LogStore.Add("Mau", 2, "Compile Include 通配 / 引用未展开，跳过: " + cache.CompileIncludes[i], "SYS");
+                    continue;
+                }
+                string includeFull = Path.Combine(cache.ProjectDir, includeItem);
+                bool includeExists = false;
+                for (int j = 0; j < result.Count; j = j + 1)
+                {
+                    if (string.Equals(result[j], includeFull, StringComparison.OrdinalIgnoreCase))
+                    {
+                        includeExists = true;
+                        break;
+                    }
+                }
+                if (!includeExists && File.Exists(includeFull))
+                {
+                    result.Add(includeFull);
+                }
             }
             // 程序集属性文件去重——同名只收路径序首套（多 Configuration / publish 产物并存时两套同入编译单元 = CS0579 特性重复）
             assemblyInfo.Sort(StringComparer.OrdinalIgnoreCase);
@@ -218,6 +425,83 @@ namespace Mau.Development
             }
             result.Sort(StringComparer.OrdinalIgnoreCase);
             return result.ToArray();
+        }
+        /// <summary>
+        /// 编译项模式匹配——MSBuild Compile Remove/Include 模式（** 跨段 · * 段内通配）与项目相对路径比对
+        /// </summary>
+        /// <param name="rel">项目相对路径（反斜杠口径）</param>
+        /// <param name="pattern">模式（正斜杠 / 反斜杠均可）</param>
+        /// <returns>true=命中</returns>
+        private static bool MatchesCompilePattern(string rel, string pattern)
+        {
+            string pat = pattern.Replace('/', '\\').Trim();
+            if (pat.Length == 0 || pat.IndexOf("$(", StringComparison.Ordinal) >= 0)
+            {
+                return false;
+            }
+            return MatchPathSegments(rel.Split('\\'), 0, pat.Split('\\'), 0);
+        }
+        /// <summary>
+        /// 路径段序列匹配——** 跨任意段 · 其余段内通配
+        /// </summary>
+        /// <param name="relParts">相对路径段</param>
+        /// <param name="ri">相对路径段游标</param>
+        /// <param name="patParts">模式段</param>
+        /// <param name="pi">模式段游标</param>
+        /// <returns>true=命中</returns>
+        private static bool MatchPathSegments(string[] relParts, int ri, string[] patParts, int pi)
+        {
+            if (pi == patParts.Length)
+            {
+                return ri == relParts.Length;
+            }
+            if (patParts[pi] == "**")
+            {
+                for (int i = ri; i <= relParts.Length; i = i + 1)
+                {
+                    if (MatchPathSegments(relParts, i, patParts, pi + 1))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (ri >= relParts.Length)
+            {
+                return false;
+            }
+            if (!MatchPathSegment(relParts[ri], patParts[pi]))
+            {
+                return false;
+            }
+            return MatchPathSegments(relParts, ri + 1, patParts, pi + 1);
+        }
+        /// <summary>
+        /// 段内通配匹配——* 任意字符 · ? 单字符
+        /// </summary>
+        /// <param name="text">段文本</param>
+        /// <param name="pattern">段模式</param>
+        /// <returns>true=命中</returns>
+        private static bool MatchPathSegment(string text, string pattern)
+        {
+            bool[,] dp = new bool[text.Length + 1, pattern.Length + 1];
+            dp[0, 0] = true;
+            for (int i = 0; i <= text.Length; i = i + 1)
+            {
+                for (int j = 1; j <= pattern.Length; j = j + 1)
+                {
+                    char pc = pattern[j - 1];
+                    if (pc == '*')
+                    {
+                        dp[i, j] = dp[i, j - 1] || (i > 0 && dp[i - 1, j]);
+                    }
+                    else if (i > 0 && (pc == '?' || pc == text[i - 1]))
+                    {
+                        dp[i, j] = dp[i - 1, j - 1];
+                    }
+                }
+            }
+            return dp[text.Length, pattern.Length];
         }
         /// <summary>
         /// 项目源文件集——csproj 声明的编译单元（DefaultItemExcludes 子项目目录排除 + obj/bin 排除）。
@@ -264,7 +548,7 @@ namespace Mau.Development
             {
                 throw new InvalidOperationException("newRoot 不是 CompilationUnitSyntax——结构异常");
             }
-            return CSharpSyntaxTree.Create(unit, ParseOptions(), source.FilePath, null);
+            return CSharpSyntaxTree.Create(unit, (CSharpParseOptions)source.Options, source.FilePath, null);
         }
 
         /// <summary>
@@ -450,23 +734,15 @@ namespace Mau.Development
         }
 
         /// <summary>
-        /// 单文件 ParseText——UTF-8 读取 + 路径伴随
+        /// 单文件 ParseText——UTF-8 读取 + 路径伴随（解析选项由项目提供：LangVersion + 预处理符号）
         /// </summary>
         /// <param name="filePath">文件绝对路径</param>
+        /// <param name="options">项目解析选项</param>
         /// <returns>语法树</returns>
-        private static SyntaxTree ParseFile(string filePath)
+        private static SyntaxTree ParseFile(string filePath, CSharpParseOptions options)
         {
             string text = File.ReadAllText(filePath);
-            return CSharpSyntaxTree.ParseText(text, ParseOptions(), filePath);
-        }
-
-        /// <summary>
-        /// 解析选项——固定 C# 12（语法分析档；与编译期 LangVersion 解耦）
-        /// </summary>
-        /// <returns>解析选项</returns>
-        private static CSharpParseOptions ParseOptions()
-        {
-            return new CSharpParseOptions(LanguageVersion.CSharp12);
+            return CSharpSyntaxTree.ParseText(text, options, filePath);
         }
 
         /// <summary>
@@ -526,7 +802,7 @@ namespace Mau.Development
                     if (!cache.Trees.TryGetValue(filePath, out existing))
                     {
                         // 新增文件
-                        SyntaxTree fresh = ParseFile(filePath);
+                        SyntaxTree fresh = ParseFile(filePath, cache.ParseOptions);
                         cache.Trees[filePath] = fresh;
                         cache.Stamps[filePath] = SnapshotOf(filePath);
                         addTrees.Add(fresh);
@@ -548,7 +824,7 @@ namespace Mau.Development
                         }
                         if (changed)
                         {
-                            SyntaxTree fresh = ParseFile(filePath);
+                            SyntaxTree fresh = ParseFile(filePath, cache.ParseOptions);
                             cache.Trees[filePath] = fresh;
                             cache.Stamps[filePath] = currentSnapshot;
                             SemanticModel removedSem = null!;
@@ -858,7 +1134,7 @@ namespace Mau.Development
                 cache.Trees.TryGetValue(filePath, out tree);
                 if (tree == null)
                 {
-                    tree = ParseFile(filePath);
+                    tree = ParseFile(filePath, cache.ParseOptions);
                     cache.Trees[filePath] = tree;
                     cache.Stamps[filePath] = SnapshotOf(filePath);
                 }
@@ -881,7 +1157,7 @@ namespace Mau.Development
             /// <summary>
             /// 类声明节点
             /// </summary>
-            public ClassDeclarationSyntax Node = null!;
+            public TypeDeclarationSyntax Node = null!;
         }
 
         /// <summary>
@@ -897,7 +1173,7 @@ namespace Mau.Development
             {
                 foreach (SyntaxNode node in pair.Value.GetRoot().DescendantNodes())
                 {
-                    ClassDeclarationSyntax? decl = node as ClassDeclarationSyntax;
+                    TypeDeclarationSyntax? decl = node as TypeDeclarationSyntax;
                     if (decl != null && decl.Identifier.Text == className)
                     {
                         ClassPart part = new ClassPart();
@@ -909,6 +1185,27 @@ namespace Mau.Development
             }
             return parts;
         }
+        /// <summary>
+        /// 按名定位枚举声明——全部树搜索（enum 只读面：cs-list / cs-read / cs-find）
+        /// </summary>
+        /// <param name="cache">项目缓存</param>
+        /// <param name="enumName">枚举名</param>
+        /// <returns>命中节点（无则 null）</returns>
+        private static EnumDeclarationSyntax? FindEnumNode(ProjectCache cache, string enumName)
+        {
+            foreach (KeyValuePair<string, SyntaxTree> pair in cache.Trees)
+            {
+                foreach (SyntaxNode node in pair.Value.GetRoot().DescendantNodes())
+                {
+                    EnumDeclarationSyntax? decl = node as EnumDeclarationSyntax;
+                    if (decl != null && decl.Identifier.Text == enumName)
+                    {
+                        return decl;
+                    }
+                }
+            }
+            return null;
+        }
 
         /// <summary>
         /// 按类名定位类声明——全部树搜索（partial 合并：返回第一个匹配 + 同名类列表）
@@ -919,7 +1216,7 @@ namespace Mau.Development
         /// <param name="foundNode">命中声明节点</param>
         /// <param name="total">全部同名声明数（partial 提示）</param>
         /// <returns>是否找到</returns>
-        private static bool FindClassNode(ProjectCache cache, string className, out SyntaxTree foundTree, out ClassDeclarationSyntax foundNode, out int total)
+        private static bool FindClassNode(ProjectCache cache, string className, out SyntaxTree foundTree, out TypeDeclarationSyntax foundNode, out int total)
         {
             foundTree = null!;
             foundNode = null!;
@@ -1016,7 +1313,7 @@ namespace Mau.Development
         /// <param name="found">命中声明</param>
         /// <param name="signatures">全部同名签名（歧义时输出）</param>
         /// <returns>0=唯一命中 1=无 2=歧义</returns>
-        private static int FindPatchTargetInClass(ClassDeclarationSyntax classNode, string methodName, out BaseMethodDeclarationSyntax found, out List<string> signatures)
+        private static int FindPatchTargetInClass(TypeDeclarationSyntax classNode, string methodName, out BaseMethodDeclarationSyntax found, out List<string> signatures)
         {
             found = null!;
             signatures = new List<string>();
@@ -1188,7 +1485,7 @@ namespace Mau.Development
         /// <param name="count">同名数量</param>
         /// <param name="candidates">候选签名列表（歧义时填充——AMBIGUOUS 提示用）</param>
         /// <returns>是否唯一命中</returns>
-        private static bool FindMemberInClass(ClassDeclarationSyntax classNode, string memberName, out SyntaxNode found, out string foundKind, out int count, out List<string> candidates)
+        private static bool FindMemberInClass(TypeDeclarationSyntax classNode, string memberName, out SyntaxNode found, out string foundKind, out int count, out List<string> candidates)
         {
             found = null!;
             foundKind = "";

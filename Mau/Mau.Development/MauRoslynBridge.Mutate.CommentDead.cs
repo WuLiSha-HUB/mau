@@ -63,7 +63,7 @@ namespace Mau.Development
                     return true;
                 }
                 SyntaxTree foundTree = parts[0].Tree;
-                ClassDeclarationSyntax classNode = parts[0].Node;
+                TypeDeclarationSyntax classNode = parts[0].Node;
                 SyntaxNode target = classNode;
                 if (member.Length > 0)
                 {

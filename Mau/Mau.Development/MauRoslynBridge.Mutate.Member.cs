@@ -200,7 +200,7 @@ namespace Mau.Development
                     return true;
                 }
                 SyntaxTree foundTree = targetPart.Tree;
-                ClassDeclarationSyntax classNode = targetPart.Node;
+                TypeDeclarationSyntax classNode = targetPart.Node;
                 // [段3] 成员逐个解析 + 写侧规整（行尾归一 + 规范化布局 + 基准缩进平移）——规范格式是写侧责任
                 string memberNewline = DetectNewLine(foundTree);
                 string memberIndent = classNode.Members.Count > 0 ? IndentAt(foundTree, classNode.Members[0]) : IndentAt(foundTree, classNode) + "    ";
@@ -234,7 +234,7 @@ namespace Mau.Development
                     insertMarks.Add(insertMark);
                 }
                 // [段4] 整批一次构树 + 一次落盘——互相引用的成组成员同批可见（A92：单成员落盘会报缺名诊断，随回执返回）
-                ClassDeclarationSyntax newClassNode = classNode.WithMembers(classNode.Members.InsertRange(insertIndex, newMembers));
+                TypeDeclarationSyntax newClassNode = classNode.WithMembers(classNode.Members.InsertRange(insertIndex, newMembers));
                 SyntaxNode root = foundTree.GetRoot();
                 SyntaxNode newRoot = root.ReplaceNode(classNode, newClassNode);
                 SyntaxTree newTree = CreateTreeFromRoot(foundTree, newRoot);
@@ -453,7 +453,7 @@ namespace Mau.Development
             lock (cache.Gate)
             {
                 SyntaxTree foundTree;
-                ClassDeclarationSyntax classNode;
+                TypeDeclarationSyntax classNode;
                 int classTotal;
                 if (!FindClassNode(cache, className, out foundTree, out classNode, out classTotal))
                 {

@@ -44,14 +44,14 @@ namespace Mau.Development
             List<ProjectCache> caches = new List<ProjectCache>();
             ProjectCache ownerCache = null;
             SyntaxTree foundTree = null;
-            ClassDeclarationSyntax classNode = null;
+            TypeDeclarationSyntax classNode = null;
             for (int i = 0; i < projects.Count; i = i + 1)
             {
                 ProjectCache cache = EnsureProject(projects[i]);
                 FullScan(cache);
                 caches.Add(cache);
                 SyntaxTree tree;
-                ClassDeclarationSyntax node;
+                TypeDeclarationSyntax node;
                 int total;
                 if (ownerCache == null && FindClassNode(cache, className, out tree, out node, out total))
                 {
@@ -240,9 +240,22 @@ namespace Mau.Development
             string className = Arg(args, "class");
             string methodName = Arg(args, "method");
             string body = Arg(args, "body");
-            if (className.Length == 0 || methodName.Length == 0 || body.Length == 0)
+            string oldText = Arg(args, "old");
+            string newText = Arg(args, "new");
+            bool segmentMode = oldText.Length > 0 || newText.Length > 0;
+            if (className.Length == 0 || methodName.Length == 0)
             {
-                result = "ERR|BAD_ARGS|缺参数 class/method/body（必填：path class method body）";
+                result = "ERR|BAD_ARGS|缺参数 class/method（必填：path class method + body 或 old+new）";
+                return false;
+            }
+            if (segmentMode && (oldText.Length == 0 || newText.Length == 0))
+            {
+                result = "ERR|BAD_ARGS|子段替换需同时给 old 与 new";
+                return false;
+            }
+            if (!segmentMode && body.Length == 0)
+            {
+                result = "ERR|BAD_ARGS|缺参数 body（整 body 或 old+new 二选一必填）";
                 return false;
             }
             string csproj;
@@ -288,6 +301,27 @@ namespace Mau.Development
                 {
                     result = "ERR|ARROW_BODY|表达式体成员（方法 / 构造函数）请先展开为块体（语法糖展开铁律）: " + className + "." + methodName;
                     return true;
+                }
+                if (segmentMode)
+                {
+                    // 子段替换——唯一性判定限定在方法体内；命中 0 处 / 多处均 ERR（不静默取首处）
+                    string segmentSource = methodNode.Body.ToFullString();
+                    int first = segmentSource.IndexOf(oldText, StringComparison.Ordinal);
+                    if (first < 0)
+                    {
+                        result = "ERR|ANCHOR_NOT_FOUND|方法体内未命中 old（作用域 " + className + "." + methodName + "）: " + oldText;
+                        return true;
+                    }
+                    int second = segmentSource.IndexOf(oldText, first + 1, StringComparison.Ordinal);
+                    if (second >= 0)
+                    {
+                        result = "ERR|ANCHOR_AMBIGUOUS|方法体内 old 命中多处（作用域 " + className + "." + methodName + "）——请延长 old 至唯一: " + oldText;
+                        return true;
+                    }
+                    string methodFullText = methodNode.ToFullString();
+                    int bodyOffset = methodNode.Body.FullSpan.Start - methodNode.FullSpan.Start;
+                    int replaceAt = bodyOffset + first;
+                    body = methodFullText.Substring(0, replaceAt) + newText + methodFullText.Substring(replaceAt + oldText.Length);
                 }
                 // 写侧规整——行尾归一 + 规范化布局 + 基准缩进平移（规范格式是写侧责任，不依赖事后格式重整器）
                 string patchNewline = DetectNewLine(foundTree);
@@ -651,7 +685,7 @@ namespace Mau.Development
             {
                 return false;
             }
-            SyntaxTree fresh = ParseFile(filePath);
+            SyntaxTree fresh = ParseFile(filePath, cache.ParseOptions);
             SyntaxTree existing;
             if (cache.Trees.TryGetValue(filePath, out existing))
             {

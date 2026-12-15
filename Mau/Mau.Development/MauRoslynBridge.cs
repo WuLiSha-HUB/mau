@@ -256,14 +256,16 @@ namespace Mau.Development
         {
             List<string> places = new List<string>();
             ProjectCache probe = new ProjectCache();
+            probe.CsprojPath = csproj;
             probe.ProjectDir = Path.GetDirectoryName(csproj) ?? "";
+            ParseCsproj(probe);
             string[] sources = CollectProjectSources(csproj, true);
             for (int i = 0; i < sources.Length; i = i + 1)
             {
                 SyntaxTree tree;
                 try
                 {
-                    tree = ParseFile(sources[i]);
+                    tree = ParseFile(sources[i], probe.ParseOptions);
                 }
                 catch (IOException)
                 {
@@ -275,7 +277,7 @@ namespace Mau.Development
                 }
                 foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
                 {
-                    ClassDeclarationSyntax? decl = node as ClassDeclarationSyntax;
+                    TypeDeclarationSyntax? decl = node as TypeDeclarationSyntax;
                     if (decl != null && decl.Identifier.Text == className)
                     {
                         int line = decl.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
@@ -734,7 +736,7 @@ namespace Mau.Development
             }
             else if (method == "read")
             {
-                allowed = "path class member";
+                allowed = "path class member start end";
                 required = "path class";
             }
             else if (method == "find_ref")
@@ -749,8 +751,8 @@ namespace Mau.Development
             }
             else if (method == "patch")
             {
-                allowed = "path class method body";
-                required = "path class method body";
+                allowed = "path class method body old new";
+                required = "path class method";
             }
             else if (method == "member")
             {
@@ -840,6 +842,23 @@ namespace Mau.Development
                 if (typeValue != "summary" && typeValue != "param" && typeValue != "returns")
                 {
                     return "ERR|BAD_ARGS|type 非法值: " + typeValue + "（summary|param|returns）";
+                }
+            }
+            if (method == "patch")
+            {
+                string patchBody = Arg(args, "body");
+                string patchOld = Arg(args, "old");
+                string patchNew = Arg(args, "new");
+                bool hasPatchBody = patchBody.Length > 0;
+                bool hasPatchOld = patchOld.Length > 0;
+                bool hasPatchNew = patchNew.Length > 0;
+                if (hasPatchBody && (hasPatchOld || hasPatchNew))
+                {
+                    return "ERR|BAD_ARGS|body 与 old/new 互斥（整 body 或子段二选一）";
+                }
+                if (!hasPatchBody && !(hasPatchOld && hasPatchNew))
+                {
+                    return "ERR|BAD_ARGS|缺参数：body 或 old+new（二选一必填）";
                 }
             }
             if (method == "format")

@@ -65,6 +65,36 @@ namespace Mau.Development
         public List<string> DefaultExcludes;
 
         /// <summary>
+        /// 预处理符号集——DefineConstants + Configuration 派生（DEBUG / TRACE）+ TFM 派生（NET / NETCOREAPP / NETx_y）
+        /// </summary>
+        public string[] PreprocessorSymbols;
+
+        /// <summary>
+        /// 语言版本原文——csproj LangVersion（空 = 缺省）
+        /// </summary>
+        public string LangVersionRaw;
+
+        /// <summary>
+        /// 解析选项——由 LangVersionRaw + PreprocessorSymbols 构造（ParseFile 唯一入口）
+        /// </summary>
+        public CSharpParseOptions ParseOptions;
+
+        /// <summary>
+        /// csproj 磁盘快照——变更检测（符号集 / 语言版本改动需重建缓存）
+        /// </summary>
+        public ProjectSnapshot CsprojSnapshot;
+
+        /// <summary>
+        /// 编译排除项——csproj Compile Remove 解析
+        /// </summary>
+        public List<string> CompileRemoves;
+
+        /// <summary>
+        /// 编译包含项——csproj Compile Include 解析
+        /// </summary>
+        public List<string> CompileIncludes;
+
+        /// <summary>
         /// 全量源文件（绝对路径；排除 obj/bin + DefaultExcludes）
         /// </summary>
         public string[] SourceFiles;
@@ -136,6 +166,12 @@ namespace Mau.Development
             NullableEnable = false;
             IsExe = false;
             DefaultExcludes = new List<string>();
+            PreprocessorSymbols = Array.Empty<string>();
+            LangVersionRaw = "";
+            ParseOptions = new CSharpParseOptions(LanguageVersion.CSharp12);
+            CsprojSnapshot = default(ProjectSnapshot);
+            CompileRemoves = new List<string>();
+            CompileIncludes = new List<string>();
             SourceFiles = Array.Empty<string>();
             Trees = new ConcurrentDictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
             Stamps = new ConcurrentDictionary<string, ProjectSnapshot>(StringComparer.OrdinalIgnoreCase);

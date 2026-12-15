@@ -331,6 +331,14 @@ namespace Mau.Development
             }
             return true;
         }
+        /// <summary>
+        /// 格式面解析选项——统一口径（LanguageVersion.Latest；token / directive 等价校验与 FormatText 同代）
+        /// </summary>
+        /// <returns>解析选项</returns>
+        private static CSharpParseOptions FormatParseOptions()
+        {
+            return new CSharpParseOptions(LanguageVersion.Latest);
+        }
 
         /// <summary>
         /// token 序列提取。
@@ -340,7 +348,7 @@ namespace Mau.Development
         private static List<string> TokenList(string text)
         {
             List<string> list = new List<string>();
-            SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            SyntaxNode root = CSharpSyntaxTree.ParseText(text, FormatParseOptions()).GetRoot();
             foreach (SyntaxToken token in root.DescendantTokens())
             {
                 list.Add(token.Kind().ToString() + "|" + token.ValueText);
@@ -380,7 +388,7 @@ namespace Mau.Development
         private static List<string> DirectiveList(string text)
         {
             List<string> list = new List<string>();
-            SyntaxNode root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            SyntaxNode root = CSharpSyntaxTree.ParseText(text, FormatParseOptions()).GetRoot();
             foreach (SyntaxTrivia trivia in root.DescendantTrivia())
             {
                 if (trivia.IsDirective)
