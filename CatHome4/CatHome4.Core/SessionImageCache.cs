@@ -59,7 +59,7 @@ namespace CH4
                         JsonElement el = doc.RootElement[i];
                         if (el.ValueKind == JsonValueKind.String)
                         {
-                            string? value = el.GetString();
+                            string value = el.GetString();
                             paths[i] = value == null ? "" : value;
                         }
                         else

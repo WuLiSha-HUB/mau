@@ -31,9 +31,7 @@ namespace CatHome4.Http
             await ctx.Response.WriteAsync("{\"ok\":false,\"error\":\"SURFACE_ENDPOINT_ABSENT\"}");
         }
 
-        /// <summary>
-        /// 端点是否被端口面拦下——console 全放行；chat / group 走各自白名单（静态资源与非 /api/v1 请求一律放行）。
-        /// </summary>
+        /// <summary>端点是否被端口面拦下——console 全放行；chat / group 走各自白名单（静态资源与非 /api/v1 请求一律放行；路径先经 NormalizePath 小写归一，A460）。</summary>
         /// <param name="req">HTTP 请求</param>
         /// <returns>true=拦截（404）</returns>
         private bool IsSurfaceBlocked(HttpRequest req)
@@ -42,7 +40,7 @@ namespace CatHome4.Http
             {
                 return false;
             }
-            string path = req.Path.Value ?? "";
+            string path = NormalizePath(req.Path.Value);
             if (!path.StartsWith("/api/v1", StringComparison.Ordinal))
             {
                 return false;

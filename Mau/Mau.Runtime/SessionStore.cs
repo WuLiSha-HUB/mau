@@ -82,7 +82,7 @@ namespace Mau.Runtime
         {
             get
             {
-                string dir = Path.GetDirectoryName(_path);
+                string? dir = Path.GetDirectoryName(_path);
                 return dir == null ? "" : dir;
             }
         }

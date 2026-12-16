@@ -13,16 +13,15 @@ namespace CatHome4.Http
     /// </summary>
     public sealed partial class HttpHost
     {
-        /// <summary>
-        /// 认证闸门中间件——非 /api/v1 请求与认证入口放行；其余须持有效会话令牌。
-        /// 未设置口令（auth.console_hash 为空）时全放行——与既有实例行为一致，升级不锁死。
-        /// </summary>
+        /// <summary>认证闸门中间件——非 /api/v1 请求与认证入口放行；其余须持有效会话令牌（路径先经 NormalizePath 小写归一，A460）。
+        /// 未设置口令（auth.console_hash 为空）时全放行——与既有实例行为一致，升级不锁死。</summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <param name="next">下一段管道</param>
         /// <returns>异步任务</returns>
         private async Task ConsoleAuthGate(HttpContext ctx, Func<Task> next)
         {
-            string path = ctx.Request.Path.Value ?? "";
+            string rawPath = ctx.Request.Path.Value ?? "";
+            string path = NormalizePath(rawPath);
             if (!path.StartsWith("/api/v1", StringComparison.Ordinal))
             {
                 await next();
@@ -43,7 +42,7 @@ namespace CatHome4.Http
             // 认证面请求留痕——响应与结果不一致时（如写入成功却回 401）靠这条日志定界
             if (path.StartsWith("/api/v1/auth", StringComparison.Ordinal))
             {
-                LogStore.Add("HttpAuth", 1, "gate | " + ctx.Request.Method + " " + path + " | hasPwd=" + (hasPassword ? "1" : "0") + " | tok=" + (token.Length > 0 ? "1" : "0") + " | " + (pass ? "pass" : "deny"), "A328");
+                LogStore.Add("HttpAuth", 1, "gate | " + ctx.Request.Method + " " + rawPath + " | hasPwd=" + (hasPassword ? "1" : "0") + " | tok=" + (token.Length > 0 ? "1" : "0") + " | " + (pass ? "pass" : "deny"), "A328");
             }
             if (pass)
             {
@@ -53,6 +52,19 @@ namespace CatHome4.Http
             ctx.Response.StatusCode = 401;
             ctx.Response.ContentType = "application/json; charset=utf-8";
             await ctx.Response.WriteAsync("{\"ok\":false,\"error\":\"CONSOLE_AUTH_REQUIRED\"}");
+        }
+        /// <summary>
+        /// 闸门路径归一（A460）——小写化后供闸门做 Ordinal 比较：路由匹配不区分大小写，闸门判定须同一口径。
+        /// </summary>
+        /// <param name="path">请求路径原文</param>
+        /// <returns>归一路径（空=空串）</returns>
+        private static string NormalizePath(string path)
+        {
+            if (path == null || path.Length == 0)
+            {
+                return "";
+            }
+            return path.ToLowerInvariant();
         }
 
         /// <summary>
