@@ -91,6 +91,9 @@ func TranslateSSE(r io.Reader, emit func(Event)) {
 		}
 	}
 	if !done {
+		if drain.readErr != nil {
+			logAt(2, "SSE 流未以 [DONE] 结束（读错误: "+drain.readErr.Error()+"）")
+		}
 		emit(Event{Kind: EventError, Text: "ERR|STREAM_CLOSED|SSE 流未以 [DONE] 结束"})
 		return
 	}
@@ -110,6 +113,8 @@ func TranslateSSE(r io.Reader, emit func(Event)) {
 type sseDrainer struct {
 	reader *bufio.Reader
 	done   bool
+	// readErr 底层读错误（EOF 除外）——流未以 [DONE] 结束时给出中断原因
+	readErr error
 }
 
 // newSSEDrainer 建立解析器（64 KiB 单行上限——工具参数分片可能较长）。
@@ -128,6 +133,9 @@ func (d *sseDrainer) next() (string, bool) {
 		line, err := d.reader.ReadString('\n')
 		if err != nil {
 			d.done = true
+			if err != io.EOF {
+				d.readErr = err
+			}
 			if line == "" {
 				if hasData {
 					return data.String(), true

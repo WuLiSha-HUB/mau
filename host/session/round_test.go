@@ -16,10 +16,13 @@ type fakeStreamer struct {
 	scripts [][]StreamEvent
 	// calls 已消费脚本数
 	calls int
+	// contexts 每次请求收到的消息快照（只看：续传请求是否带上已保留内容）
+	contexts [][]Message
 }
 
 // Stream 实现 Streamer。
 func (f *fakeStreamer) Stream(ctx context.Context, messages []Message, tools []ToolSpec, userID string, emit func(StreamEvent)) {
+	f.contexts = append(f.contexts, append([]Message(nil), messages...))
 	if f.calls >= len(f.scripts) {
 		emit(StreamEvent{Kind: StreamError, Text: "ERR|FAKE_EXHAUSTED|脚本已用尽"})
 		return

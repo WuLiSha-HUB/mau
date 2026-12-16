@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,20 @@ const defaultMaxTokens = 131072
 
 // 默认兜底模型名。
 const fallbackModel = "deepseek-v4-flash"
+
+// noReplyTimeout 请求发出后等待响应头的上限（原 http.Client.Timeout 60 秒语义收敛到此）。
+//
+// 🔴 http.Client.Timeout 在 Go 里涵盖「读完响应体」——流式长输出会在 60 秒被客户端自己掐断
+// （2026-12-17 判例：Kotonoha上工-1 每约 58 秒 STREAM_CLOSED 一次、同上下文重发成死循环）。
+// 流式请求不设总时长，只约束「无回应」（本常量）与「无有效输出」（streamIdleGuard）两处。
+const noReplyTimeout = 60 * time.Second
+
+// 流内静默监控阈值（60 秒无有效输出 → 再观察 5 秒复核窗）——见 streamIdleGuard。
+// 声明为 var 仅为测试可缩短；生产值不改。
+var (
+	streamIdleWindow = 60 * time.Second
+	streamIdleProbe  = 5 * time.Second
+)
 
 // 请求重试上限（同端点重试 3 次，共 4 次尝试）。
 const maxRetries = 3
@@ -58,7 +73,7 @@ type Client struct {
 	OnImagesDropped func(dropped int)
 	// lastImageDropNotice 上次已通知的摘图张数（去重——前文持续带图时不逐轮刷提示）
 	lastImageDropNotice int
-	// HTTP 客户端（nil = 默认 60 秒超时）
+	// HTTP 客户端（nil = 默认流式客户端：无总时长上限 + 响应头 60 秒 + 流内静默监控）
 	HTTP *http.Client
 	// mu 绑定面读写锁——APIConfigID / ReasoningEffort 的跨线程读写
 	mu sync.RWMutex
@@ -243,12 +258,27 @@ func (c *Client) maxTokens() int {
 	return defaultMaxTokens
 }
 
-// httpClient 取 HTTP 客户端（默认 60 秒超时）。
+// streamTransport 默认流式传输层——不设客户端总超时（Go 的 Client.Timeout 涵盖读响应体，
+// 会掐断超过 60 秒的长输出）；只约束建连 / TLS / 响应头等待。
+var streamTransport http.RoundTripper = &http.Transport{
+	Proxy: http.ProxyFromEnvironment,
+	DialContext: (&net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ResponseHeaderTimeout: noReplyTimeout,
+	ExpectContinueTimeout: time.Second,
+	MaxIdleConnsPerHost:   4,
+	IdleConnTimeout:       90 * time.Second,
+}
+
+// httpClient 取 HTTP 客户端（无总时长上限；响应头等待 60 秒 + 流内静默监控）。
 func (c *Client) httpClient() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Timeout: 60 * time.Second}
+	return &http.Client{Transport: streamTransport}
 }
 
 // Stream 发起流式对话——事件按到达序回调；错误全部事件化（不抛）。
@@ -284,8 +314,11 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 			emit(Event{Kind: EventError, Text: "ERR|TRANSPORT|未配置 LLM 端点（llm-api.json 无默认端点且 MAU_LLM_BASE_URL 为空）"})
 			return
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
+		// 每次尝试独立可取消——流内静默监控只取消本次请求，不影响外层会话 ctx
+		attemptCtx, attemptCancel := context.WithCancel(ctx)
+		request, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, endpoint, strings.NewReader(body))
 		if err != nil {
+			attemptCancel()
 			emit(Event{Kind: EventError, Text: "ERR|TRANSPORT|*url.Error|" + err.Error()})
 			return
 		}
@@ -308,10 +341,11 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 
 		response, sendErr := c.httpClient().Do(request)
 		if sendErr != nil {
+			attemptCancel()
 			if ctx.Err() != nil {
 				return
 			}
-			netError := transportErrorText(sendErr, c.httpClient().Timeout)
+			netError := transportErrorText(sendErr, noReplyTimeout)
 			// 图片通道自动回避：带图请求传输失败 → 标记降级 + 摘图重发一次（不占重试次数）
 			if sentWithImages && !imageDowngraded {
 				imageDowngraded = true
@@ -321,8 +355,8 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 				logAt(2, "图片通道降级：带图请求传输失败，已摘图重发（省略 "+itoa(omittedImages)+" 张）")
 				continue
 			}
-			noReplyTimeout := strings.HasPrefix(netError, "ERR|TRANSPORT|Timeout")
-			if !noReplyTimeout && retryCount < maxRetries {
+			replyTimedOut := strings.HasPrefix(netError, "ERR|TRANSPORT|Timeout")
+			if !replyTimedOut && retryCount < maxRetries {
 				retryCount++
 				logAt(2, "LLM 请求传输失败，自动重试（"+itoa(retryCount)+"/"+itoa(maxRetries)+"）："+trimText(netError, 200))
 				emit(Event{Kind: EventRetrying, Text: "RETRY|" + itoa(retryCount) + "/" + itoa(maxRetries) + "|" + trimText(netError, 200)})
@@ -342,6 +376,7 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 		}
 
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			attemptCancel()
 			status := response.StatusCode
 			retryable := status == 429 || status >= 500
 			if retryable && retryCount < maxRetries {
@@ -377,7 +412,16 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 		if sentWithImages {
 			ImageChannelState.Reset()
 		}
-		TranslateSSE(response.Body, emit)
+		// 流内静默监控：60 秒无有效输出 → 再观察 5 秒，仍无有效输出才取消本次请求
+		guard := newStreamIdleGuard(attemptCancel)
+		TranslateSSE(response.Body, func(ev Event) {
+			if isEffectiveOutput(ev) {
+				guard.touch()
+			}
+			emit(ev)
+		})
+		guard.stop()
+		attemptCancel()
 		closeBody(response)
 		return
 	}

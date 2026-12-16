@@ -91,6 +91,9 @@ const (
 const (
 	// llmTimeout 单次请求等待上限（30000 帧 ≈ 50 分钟）
 	llmTimeout = 50 * time.Minute
+	// streamClosedMaxNoProgress STREAM_CLOSED 续传无进展上限——连续 N 次中断且没有任何内容可保留
+	// 即中止（同一请求原样重发不会自愈，∞ 重试即死循环）；有内容保留的续传不受此限
+	streamClosedMaxNoProgress = 3
 	// toolBatchWait 工具批等待上限（1500 帧 = 150 秒）
 	toolBatchWait = 150 * time.Second
 	// toolOfficeTimeoutFrames 工具工单时限（1200 帧 = 120 秒；C# ToolOrderDog 同值）
@@ -173,6 +176,8 @@ type roundState struct {
 	llmErrorText string
 	// streamClosedRetry STREAM_CLOSED 续传标志
 	streamClosedRetry bool
+	// streamClosedNoProgress STREAM_CLOSED 续传连续无进展计数（无内容可保留）——封顶 streamClosedMaxNoProgress
+	streamClosedNoProgress int
 	// finishReason 本次请求 finish_reason
 	finishReason string
 
@@ -533,6 +538,7 @@ func (s *Session) resetRoundCounters() {
 	r.requestCount = 0
 	r.emptyReplyRetry = 0
 	r.streamClosedRetry = false
+	r.streamClosedNoProgress = 0
 	r.sawFailover = false
 	r.sawRetry = false
 	r.retryPushed = false
@@ -567,6 +573,7 @@ func (s *Session) resetRoundCountersForContinuation() {
 	// 轮内易失量——每次请求起点都该干净，与「本轮是否已结算」无关
 	r.emptyReplyRetry = 0
 	r.streamClosedRetry = false
+	r.streamClosedNoProgress = 0
 	r.sawRetry = false
 	r.retryPushed = false
 	r.retryAttempt = ""
@@ -913,7 +920,7 @@ func (s *Session) pumpLlm() {
 	}
 	if llmError {
 		if streamClosed {
-			s.retryEmptyReply("SSE 流中断（未以 [DONE] 结束）")
+			s.retryStreamClosed()
 			return
 		}
 		s.abortRoundError()
@@ -1044,6 +1051,43 @@ func (s *Session) retryEmptyReply(reason string) {
 	s.launchLlm()
 }
 
+// retryStreamClosed STREAM_CLOSED 续传——保留已生成内容再续发，不回滚。
+//
+// 与暂停保留同口径：已到达的思考 / 正文先落前文与视图（模型下一轮看得到自己写到哪），
+// 再同上下文续传（前文末尾的 assistant 段即断点）。没有内容可保留的连续空中断按
+// streamClosedMaxNoProgress 封顶中止——同一请求原样重发不会自愈（判例 2026-12-17：
+// 60 秒总超时掐断长输出 + 清槽重发 = 无限循环）。
+func (s *Session) retryStreamClosed() {
+	r := s.roundState()
+	r.mu.Lock()
+	reasoning := r.reasonAccum.String()
+	text := r.llmResultText
+	sealed := r.contentSealed
+	r.mu.Unlock()
+	preserved := false
+	if !sealed && (strings.TrimSpace(text) != "" || reasoning != "") {
+		s.preservePausedContent(reasoning, text, "", sealed)
+		s.sealReasonStream()
+		preserved = true
+	}
+	r.mu.Lock()
+	if preserved {
+		r.streamClosedNoProgress = 0
+	} else {
+		r.streamClosedNoProgress++
+	}
+	noProgress := r.streamClosedNoProgress
+	if !preserved && noProgress >= streamClosedMaxNoProgress {
+		r.llmErrorText = "ERR|STREAM_CLOSED|SSE 流反复中断且无输出（连续 " + strconv.Itoa(noProgress) + " 次）"
+	}
+	r.mu.Unlock()
+	if !preserved && noProgress >= streamClosedMaxNoProgress {
+		s.abortRoundError()
+		return
+	}
+	s.retryEmptyReply("SSE 流中断（未以 [DONE] 结束）")
+}
+
 // abortRoundError 错误中止收尾——保留断点上下文 + 错误气泡；不 roundsum。
 func (s *Session) abortRoundError() {
 	s.sealReasonStream()
@@ -1078,6 +1122,7 @@ func (s *Session) abortRoundError() {
 	r.llmToolCallsJSON = ""
 	r.emptyReplyRetry = 0
 	r.streamClosedRetry = false
+	r.streamClosedNoProgress = 0
 	// 自动续跑只给「真的切换过端点」的轮——重试耗尽后同端点重发必然再撞同一堵墙
 	// （判例：2026-11-14 图片请求 3.75 MB 超网关上限，12 轮 × 4 次 = 48 次空转）
 	autoContinuable := sawFailover
