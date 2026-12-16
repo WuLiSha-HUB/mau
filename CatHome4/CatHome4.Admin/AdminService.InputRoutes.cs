@@ -68,6 +68,9 @@ namespace CatHome4.Admin
         /// <summary>仅本地猫控目标可命中（无参 cat.pause / cat.continue）</summary>
         public bool LocalCatControlOnly;
 
+        /// <summary>对话端口可调——true=chat 面 /api/v1/command 放行（A461：过滤判定由本表派生，单一真相源）</summary>
+        public bool ChatPortAllowed;
+
         /// <summary>忙则延后——目标会话非 Idle 时本帧不执行，下帧重试（session.new / 会话调试指令）</summary>
         public bool WaitIdle;
 
@@ -144,30 +147,38 @@ namespace CatHome4.Admin
         /// <returns>路由表（声明序即匹配序）</returns>
         private static InputRoute[] BuildInputRoutes()
         {
-            // [段1] 对话输入——内容投递目标会话
+            // [段1] 对话输入——内容投递目标会话（chat 面可调）
             InputRoute chat = new InputRoute("Chat ", true, true, RouteChat, "对话内容投递目标会话");
+            chat.ChatPortAllowed = true;
 
             // [段2] 本地猫控——无参形式仅每猫 / majordomo 独立端口（主入口走 cat.* 管理面需带 key）
             InputRoute pause = new InputRoute("cat.pause", false, true, RoutePause, "停止本端口会话自动续推（无参形式；在途请求跑完后收尾）");
             pause.LocalCatControlOnly = true;
+            pause.ChatPortAllowed = true;
             InputRoute cont = new InputRoute("cat.continue", false, false, RouteContinue, "继续本端口会话（无参形式）");
             cont.LocalCatControlOnly = true;
+            cont.ChatPortAllowed = true;
 
             // [段3] 会话生命周期与 Note——全等项在前（避免被前缀项吞掉）
             InputRoute sessionNew = new InputRoute("session.new", false, true, RouteSessionNew, "新会话：清前文 + 按清单重注入");
             sessionNew.WaitIdle = true;
+            sessionNew.ChatPortAllowed = true;
             // A309 带初始消息形式——前缀项排在全等项之后（避免吞掉裸 session.new）
             InputRoute sessionNewInline = new InputRoute("session.new ", true, true, RouteSessionNewInline, "新会话（带初始消息）：清前文 + 重注入 + 注入首条消息");
             sessionNewInline.WaitIdle = true;
+            sessionNewInline.ChatPortAllowed = true;
             InputRoute sessionClear = new InputRoute("session clear", false, true, RouteSessionCmd, "会话调试：清空");
             sessionClear.WaitIdle = true;
             InputRoute sessionCount = new InputRoute("session count", false, true, RouteSessionCmd, "会话调试：计数");
             sessionCount.WaitIdle = true;
             InputRoute noteStart = new InputRoute("note.start", false, true, RouteNoteStart, "Note 计划启动（推给 LLM）");
+            noteStart.ChatPortAllowed = true;
             InputRoute noteAdd = new InputRoute("note.add ", true, true, RouteNoteAdd, "Note 手动新增一步");
+            noteAdd.ChatPortAllowed = true;
 
             // [段4] 会话回滚——上下文仅主线程触碰
             InputRoute rollback = new InputRoute("session.rollback ", true, true, RouteSessionCmdExec, "回滚会话到指定节点");
+            rollback.ChatPortAllowed = true;
 
             // [段5] 热重载——主入口专属（宿主级能力，注入执行体）
             InputRoute reload = new InputRoute("reload ", true, true, RouteReload, "热重载 Flow（事务三段式）");
@@ -179,9 +190,12 @@ namespace CatHome4.Admin
             InputRoute catCfgCmd = new InputRoute("catcfg.", true, true, RouteAdminLine, "每猫配置指令族（catcfg.*）");
 
             // [段7] 延迟指令族——调度器内部锁保护，任意线程可直执
+            // A461——delay.list 只读列举归管理面（chat 页经 state 段取列表，不消费本指令）：单列全等项，chat 面不可调
+            InputRoute delayList = new InputRoute("delay.list", false, false, RouteDelayCommand, "延迟队列列表（只读）");
             InputRoute delay = new InputRoute("delay.", true, false, RouteDelayCommand, "延迟指令队列（定时输入）");
+            delay.ChatPortAllowed = true;
 
-            return new InputRoute[] { chat, pause, cont, sessionNew, sessionNewInline, sessionClear, sessionCount, noteStart, noteAdd, rollback, reload, catCmd, catCfgCmd, delay };
+            return new InputRoute[] { chat, pause, cont, sessionNew, sessionNewInline, sessionClear, sessionCount, noteStart, noteAdd, rollback, reload, catCmd, catCfgCmd, delayList, delay };
         }
 
         /// <summary>
@@ -393,22 +407,50 @@ namespace CatHome4.Admin
                 {
                     continue;
                 }
-                if (route.Prefix)
+                if (MatchesRouteKey(route, line))
                 {
-                    if (line.StartsWith(route.Key, StringComparison.Ordinal))
-                    {
-                        return route;
-                    }
-                }
-                else
-                {
-                    if (string.Equals(line, route.Key, StringComparison.Ordinal))
-                    {
-                        return route;
-                    }
+                    return route;
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// 键匹配——前缀项 StartsWith / 全等项 string.Equals（Ordinal，与路由口径一致）。
+        /// </summary>
+        /// <param name="route">表项</param>
+        /// <param name="line">输入行</param>
+        /// <returns>true=命中</returns>
+        private static bool MatchesRouteKey(InputRoute route, string line)
+        {
+            if (route.Prefix)
+            {
+                return line.StartsWith(route.Key, StringComparison.Ordinal);
+            }
+            return string.Equals(line, route.Key, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// 对话端口指令判定——由分发表派生（A461）：与 MatchRoute 同序同口径（Ordinal / 首命中），
+        /// 只看命中项的 ChatPortAllowed 声明（不按目标限定跳项——MainEntryOnly 等限定项恒为 false）。
+        /// </summary>
+        /// <param name="line">输入行</param>
+        /// <returns>true=允许投递（对话输入与聊天页自用指令）</returns>
+        internal static bool IsChatPortInputAllowed(string line)
+        {
+            if (line == null || line.Length == 0)
+            {
+                return true;
+            }
+            for (int i = 0; i < InputRoutes.Length; i = i + 1)
+            {
+                InputRoute route = InputRoutes[i];
+                if (MatchesRouteKey(route, line))
+                {
+                    return route.ChatPortAllowed;
+                }
+            }
+            return false;
         }
 
         /// <summary>

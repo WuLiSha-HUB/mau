@@ -111,58 +111,5 @@ namespace CatHome4.Http
             return "console";
         }
 
-        /// <summary>
-        /// 对话端口输入判定——对话页自用指令走白名单放行（停止 / 继续 / 新会话 / 回滚），
-        /// 其余管理前缀一律拒（判据面 = chat/input.js 与 chat/blocks/text.js 的实际消费面，A328）。
-        /// </summary>
-        /// <param name="text">输入行</param>
-        /// <returns>true=允许投递</returns>
-        private static bool IsChatPortInputAllowed(string text)
-        {
-            if (text == null || text.Length == 0)
-            {
-                return true;
-            }
-            string head = text.TrimStart();
-            string[] chatOwned = new string[]
-            {
-                "cat.pause", "cat.continue", "session.new", "session.rollback"
-            };
-            for (int i = 0; i < chatOwned.Length; i = i + 1)
-            {
-                if (head.StartsWith(chatOwned[i], StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            return !IsManagedInput(head);
-        }
-
-        /// <summary>
-        /// 管理指令判定——非 console 面拒绝的输入前缀（对话端口只服务对话输入与页内自用指令）。
-        /// </summary>
-        /// <param name="text">输入行</param>
-        /// <returns>true=属管理指令</returns>
-        private static bool IsManagedInput(string text)
-        {
-            if (text == null || text.Length == 0)
-            {
-                return false;
-            }
-            string[] prefixes = new string[]
-            {
-                "session ", "cat.", "reload", "status", "freeze", "restart", "kill",
-                "config ", "delay ", "llm ", "mau ", "note ", "delegate "
-            };
-            string head = text.TrimStart();
-            for (int i = 0; i < prefixes.Length; i = i + 1)
-            {
-                if (head.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
     }
 }

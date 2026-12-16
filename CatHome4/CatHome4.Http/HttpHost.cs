@@ -41,6 +41,9 @@ namespace CatHome4.Http
         /// <summary>指令投递回调</summary>
         public Func<string, bool> Dispatcher { get; set; }
 
+        /// <summary>对话端口指令过滤——非 console 面 /api/v1/command 放行判定（A461：AdminService.IsChatPortInputAllowed 派生自分发表）；null = 非 console 面一律拒（fail-closed）</summary>
+        public Func<string, bool> CommandFilter { get; set; }
+
         /// <summary>图片包裹组装回调（可空 = 不组装）——(指令行, 图片路径列表) → 套用后的指令行；宿主侧注入（按会话前文条数真值拼编号）</summary>
         public Func<string, IList<string>, string> EnvelopeBuilder { get; set; }
 
@@ -119,6 +122,9 @@ namespace CatHome4.Http
 
         /// <summary>指令投递回调——宿主侧注入（Program.DispatchCommand）</summary>
         private Func<string, bool> _dispatcher;
+
+        /// <summary>对话端口指令过滤——非 console 面 /api/v1/command 放行判定（A461；null = 非 console 面一律拒）</summary>
+        private Func<string, bool> _commandFilter;
 
         /// <summary>依赖探测手动刷新回调——宿主侧注入（DependencyProbe.Refresh；可空=不注册刷新端点）</summary>
         private Action _depsRefresh;
@@ -230,6 +236,7 @@ namespace CatHome4.Http
             host._sessionId = options.SessionId;
             host._snapshotBuilder = options.SnapshotBuilder;
             host._dispatcher = options.Dispatcher;
+            host._commandFilter = options.CommandFilter;
             host._depsRefresh = options.DepsRefresh;
             host._llmProbe = options.LlmProbe;
             host._periodicTask = options.PeriodicTask;
