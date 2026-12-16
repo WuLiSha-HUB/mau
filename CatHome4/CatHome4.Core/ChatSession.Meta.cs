@@ -523,9 +523,7 @@ namespace CH4
             int seq = System.Threading.Interlocked.Increment(ref _summarySegmentSeq);
             return System.IO.Path.Combine(dir, "tmp_summary_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + seq.ToString() + ".wav");
         }
-        /// <summary>
-        /// 单段合成——失败记 Log 即返回空串（不影响后续段）；只产临时文件，播放与拼接归调用方。
-        /// </summary>
+        /// <summary>单段合成——失败 1 秒退避重试 1 次，仍失败记 Log 即返回空串（不影响后续段）；只产临时文件，播放与拼接归调用方。</summary>
         /// <param name="tts">语音合成服务</param>
         /// <param name="text">待合成文本</param>
         /// <param name="voice">音色（空=服务默认）</param>
@@ -545,7 +543,15 @@ namespace CH4
             }
             string outPath = BuildSummarySegmentPath(dir);
             // 文本规范化（数字 / 符号 / 链接的可朗读化）——交给合成前一步，服务端不做业务层改写
-            string synthError = tts.Synthesize(NormalizeForSpeech(text), voice, outPath);
+            string spoken = NormalizeForSpeech(text);
+            string synthError = tts.Synthesize(spoken, voice, outPath);
+            if (synthError.Length > 0)
+            {
+                // A455——云端 TTS 偶发断流：1 秒退避后重试 1 次，仍失败才按空段跳过（调用方按段跳过）
+                LogStore.Add("CatHome4", 2, "轮末总结合成失败（1 秒后重试）: " + synthError + " | cat=" + catKey, "CHAT");
+                System.Threading.Thread.Sleep(1000);
+                synthError = tts.Synthesize(spoken, voice, outPath);
+            }
             if (synthError.Length > 0)
             {
                 LogStore.Add("CatHome4", 2, "轮末总结合成失败: " + synthError + " | cat=" + catKey, "CHAT");
