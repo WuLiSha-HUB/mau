@@ -482,47 +482,16 @@ namespace CatHome4.Admin
         /// <param name="id">猫 id</param>
         /// <param name="cfg">配置数据</param>
         /// <returns>清单文本</returns>
-        private static string FormatCatCfg(string id, CatCfgData cfg)
+        internal static string FormatCatCfg(string id, CatCfgData cfg)
         {
-            string typeText = cfg.Type;
-            if (typeText.Length == 0)
-            {
-                typeText = "（空）";
-            }
-            string idleText = "false";
-            if (cfg.UserInjectIdleOnly)
-            {
-                idleText = "true";
-            }
-            string effortText = cfg.ReasoningEffort;
-            if (effortText.Length == 0)
-            {
-                effortText = "（跟随全局）";
-            }
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
             sb.AppendLine("cat.cfg | " + id);
             sb.AppendLine("  id=" + cfg.Id);
-            sb.AppendLine("  displayName=" + cfg.DisplayName);
-            sb.AppendLine("  type=" + typeText);
-            sb.AppendLine("  apiConfigId=" + cfg.ApiConfigId);
-            sb.AppendLine("  persona=" + cfg.Persona);
-            sb.AppendLine("  toolNames=" + cfg.ToolNames);
-            sb.AppendLine("  injectList=" + JoinArray(cfg.InjectList));
-            sb.AppendLine("  insertList=" + JoinArray(cfg.InsertList));
-            string initRequestText = "false";
-            if (cfg.InitRequest)
+            for (int i = 0; i < CatCfgFields.Length; i = i + 1)
             {
-                initRequestText = "true";
+                CatCfgFieldSpec spec = CatCfgFields[i];
+                sb.AppendLine("  " + spec.Name + "=" + spec.Read(cfg));
             }
-            sb.AppendLine("  initRequest=" + initRequestText);
-            sb.AppendLine("  initRequestText=" + (cfg.InitRequestText == null ? "" : cfg.InitRequestText));
-            sb.AppendLine("  packs=" + JoinArray(cfg.Packs));
-            sb.AppendLine("  enabledRoots=" + JoinArray(cfg.EnabledRoots));
-            sb.AppendLine("  dbLibs=" + JoinArray(cfg.DbLibs));
-            sb.AppendLine("  userInjectIdleOnly=" + idleText);
-            sb.AppendLine("  appearanceId=" + cfg.AppearanceId);
-            sb.AppendLine("  reasoningEffort=" + effortText);
-            sb.Append("  themeColor=" + cfg.ThemeColor.ToString());
             return sb.ToString();
         }
         /// <summary>
@@ -652,278 +621,19 @@ namespace CatHome4.Admin
             {
                 return "cat.cfg.set | cat.cfg 不存在: " + id;
             }
-            // [段1] 字段级写入——白名单 + 类型/值域校验（复用端点写时校验函数；非法一律报错退出，不静默回落）
-            string applied;
-            bool immediate = false;
-            if (field == "displayName")
+            // [段1] 字段级写入——字段规格表统一分派（白名单 + 类型/值域校验单点；非法一律报错退出，不静默回落）
+            CatCfgFieldSpec spec = FindCatCfgField(field);
+            if (spec == null)
             {
-                string trimmedName = value.Trim();
-                if (trimmedName.Length == 0)
-                {
-                    return "cat.cfg.set | displayName 不能为空";
-                }
-                // A403——cat 名不可重复（改名豁免自身 id）
-                string nameError = CheckDisplayNameTaken(trimmedName, id);
-                if (nameError.Length > 0)
-                {
-                    return "cat.cfg.set | " + nameError;
-                }
-                cfg.DisplayName = trimmedName;
-                applied = "displayName=" + trimmedName;
+                return "cat.cfg.set | 非法字段: " + field + "（可用: " + CatCfgFieldNamesText() + "）";
             }
-            else if (field == "apiConfigId")
+            string writeError;
+            string applied = spec.Write(cfg, value, id, out writeError);
+            if (writeError.Length > 0)
             {
-                string normalized = NormalizeApiConfigId(value, out error);
-                if (error.Length > 0)
-                {
-                    return "cat.cfg.set | " + error;
-                }
-                cfg.ApiConfigId = normalized;
-                applied = "apiConfigId=" + normalized;
-                immediate = true;
+                return "cat.cfg.set | " + writeError;
             }
-            else if (field == "type")
-            {
-                cfg.Type = value.Trim();
-                applied = "type=" + (cfg.Type.Length > 0 ? cfg.Type : "（已清空）");
-            }
-            else if (field == "persona")
-            {
-                cfg.Persona = value;
-                applied = "persona（" + value.Length.ToString() + " 字符）";
-            }
-            else if (field == "toolNames")
-            {
-                string[] removedNames;
-                string[] blockedNames;
-                string valid = ValidateToolNames(value, SplitToolNameList(cfg.ToolNames), out removedNames, out blockedNames);
-                cfg.ToolNames = valid;
-                applied = "toolNames=" + valid;
-                // A132 剔除出声——被剔名字随回执带回（调用方可见；明细已记日志，不静默）
-                if (removedNames.Length > 0)
-                {
-                    applied = applied + "｜⚠️ 已剔除池外工具名 " + removedNames.Length.ToString() + " 个：" + JoinArray(removedNames);
-                }
-                // 受限名单出声——硬编码名单只拦「新增」，现值已持有的保留
-                if (blockedNames.Length > 0)
-                {
-                    applied = applied + "｜⚠️ 已剔除受限工具名 " + blockedNames.Length.ToString() + " 个：" + JoinArray(blockedNames);
-                }
-            }
-            else if (field == "injectList")
-            {
-                string[] paths = ParseInjectList(value);
-                cfg.InjectList = paths;
-                applied = "injectList=" + JoinArray(paths);
-            }
-            else if (field == "insertList")
-            {
-                string[] insertPaths = ParseInjectList(value);
-                cfg.InsertList = insertPaths;
-                applied = "insertList=" + JoinArray(insertPaths);
-            }
-            else if (field == "initRequest")
-            {
-                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.InitRequest = true;
-                    applied = "initRequest=true";
-                }
-                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.InitRequest = false;
-                    applied = "initRequest=false";
-                }
-                else
-                {
-                    return "cat.cfg.set | initRequest 非法值: " + value + "（true/false）";
-                }
-            }
-            else if (field == "initRequestText")
-            {
-                cfg.InitRequestText = value;
-                applied = "initRequestText（" + value.Length.ToString() + " 字符）";
-            }
-            else if (field == "packs")
-            {
-                string[] packKeys = SplitList(value);
-                cfg.Packs = packKeys;
-                applied = "packs=" + JoinArray(packKeys);
-            }
-            else if (field == "dbLibs")
-            {
-                // A266——库白名单（库 ID 清单；空=清空授权；库存在性校验后置到工具面）
-                string[] libIds = SplitList(value);
-                cfg.DbLibs = libIds;
-                applied = "dbLibs=" + JoinArray(libIds);
-            }
-            else if (field == "userInjectIdleOnly")
-            {
-                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.UserInjectIdleOnly = true;
-                    applied = "userInjectIdleOnly=true";
-                }
-                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.UserInjectIdleOnly = false;
-                    applied = "userInjectIdleOnly=false";
-                }
-                else
-                {
-                    return "cat.cfg.set | userInjectIdleOnly 非法值: " + value + "（true/false）";
-                }
-            }
-            else if (field == "autoRetryOnError")
-            {
-                // A418——错误态自动重连（true=LLM 错误中止后每 5 分钟自动续推，不限次）
-                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.AutoRetryOnError = true;
-                    applied = "autoRetryOnError=true";
-                }
-                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.AutoRetryOnError = false;
-                    applied = "autoRetryOnError=false";
-                }
-                else
-                {
-                    return "cat.cfg.set | autoRetryOnError 非法值: " + value + "（true/false）";
-                }
-            }
-            else if (field == "reasoningEffort")
-            {
-                // A234——思考强度覆盖（空=跟随全局）；白名单 low/high/max
-                string norm = value.Trim().ToLowerInvariant();
-                if (norm.Length == 0)
-                {
-                    cfg.ReasoningEffort = "";
-                    applied = "reasoningEffort=（跟随全局）";
-                }
-                else if (norm == "low" || norm == "high" || norm == "max")
-                {
-                    cfg.ReasoningEffort = norm;
-                    applied = "reasoningEffort=" + norm;
-                }
-                else
-                {
-                    return "cat.cfg.set | reasoningEffort 非法值: " + value + "（low/high/max/空）";
-                }
-            }
-            else if (field == "appearanceId")
-            {
-                // 外观配置身份（A244）；空/全零=跟随默认外观；非零须 GUID
-                string trimmedAppearance = value == null ? "" : value.Trim();
-                if (trimmedAppearance.Length == 0 || trimmedAppearance == Guid.Empty.ToString("D"))
-                {
-                    cfg.AppearanceId = Guid.Empty.ToString("D");
-                    applied = "appearanceId=（跟随默认外观）";
-                }
-                else
-                {
-                    Guid parsedAppearance;
-                    if (!Guid.TryParse(trimmedAppearance, out parsedAppearance) || parsedAppearance == Guid.Empty)
-                    {
-                        return "cat.cfg.set | appearanceId 非法值: " + value + "（GUID 或空）";
-                    }
-                    cfg.AppearanceId = parsedAppearance.ToString("D");
-                    applied = "appearanceId=" + parsedAppearance.ToString("D");
-                }
-            }
-            else if (field == "themeColor")
-            {
-                // A320——主题色索引（0=默认白；>0=预设色板序号）；只收非负整数
-                int parsedThemeColor;
-                if (!int.TryParse(value.Trim(), out parsedThemeColor) || parsedThemeColor < 0)
-                {
-                    return "cat.cfg.set | themeColor 非法值: " + value + "（非负整数）";
-                }
-                cfg.ThemeColor = parsedThemeColor;
-                applied = "themeColor=" + parsedThemeColor.ToString();
-            }
-            else if (field == "enabledRoots")
-            {
-                string[] removedRoots;
-                bool poolUnavailable;
-                string[] roots = ValidateEnabledRoots(SplitList(value), out removedRoots, out poolUnavailable);
-                cfg.EnabledRoots = roots;
-                applied = "enabledRoots=" + JoinArray(roots);
-                // A261 剔除出声——被剔根 id 随回执带回（调用方可见；明细已记日志，不静默）
-                if (removedRoots.Length > 0)
-                {
-                    applied = applied + "｜⚠️ 已剔除池外根 id " + removedRoots.Length.ToString() + " 个：" + JoinArray(removedRoots);
-                }
-                if (poolUnavailable)
-                {
-                    applied = applied + "｜⚠️ 全局根池不可用——白名单按空处理（仅常驻根可用）";
-                }
-            }
-            else if (field == "qqbotId")
-            {
-                // A381——绑定机器人配置身份（空=解绑）；非空须 Guid
-                string trimmedBot = value == null ? "" : value.Trim();
-                if (trimmedBot.Length == 0)
-                {
-                    cfg.QqBotId = "";
-                    applied = "qqbotId=（已解绑）";
-                }
-                else
-                {
-                    Guid parsedBot;
-                    if (!Guid.TryParse(trimmedBot, out parsedBot) || parsedBot == Guid.Empty)
-                    {
-                        return "cat.cfg.set | qqbotId 非法值: " + value + "（配置池机器人 ID 或空）";
-                    }
-                    cfg.QqBotId = parsedBot.ToString("D");
-                    applied = "qqbotId=" + parsedBot.ToString("D");
-                }
-            }
-            else if (field == "qqbotEnable")
-            {
-                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.QqBotEnable = true;
-                    applied = "qqbotEnable=true";
-                }
-                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.QqBotEnable = false;
-                    applied = "qqbotEnable=false";
-                }
-                else
-                {
-                    return "cat.cfg.set | qqbotEnable 非法值: " + value + "（true/false）";
-                }
-            }
-            else if (field == "qqbotGroups")
-            {
-                // A381——QQ 渠道白名单（群别名 / 群名 / OpenID；空=机器人目录内全部群）
-                string[] qqGroups = SplitList(value);
-                cfg.QqBotGroups = qqGroups;
-                applied = "qqbotGroups=" + (qqGroups.Length == 0 ? "（不限制——目录内全部群）" : JoinArray(qqGroups));
-            }
-            else if (field == "qqbotCanSend")
-            {
-                if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.QqBotCanSend = true;
-                    applied = "qqbotCanSend=true";
-                }
-                else if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
-                {
-                    cfg.QqBotCanSend = false;
-                    applied = "qqbotCanSend=false";
-                }
-                else
-                {
-                    return "cat.cfg.set | qqbotCanSend 非法值: " + value + "（true/false）";
-                }
-            }
-            else
-            {
-                return "cat.cfg.set | 非法字段: " + field + "（可用: displayName/apiConfigId/persona/type/toolNames/injectList/insertList/initRequest/initRequestText/packs/dbLibs/enabledRoots/userInjectIdleOnly/reasoningEffort/appearanceId/themeColor/qqbotId/qqbotEnable/qqbotGroups/qqbotCanSend）";
-            }
+            bool immediate = spec.Immediate;
             // [段2] 全量写回 + 生效入队（与端点同源：写后 catcfg.apply 主线程泵消费）
             SaveCatCfgData(id, cfg);
             PostInput(MainInputTarget(), "catcfg.apply " + id);
