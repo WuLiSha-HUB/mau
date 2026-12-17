@@ -127,11 +127,12 @@ namespace CH4
                 // 输出编码设置失败不影响功能
                 LogStore.Add("CatHome4", 2, "控制台编码设置失败: " + ex.Message, "CONFIG");
             }
+            bool nonInteractive = false;
             try
             {
                 // [段1a] 参数面校验——非交互零容忍（调用方是程序，必须拿到失败退出码）；
                 // 交互模式降级为提示后以无参交互继续（A260 R2：环境/配置类问题不得阻断启动）
-                string argErr = ValidateHostArgs(args, out bool nonInteractive);
+                string argErr = ValidateHostArgs(args, out nonInteractive);
                 if (argErr.Length > 0)
                 {
                     Console.WriteLine("[CMD] " + argErr);
@@ -142,7 +143,7 @@ namespace CH4
                     }
                     StartupDegradation.Report("ARG_DEGRADED", StartupDegradation.KindConfig, "启动参数",
                         StartupDegradation.StateFallback, argErr,
-                        "按正确用法重新启动（启动提示窗列有用法）", "S0");
+                        "按正确用法重新启动：无参=交互 · --run 指令 · --script 文件 · --selfcheck · --probe-llm 目标", "S0");
                 }
                 // A118：非交互模式输出双写落盘（WinExe 无控制台——shell 直调取不到 stdout；父进程重定向链路不受影响）
                 if (nonInteractive)
@@ -171,15 +172,24 @@ namespace CH4
                 {
                     Console.WriteLine("[CMD] 启动失败: " + ex.Message);
                     BootLog.Add("S7", "启动链异常：" + ex.ToString());
+                    ReportBootFailed(ex);
                     WriteStartupReport("failed");
-                    // A118：WinExe 无控制台——启动失败必须可见（原 Console.ReadKey 在无控制台时抛异常且失败静默）；
-                    // 脚本/自检/探针模式无人值守不弹窗，仅以退出码 1 表达
-                    bool showFailBox = !nonInteractive;
-                    if (showFailBox)
+                    // A454：非交互模式保持失败退出码（R2）；交互模式（人双击 exe）不阻启——报告 + 提示窗 + 最小可用宿主
+                    if (nonInteractive)
                     {
-                        HostAccess.Shell.ShowStartupFailure(ex.Message);
+                        return 1;
                     }
-                    return 1;
+                    HostAccess.Shell.ShowStartupHealth(true);
+                    return RunMinimalHost();
+                }
+                // A454：S0 机制服务失败（_runner / _bus 未就绪）→ 交互转最小可用宿主（不阻启）；非交互保持退出码
+                if (_runner == null || _bus == null)
+                {
+                    if (nonInteractive)
+                    {
+                        return 1;
+                    }
+                    return RunMinimalHost();
                 }
                 // [段2b] 预热帧——CmdPump 懒注册 CommandBus 发生在生成物首 Tick（投递前必须注册完成）
                 for (int i = 0; i < WarmupFrames; i++)
@@ -223,6 +233,20 @@ namespace CH4
                     return RunScript(mode.Substring(7));
                 }
                 return RunInteractive();
+            }
+            catch (Exception ex)
+            {
+                // A454：外层兜底——未捕获异常不崩进程：报告 + 交互走最小可用宿主（不阻启）；非交互保持退出码
+                Console.WriteLine("[CMD] 启动失败: " + ex.Message);
+                BootLog.Add("S7", "启动链异常：" + ex.ToString());
+                ReportBootFailed(ex);
+                WriteStartupReport("failed");
+                if (nonInteractive)
+                {
+                    return 1;
+                }
+                HostAccess.Shell.ShowStartupHealth(true);
+                return RunMinimalHost();
             }
             finally
             {
@@ -286,6 +310,8 @@ namespace CH4
             {
                 Console.WriteLine("[CMD] 启动降级 " + StartupDegradation.Count.ToString() + " 项——详见 startup_report.json");
                 WriteStartupReport("non-interactive");
+                // A454：非交互也逐条出声（此前只有一行摘要——ShowStartupHealth(false) 分支从未被调用）
+                HostAccess.Shell.ShowStartupHealth(false);
                 return;
             }
             WriteStartupReport("interactive");

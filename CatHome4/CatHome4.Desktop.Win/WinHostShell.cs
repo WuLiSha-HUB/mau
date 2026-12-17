@@ -149,23 +149,6 @@ namespace CH4
         }
 
         /// <summary>
-        /// 启动失败提示——WinExe 无控制台时代的失败可见面（非交互由内核只返退出码，不弹窗）。
-        /// </summary>
-        /// <param name="message">失败摘要</param>
-        public void ShowStartupFailure(string message)
-        {
-            string text = "CatHome4 启动失败：\n\n" + message + "\n\n日志目录：Data/runs/<时间戳>/err_all.txt";
-            try
-            {
-                MessageBox.Show(text, "CatHome4 启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            catch (Exception ex)
-            {
-                LogStore.Add("CatHome4", 3, "启动失败弹窗显示异常：" + ex.Message, "SHELL");
-            }
-        }
-
-        /// <summary>
         /// 通知入队——托盘线程 Timer 消费（跨线程安全）。
         /// </summary>
         /// <param name="title">标题（猫 displayName）</param>

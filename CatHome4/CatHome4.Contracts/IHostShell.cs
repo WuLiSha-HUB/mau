@@ -37,12 +37,6 @@ namespace CatHome4.Contracts
         void ShowStartupHealth(bool interactive);
 
         /// <summary>
-        /// 启动失败提示——内核启动期致命异常的唯一可见面（桌面：消息框；headless：stderr）。
-        /// </summary>
-        /// <param name="message">失败摘要</param>
-        void ShowStartupFailure(string message);
-
-        /// <summary>
         /// 系统通知——轮末结算等一次性提醒（桌面：托盘气泡；headless：stderr）。
         /// </summary>
         /// <param name="title">标题</param>

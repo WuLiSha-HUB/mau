@@ -60,7 +60,7 @@ namespace CH4
             // 运行模式标记——工具侧读取（非常驻模式 = 无闸门可等，重启请求直接拒绝；design-ch4-host-restart §五）
             DataBox.Set<string>("global", RunModeKey, "interactive");
             // 外壳就绪——出口自持（桌面：自启对齐 + 托盘线程 + 总控窗；headless：常驻无 UI）；仅交互模式启用
-            HostAccess.Shell.OnHostReady();
+            EnsureHostReady();
             // A427——超帧告警节流时刻（每秒最多一条，含最慢段归因）
             long lastOverrunWarnMs = 0;
             while (true)
@@ -328,6 +328,39 @@ namespace CH4
                 }
             }
             Console.WriteLine("[CMD] 脚本结束 | pid=" + Environment.ProcessId);
+            return 0;
+        }
+
+        /// <summary>外壳就绪是否已调用——幂等守卫（主循环异常落最小宿主时不重复起托盘 / 开窗）</summary>
+        private static bool _shellReady;
+
+        /// <summary>
+        /// 外壳就绪（幂等）——首次调用才触发出口 OnHostReady（桌面：自启对齐 + 托盘 + 总控窗）。
+        /// </summary>
+        private static void EnsureHostReady()
+        {
+            if (_shellReady)
+            {
+                return;
+            }
+            _shellReady = true;
+            HostAccess.Shell.OnHostReady();
+        }
+
+        /// <summary>
+        /// 最小可用宿主——启动链残缺（BOOT_FAILED / S0 未就绪）时的保活形态（design-ch4-host-bootstrap-resilience §一 R4）。
+        /// 只保留托盘 + 总控窗 + 空转等退出（无面板 / 无工具面 / 无会话）；退出走 Main finally 统一收尾。
+        /// </summary>
+        /// <returns>退出码（0 = 用户退出）</returns>
+        private static int RunMinimalHost()
+        {
+            DataBox.Set<string>("global", RunModeKey, "interactive");
+            EnsureHostReady();
+            while (!HostAccess.Shell.ExitRequested)
+            {
+                HostAccess.Shell.PumpFrame();
+                Thread.Sleep(FrameTargetMs);
+            }
             return 0;
         }
     }

@@ -87,6 +87,18 @@ namespace CH4
             BootLog.Add(stage, code + " | " + detail);
         }
 
+        /// <summary>
+        /// 登记启动链未预期异常（A454）——交互模式不阻启：报告 + 提示窗 + 最小可用宿主。
+        /// </summary>
+        /// <param name="ex">未预期异常</param>
+        internal static void ReportBootFailed(Exception ex)
+        {
+            StartupDegradation.Report("BOOT_FAILED", StartupDegradation.KindInternal, "宿主启动链",
+                StartupDegradation.StateUnavailable,
+                "启动链未预期异常：" + ex.GetType().Name + "：" + ex.Message,
+                "查看启动报告（startup_report.json）与运行日志 err_all.txt 定位，修复后重启", "S7");
+        }
+
         // [段3] 启动健康快照
         /// <summary>
         /// 构建快照 boot 段——启动健康面的统一数据源（HTTP 快照 / 面板页签 / 提示面 / 报告共用）。

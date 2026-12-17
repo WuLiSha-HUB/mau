@@ -91,15 +91,6 @@ namespace CH4
         }
 
         /// <summary>
-        /// 启动失败提示——stderr 输出摘要（无对话框可弹）。
-        /// </summary>
-        /// <param name="message">失败摘要</param>
-        public void ShowStartupFailure(string message)
-        {
-            Console.Error.WriteLine("[CH4] 启动失败：" + message);
-        }
-
-        /// <summary>
         /// 系统通知——stderr 一行（headless 无气泡）。
         /// </summary>
         /// <param name="title">标题</param>

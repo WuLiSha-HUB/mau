@@ -136,17 +136,17 @@ namespace CH4
                 string code = "STAGE_FAILED_" + stage;
                 string kind = StartupDegradation.KindEnv;
                 string state = StartupDegradation.StateUnavailable;
-                string fix = "查看启动报告与日志定位该段失败点，修复后重启";
+                string fix = "查看启动报告（startup_report.json）与运行日志 err_all.txt 定位该段失败点，修复后重启";
                 int level = 2;
                 if (policy == BootDegradePolicy.EmptySet)
                 {
                     state = StartupDegradation.StateEmpty;
-                    fix = "该段承载的能力整体不可用——按启动报告列出的原因修复后重启";
+                    fix = "该段承载的能力整体不可用——按启动报告（startup_report.json）列出的原因修复后重启";
                 }
                 if (policy == BootDegradePolicy.Internal)
                 {
                     kind = StartupDegradation.KindInternal;
-                    fix = "内部一致性缺陷（需上报）——附启动报告与日志反馈";
+                    fix = "内部一致性缺陷（需上报）——附启动报告（startup_report.json）与运行日志 err_all.txt 反馈";
                     level = 3;
                 }
                 // 启动期失败必须可见——S3（观测日志）之前的段失败时 LogStore 未就绪，Console 是唯一出口
@@ -168,7 +168,7 @@ namespace CH4
             StartupDegradation.Report("STAGE_SKIPPED_" + stage, StartupDegradation.KindEnv, ability,
                 StartupDegradation.StateUnavailable,
                 "前置段 " + missingStage + " 未就绪，本段跳过",
-                "按启动报告修复前置段原因后重启", stage);
+                "按启动报告（startup_report.json）修复前置段 " + missingStage + " 的原因后重启", stage);
             BootLog.Add(stage, "跳过 | 前置段 " + missingStage + " 未就绪");
             LogStore.Add("CatHome4", 2, "boot.stage | " + stage + " | 跳过：前置段 " + missingStage + " 未就绪", "BOOT");
         }
