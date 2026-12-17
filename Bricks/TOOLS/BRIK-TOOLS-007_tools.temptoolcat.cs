@@ -22,10 +22,10 @@ namespace Mau.Bricks
         public static string GetToolsJson()
         {
             return "{\"group\":\"TempToolCat\",\"tools\":[" +
-                "{\"name\":\"temp-info\",\"description\":\"临时工具信息——返回当前全部可用临时工具 Key 列表（回执 = 元数据头 items 计数 + keys 数组 + 摘要行；空注册时 items=0、无载荷行）\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}," +
-                "{\"name\":\"temp-exec\",\"description\":\"临时工具万能执行——按 Key 调度到临时工具并返回结果文本；Key 不存在报 ERR|TEMP_KEY_NOT_FOUND\",\"parameters\":{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\",\"description\":\"临时工具 Key（temp-info 可查当前可用 Key 组）\"},\"content\":{\"type\":\"string\",\"description\":\"输入内容\"}},\"required\":[\"key\",\"content\"]}}" +
+                "{\"name\":\"temp-info\",\"description\":\"临时工具清单——返回当前全部可用临时工具 Key（元数据头 items 计数 + keys 数组；空注册时 items=0）\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}," +
+                "{\"name\":\"temp-exec\",\"description\":\"临时工具万能执行——按 Key 调度到临时工具并返回结果文本；缺参 / 非法参数报 ERR|TEMP_BAD_ARGS，Key 不存在报 ERR|TEMP_KEY_NOT_FOUND，执行异常报 ERR|TEMP_EXEC\",\"parameters\":{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\",\"description\":\"临时工具 Key（temp-info 可查当前可用 Key 组）\"},\"content\":{\"type\":\"string\",\"description\":\"输入内容\"}},\"required\":[\"key\",\"content\"]}}" +
                 "]}";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:3764F3C4300302A7866AC7BEF8562D86B8DC5266B80ECB3D2222DEA23720582B
+// #MAU_CHECKSUM:SHA256:78AACB954259F822686DAB35F419DD57018375AD0425C440970DB584D6D4B846

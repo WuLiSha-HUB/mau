@@ -27,11 +27,11 @@ namespace Mau.Bricks
         public static string GetToolsJson()
         {
             return "{\"group\":\"WwCat\",\"tools\":[" +
-                "{\"name\":\"ww-state\",\"description\":\"查看当前狼人杀牌面（按你的视角裁剪）：阶段 / 轮次 / 我是谁 / 存活名单 / legalActions（此刻可执行的动作枚举与参数域）/ 私有知识。消息由推送送达；仅在消息序号跳号或需要复核时调用本工具；被拒后回执已附当前牌面，通常不必再补一次。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
-                "{\"name\":\"ww-whoami\",\"description\":\"查看「我是谁」：局号 / 座位名 / 角色 / 是否存活。排错用。\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
-                "{\"name\":\"ww-act\",\"description\":\"提交一个动作——通用提交器。action 取值与参数要求以唤醒消息里的可执行项或 ww-state 的 legalActions 为准，本工具不校验、不预设动作集；target 传座位名不传号（取自 legalActions[].targetNames 或 alivePlayers[].displayName）；被拒时回执带错误码与当前牌面，按回执改，不要重试同一动作。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"动作名——以唤醒消息的可执行项或 legalActions 为准，本工具不预设\"},\"target\":{\"type\":\"string\",\"description\":\"目标座位名——需要指定对象的动作才传；取自 legalActions[].targetNames 或 alivePlayers[].displayName，不传号\"},\"text\":{\"type\":\"string\",\"description\":\"正文——需要文字的动作才传\"}},\"required\":[\"action\"]}}" +
+                "{\"name\":\"ww-state\",\"description\":\"查看当前狼人杀牌面（按你的视角裁剪）——阶段 / 轮次 / 我是谁 / 存活名单 / legalActions（可执行动作枚举与参数域）/ 私有知识；失败报 ERR|WW_NO_SERVICE / WW_UNREACHABLE / WW_EMPTY / WW_BRICK\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
+                "{\"name\":\"ww-whoami\",\"description\":\"查看「我是谁」——局号 / 座位名 / 角色 / 是否存活；失败报 ERR|WW_NO_SERVICE / WW_UNREACHABLE / WW_BRICK\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}," +
+                "{\"name\":\"ww-act\",\"description\":\"提交一个动作（通用提交器）——action 取值与参数域以唤醒消息的可执行项或 ww-state 的 legalActions 为准（本工具不预设动作集）；target 传座位名不传号；被拒回执带错误码（ERR|WW_*）与当前牌面\",\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"description\":\"动作名——以唤醒消息的可执行项或 legalActions 为准，本工具不预设\"},\"target\":{\"type\":\"string\",\"description\":\"目标座位名——需要指定对象的动作才传；取自 legalActions[].targetNames 或 alivePlayers[].displayName，不传号\"},\"text\":{\"type\":\"string\",\"description\":\"正文——需要文字的动作才传\"}},\"required\":[\"action\"]}}" +
                 "]}";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:2BD8A748D6C0E14DEC5239991A0ABEBB2F6E98A9719E5011A5EF661D2ABEDCD7
+// #MAU_CHECKSUM:SHA256:F369C5BFC974876FA9356D865201D116E0771E7E9A4106374EF471058D60A670

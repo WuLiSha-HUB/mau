@@ -23,9 +23,9 @@ namespace Mau.Bricks
         public static string GetToolsJson()
         {
             return "{\"group\":\"ShCat\",\"tools\":[" +
-                "{\"name\":\"sh-exec\",\"platforms\":[\"linux\"],\"description\":\"【单行指令·bash（Linux）】仅支持「命令 + 字面量参数」——不接受任何形式的可运行代码注入：禁脚本块、过程语句、多段（分号/&&/换行）、管道、重定向——多步拆成多次工具调用（同轮可并发）。禁绕过工具组另起功能：文件读写走 text-*、列目录走 file-tree、起进程走宿主通道、判断归你自己。返回 JSON（exit/stdoutLines/stderrLines/truncated/timeout）。Windows 侧不提供本工具（走 powershell / powershell7）\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"bash 命令文本（单行指令：命令 + 字面量参数）\"},\"timeout_ms\":{\"type\":\"integer\",\"description\":\"超时毫秒（默认 30000，上限 120000）\"}},\"required\":[\"command\"]}}" +
+                "{\"name\":\"sh-exec\",\"platforms\":[\"linux\"],\"description\":\"【单行指令·bash（Linux）】仅「命令 + 字面量参数」——禁代码注入 / 脚本块 / 多段（分号 · && · 换行）/ 管道符 | / 重定向；多步拆多次调用；文件读写走 text-*、列目录走 file-tree、起进程走宿主通道；返回 JSON（exit / stdoutLines / stderrLines / truncated / timeout），超时杀进程树；空命令报 ERR|SH_BAD_ARGS，启动失败报 ERR|SH_LAUNCH；Windows 侧不入池（powershell / powershell7）\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"bash 命令文本（单行指令：命令 + 字面量参数）\"},\"timeout_ms\":{\"type\":\"integer\",\"description\":\"超时毫秒（默认 30000，上限 120000）\"}},\"required\":[\"command\"]}}" +
                 "]}";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:472FEF2D3C857A68C802FAFD305612F2F7B4CB0A3F2F22425C55E8355AB5E147
+// #MAU_CHECKSUM:SHA256:37A65BAF5862155AD0C2A72E2AE7A229754A79C25D0A7BFFCC2522897B102DA8
