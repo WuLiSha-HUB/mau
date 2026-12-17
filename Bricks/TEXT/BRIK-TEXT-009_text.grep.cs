@@ -91,9 +91,10 @@ namespace Mau.Bricks
                 {
                     lines.Add("[skip-file] " + facts.Skipped[i].RelativePath + " | " + facts.Skipped[i].Reason);
                 }
-                int hits = lines.Count;
+                // [段3] 命中计数——只认命中行，提示行（[skip] / [截断] / [skip-file]）不计
+                int hits = facts.Hits.Length;
                 string head = MetaHead("text-grep", true, dir, hits) + "\n" + dir + " | 命中 " + hits.ToString();
-                if (hits == 0)
+                if (lines.Count == 0)
                 {
                     result = head;
                     return true;
@@ -132,4 +133,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:19441CEC807975CD71A4A69C8C9AF97465CE8A156C16906AD985603011E62ED1
+// #MAU_CHECKSUM:SHA256:0BE805CA0EC5E39B3EBE72C7EF5DD3A108715594BBD3D7C5086766DB238E4883

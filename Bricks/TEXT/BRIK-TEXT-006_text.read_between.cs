@@ -108,13 +108,18 @@ namespace Mau.Bricks
                     return false;
                 }
                 string body = unified.Substring(start, end - start);
-                int lines = 1;
+                // [段1] 实际行数——以换行结尾不额外算空行（与 text-read_lines 同口径）
+                int lines = 0;
                 for (int i = 0; i < body.Length; i = i + 1)
                 {
                     if (body[i] == '\n')
                     {
                         lines = lines + 1;
                     }
+                }
+                if (body.Length > 0 && body[body.Length - 1] != '\n')
+                {
+                    lines = lines + 1;
                 }
                 // 结构化返回体（design-ch4-tools 附录 · A214）——首行 JSON 头（target/items）+ 正文摘要行
                 result = MetaHead("text-read_between", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + body;
@@ -152,4 +157,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:5B0E923170F2FAA96BD74B82D64449AEDB8E127FB0D79B8039760157343C58B5
+// #MAU_CHECKSUM:SHA256:500FD10F9662B502F35B66F194C40E329725B8B11BD31A9054705A082587DC3E

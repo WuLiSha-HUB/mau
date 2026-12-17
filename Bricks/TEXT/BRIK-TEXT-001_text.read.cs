@@ -59,13 +59,18 @@ namespace Mau.Bricks
                     return false;
                 }
                 string content = fs.ReadTextAuto(path);
-                int lines = 1;
+                // [段1] 实际行数——以换行结尾不额外算空行（与 text-read_lines 同口径）
+                int lines = 0;
                 for (int i = 0; i < content.Length; i = i + 1)
                 {
                     if (content[i] == '\n')
                     {
                         lines = lines + 1;
                     }
+                }
+                if (content.Length > 0 && content[content.Length - 1] != '\n')
+                {
+                    lines = lines + 1;
                 }
                 // 结构化返回体（design-ch4-tools 附录 · A214）——首行 JSON 头（target/items）+ 正文摘要行
                 result = MetaHead("text-read", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + TrimResult(content, 20000);
@@ -116,4 +121,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:2313B0BBE573674D1BE425E952430728E9F8DCE84FDF48952A38E4DA7DFD98FA
+// #MAU_CHECKSUM:SHA256:63F2074B0E1674C113C4019C1DAC8C83BC80F04BF644A503FE2372DD8BD398F9
