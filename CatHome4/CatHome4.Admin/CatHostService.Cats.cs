@@ -1140,7 +1140,7 @@ namespace CatHome4.Admin
                 }
                 else
                 {
-                    // 新猫——cat-default.cfg 模板继承（模板缺失=现状空四字段）
+                    // 新猫——cat-default.json 模板继承（模板缺失=现状空四字段）
                     CatDefaultCfgData tpl = LoadCatDefaultCfg();
                     if (tpl != null)
                     {

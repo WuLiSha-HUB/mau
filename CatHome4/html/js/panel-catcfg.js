@@ -743,8 +743,9 @@ function collectDbLibChecks() {
     return ids;
 }
 
-// 新猫默认模板编辑面（M3d 体验轮——cat-default.cfg 全局配置：baseRole + 新猫三字段默认值）
+// 新猫默认模板编辑面（M3d 体验轮——cat-default.json 全局配置：baseRole + 新猫默认字段）
 var tplInjectList = [];
+var tplInsertList = [];
 
 // 注入路径前端校验——只接受完整路径：盘符/UNC//斜杠开头 或 id: 命名空间（与后端 IsValidInjectPath 同规）
 function isValidInjectPath(p) {
@@ -754,10 +755,10 @@ function isValidInjectPath(p) {
     return m !== null && m[2].length > 0;
 }
 
-function renderTplInject() {
-    var box = document.getElementById('tplInject');
+function renderTplPathList(boxId, list) {
+    var box = document.getElementById(boxId);
     box.textContent = '';
-    for (var i = 0; i < tplInjectList.length; i++) {
+    for (var i = 0; i < list.length; i++) {
         (function (idx) {
             var row = document.createElement('div');
             row.style.cssText = 'display:flex;gap:6px;align-items:center;margin-top:3px';
@@ -768,15 +769,15 @@ function renderTplInject() {
             handle.style.cssText = 'color:var(--ch-fg-weak);font-size:var(--ch-fs-tag);cursor:move';
             row.appendChild(handle);
             var txt = document.createElement('span');
-            txt.textContent = tplInjectList[idx];
+            txt.textContent = list[idx];
             txt.style.cssText = 'flex:1;color:var(--ch-ok-weak);font-size:var(--ch-fs-tag);word-break:break-all';
             row.appendChild(txt);
             var rm = document.createElement('button');
             rm.textContent = '移除';
             rm.className = 'btn-mini tight danger';
             rm.onclick = function () {
-                tplInjectList.splice(idx, 1);
-                renderTplInject();
+                list.splice(idx, 1);
+                renderTplPathList(boxId, list);
             };
             row.appendChild(rm);
             box.appendChild(row);
@@ -784,11 +785,24 @@ function renderTplInject() {
     }
 }
 
-// 前文 List 拖拽接线（新猫默认模板面）
+function renderTplInject() {
+    renderTplPathList('tplInject', tplInjectList);
+}
+
+function renderTplInsert() {
+    renderTplPathList('tplInsert', tplInsertList);
+}
+
+// 前文 List / 初始插入 List 拖拽接线（新猫默认模板面）
 enableDragSort('tplInject', function (from, to) {
     var moved = tplInjectList.splice(from, 1)[0];
     tplInjectList.splice(to, 0, moved);
     renderTplInject();
+});
+enableDragSort('tplInsert', function (from, to) {
+    var moved = tplInsertList.splice(from, 1)[0];
+    tplInsertList.splice(to, 0, moved);
+    renderTplInsert();
 });
 
 function loadTpl() {
@@ -806,6 +820,8 @@ function loadTpl() {
             renderGroupedChecks('tplTools', d.allTools || d.allToolNames || [], parseToolChecked(d.defaultToolNames || ''), 'off');
             tplInjectList = (d.defaultInjectList || []).slice();
             renderTplInject();
+            tplInsertList = (d.defaultInsertList || []).slice();
+            renderTplInsert();
             renderTplPacks(d.allPacks || [], d.defaultPacks || []);
         })
         .catch(function () {
@@ -819,6 +835,7 @@ function saveTpl() {
         defaultPersona: document.getElementById('tplPersona').value,
         defaultToolNames: collectChecked('tplTools').join(','),
         defaultInjectList: tplInjectList,
+        defaultInsertList: tplInsertList,
         defaultPacks: collectTplPacks(),
         defaultUserInjectIdleOnly: document.getElementById('tplIdleOnly').checked,
     };
@@ -856,6 +873,18 @@ document.getElementById('tplInjectAddBtn').onclick = function () {
     tplInjectList.push(val);
     input.value = '';
     renderTplInject();
+};
+document.getElementById('tplInsertAddBtn').onclick = function () {
+    var input = document.getElementById('tplInsertAdd');
+    var val = input.value.trim();
+    if (val.length === 0) { return; }
+    if (!isValidInjectPath(val)) {
+        document.getElementById('tplMsg').textContent = '路径拒绝——只接受完整路径（绝对路径或 id: 命名空间）: ' + val;
+        return;
+    }
+    tplInsertList.push(val);
+    input.value = '';
+    renderTplInsert();
 };
 loadTpl();
 

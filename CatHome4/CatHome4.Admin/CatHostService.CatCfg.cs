@@ -177,7 +177,7 @@ namespace CatHome4.Admin
         }
 
         /// <summary>
-        /// 新猫默认模板数据形态——Data/config/cat-default.cfg（全局配置：基础角色段 + 新猫三字段默认值）。
+        /// 新猫默认模板数据形态——Data/config/cat-default.json（全局配置：基础角色段 + 新猫三字段默认值——JSON 文档，不入 KV 配置群 *.cfg 扫描面）。
         /// 独立于基座配置群——LLM/猫域配置不混入基座（莎拍板 2026-08-25）。
         /// </summary>
         internal sealed class CatDefaultCfgData
@@ -207,13 +207,49 @@ namespace CatHome4.Admin
         /// <summary>内置基础角色段——模板缺失时回退（行为不倒退）</summary>
         internal const string FallbackBaseRole = "你是 MajorDomoCat——CH4 自举宿主的管理员对话中枢（P8.5 会话配置化）。";
 
-        /// <summary>
-        /// 全局默认模板路径——Data/config/cat-default.cfg。
-        /// </summary>
+        /// <summary>全局默认模板路径——Data/config/cat-default.json（A467 改扩展名：脱离 KV 配置群 *.cfg 扫描面）。</summary>
         /// <returns>模板文件绝对路径</returns>
         private static string GetCatDefaultPath()
         {
-            return Path.Combine(_dataRoot, "Data", "config", "cat-default.cfg");
+            return Path.Combine(_dataRoot, "Data", "config", "cat-default.json");
+        }
+        /// <summary>
+        /// 旧模板文件迁移——cat-default.cfg → cat-default.json（A467 改扩展名：脱离 KV 配置群 *.cfg 扫描面）。
+        /// 新文件已在 → 不动作；旧文件空 → 删除；旧文件可解析 → 改名；不可解析 → 保留并 WARN。
+        /// </summary>
+        private static void MigrateLegacyCatDefault()
+        {
+            // [段1] 前置判定——新文件在 / 旧文件无 → 不动作
+            string path = GetCatDefaultPath();
+            if (File.Exists(path))
+            {
+                return;
+            }
+            string legacy = Path.Combine(_dataRoot, "Data", "config", "cat-default.cfg");
+            if (!File.Exists(legacy))
+            {
+                return;
+            }
+            // [段2] 旧文件归类——空 → 删除；可解析 → 改名
+            try
+            {
+                string text = File.ReadAllText(legacy);
+                if (text.Trim().Length == 0)
+                {
+                    File.Delete(legacy);
+                    LogStore.Add("CatHome4", 1, "全局默认模板旧文件为空——已删除（A467 改扩展名）", "CONFIG");
+                    return;
+                }
+                using (JsonDocument doc = JsonUtil.ParseStrict(text))
+                {
+                }
+                File.Move(legacy, path);
+                LogStore.Add("CatHome4", 1, "全局默认模板已迁移：cat-default.cfg → cat-default.json", "CONFIG");
+            }
+            catch (Exception ex)
+            {
+                LogStore.Add("CatHome4", 2, "全局默认模板旧文件迁移失败（保留旧文件）: " + ex.Message, "CONFIG");
+            }
         }
 
         /// <summary>
@@ -224,6 +260,7 @@ namespace CatHome4.Admin
         {
             try
             {
+                MigrateLegacyCatDefault();
                 string path = GetCatDefaultPath();
                 if (!File.Exists(path))
                 {
