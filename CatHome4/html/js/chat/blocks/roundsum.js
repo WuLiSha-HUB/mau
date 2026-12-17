@@ -72,6 +72,12 @@ function buildRoundSumBlock(payload, item) {
     var row = blockRow('roundsum');
     var bubble = el('div', bodyClass('roundsum'));
     bubble.innerHTML = roundsumHtml(payload);
+    // 时间（A469）——头行右上角 .msg-time = item.ts（MM-DD HH:mm，title 完整时刻）；ts 内核打，前端只显示
+    var head = bubble.querySelector('.rs-head');
+    var time = blockTimeNode(item);
+    if (head && time !== null) {
+        head.appendChild(time);
+    }
     appendRoundRollback(bubble, payload, item);
     row.appendChild(bubble);
     return row;

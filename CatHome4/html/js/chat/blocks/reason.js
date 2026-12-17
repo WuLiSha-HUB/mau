@@ -69,9 +69,10 @@ function thinkToHtml(text) {
     return mdParseInline(text);
 }
 
-function buildReasonBlock(payload) {
+function buildReasonBlock(payload, item) {
     // 完成态思考块——头行（标签 + 统计）+ 两档正文（两档内容同置 DOM，显示切换纯 CSS：点击只切类，零内容重建）
     // 气泡外壳（2026-10-05 气泡化）——块体 = 气泡；内层 .chat-think 保留原结构（底色与描边由外壳承担）
+    // 时间（A469）：头行右上角 .msg-time = item.ts（MM-DD HH:mm，title 完整时刻）——ts 内核打，前端只显示
     var p = payload || {};
     var content = (typeof p.text === 'string') ? p.text : '';
 
@@ -82,6 +83,10 @@ function buildReasonBlock(payload) {
     var head = el('div', 'ct-head');
     head.appendChild(elText('span', 'ct-label', 'Think'));
     head.appendChild(elText('span', 'ct-stat', thinkStatsText(p)));
+    var time = blockTimeNode(item);
+    if (time !== null) {
+        head.appendChild(time);
+    }
     box.appendChild(head);
 
     var body = el('div', 'ct-body');

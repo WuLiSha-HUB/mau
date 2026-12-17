@@ -407,7 +407,14 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 }
 #chatMsgs .chat-bubble.roundsummary .rsm-audio-btn:hover { text-decoration: underline; }
 #chatMsgs .chat-bubble.roundsummary .rsm-audio-btn:disabled { color: var(--ch-fg-muted); cursor: default; }
-#chatMsgs .chat-bubble.roundsum .rs-head { color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 3px; }
+/* 块时间（A469）——统一 .msg-time（item.ts 的 MM-DD HH:mm · title 完整时刻），口径照 group .grp-time；
+   roundsummary / roundsum / reason 挂块头行右上角（头行 flex 化 + margin-left:auto 靠右）；
+   text 块无首行头 → 挂块尾行 .md-foot（不占首行，右侧靠齐） */
+#chatMsgs .chat-bubble.roundsummary .rsm-head { display: flex; align-items: baseline; }
+#chatMsgs .chat-bubble.roundsum .rs-head { display: flex; align-items: baseline; color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 3px; }
+#chatMsgs .chat-bubble .md-foot { display: flex; }
+#chatMsgs .chat-think .ct-head { display: flex; align-items: baseline; }
+#chatMsgs .msg-time { margin-left: auto; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); font-weight: normal; }
 #chatMsgs .chat-bubble.roundsum .rs-tok { color: var(--ch-tok-completion); word-break: break-all; white-space: pre-wrap; }
 /* 四项行弱化（2026-10-06 · 莎定；同日微调——K·M 单位随整数原色，不再弱化）——括号 · 百分号 / 小数点统一走第三行同款灰（与 `.rs-times` 同值），
    主体数值（整数）与三个标签保留各自色 */

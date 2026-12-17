@@ -134,6 +134,30 @@ describe('块型渲染——结构契约', () => {
         expect(btn.textContent).toBe('▶ 播放');
     });
 
+    it('块时间——roundsummary / reason / roundsum / text 右上角统一 .msg-time = item.ts 的 MM-DD HH:mm；缺 ts 不渲染', () => {
+        const ts = 1797500000000;
+        const SHORT = /^\d{2}-\d{2} \d{2}:\d{2}$/;
+        const FULL = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+        const cases = [
+            { item: { type: 'roundsummary', ts: ts, msgIndex: 5, payload: { text: '总结' } }, sel: '.rsm-head .msg-time' },
+            { item: { type: 'reason', ts: ts, msgIndex: 1, payload: { text: '想' } }, sel: '.ct-head .msg-time' },
+            { item: { type: 'roundsum', ts: ts, msgIndex: 2, payload: { data: {} } }, sel: '.rs-head .msg-time' },
+            { item: { type: 'text', ts: ts, msgIndex: 3, payload: { text: 'hi' } }, sel: '.md-foot .msg-time' }
+        ];
+        for (const c of cases) {
+            const node = window.persistRender(c.item);
+            const time = node.querySelector(c.sel);
+            expect(time, c.item.type).toBeTruthy();
+            expect(time.textContent, c.item.type).toMatch(SHORT);
+            expect(time.title, c.item.type).toMatch(FULL);
+            const noTs = window.persistRender(Object.assign({}, c.item, { ts: undefined }));
+            expect(noTs.querySelector('.msg-time'), c.item.type + ' 缺 ts').toBeNull();
+        }
+        // 辅助口径照 group：≤0 空串 / '-'
+        expect(window.fmtShortTime(0)).toBe('');
+        expect(window.fmtTimeText(0)).toBe('-');
+    });
+
     it('音频自动播许可判据——单一出口；未取得激活时为 false', () => {
         expect(typeof window.audioAllowedToAutoplay).toBe('function');
         expect(window.audioAllowedToAutoplay()).toBe(false);

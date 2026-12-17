@@ -12,6 +12,7 @@
 //
 // 产出：.chat-row.assistant.summary > .chat-bubble.roundsummary > .rsm-head + .rsm-text [+ .rsm-audio]
 //   （形态声明见 registry.js BLOCK_DECL）
+//   时间（A469）：head 右上角 .msg-time = item.ts 的 MM-DD HH:mm（title 完整时刻）——ts 由内核打，前端只显示
 //
 // 安全：用户/模型文本一律 textContent 写入（不自拼 HTML——防注入与子元素销毁）
 // ═══════════════════════════════════════════
@@ -22,6 +23,11 @@ function buildRoundSummaryNoteBlock(payload, item, auto) {
     var bubble = el('div', bodyClass('roundsummary'));
     var head = el('div', 'rsm-head');
     head.textContent = '📝 总结';
+    // A469 时间显示——ts 由内核打（块 Timestamp，= roundsum ts + 1），前端只显示；缺 ts 不渲染节点
+    var time = blockTimeNode(item);
+    if (time !== null) {
+        head.appendChild(time);
+    }
     bubble.appendChild(head);
     var body = el('div', 'rsm-text');
     body.textContent = (payload && payload.text) ? payload.text : '';

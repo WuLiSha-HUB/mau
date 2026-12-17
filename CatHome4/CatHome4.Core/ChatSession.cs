@@ -299,7 +299,7 @@ namespace CH4
 
         /// <summary>当前态开始时间戳——Stopwatch.GetTimestamp</summary>
         private long _phaseStartTick;
-        /// <summary>错误态——上轮因 LLM 错误中止（A414 粘性结果态：成功结算一轮 / 新建会话才清除；多猫页红色卡片数据源）</summary>
+        /// <summary>错误态——上轮因 LLM 错误中止（A414 粘性结果态：成功产出一轮 / 正常结算 / 新建会话即清除——A470 起成功产出即清；多猫页红色卡片数据源）</summary>
         private bool _errState;
         /// <summary>错误态开始时刻——Unix 毫秒（A418 自动重连计时锚；0=无错误态）</summary>
         private long _errSince;
@@ -2170,9 +2170,7 @@ namespace CH4
                 _errSince = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             }
         }
-        /// <summary>
-        /// 清除错误态——本轮正常结算 / 新建会话后调用（A414；停止续推属优雅收尾、走同一结算路径，同样清除）。
-        /// </summary>
+        /// <summary>清除错误态——本轮正常结算 / 新建会话后调用（A414；停止续推属优雅收尾、走同一结算路径，同样清除）。A470：另在 PumpLlm 成功产出处调用——清除点前移至「成功产出」，CloseRound 早退（timeback / Note 拉起）与忙时插话跳过 CloseRound 的路径不再滞留红卡。</summary>
         private void ClearErrState()
         {
             lock (_phaseLock)
@@ -2474,6 +2472,10 @@ namespace CH4
                 AbortRoundError();
                 return;
             }
+            // A470 错误态清除——本轮 LLM 已成功产出（纯文本 / 工具调用两路同此）：
+            //   清除点由「CloseRound 结算」前移至「成功产出」——CloseRound 早退（timeback / Note 拉起）
+            //   与忙时插话（FlushPendingIntoRound 跳过 CloseRound）两条路径不再让红卡滞留
+            ClearErrState();
             // timeback 事件计数——think（本轮产出思考内容）计 1；assistant 产出在下文两分支各计 1
             if (_llmReasoning.Length > 0)
             {

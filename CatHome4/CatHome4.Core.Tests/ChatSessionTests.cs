@@ -1501,6 +1501,29 @@ namespace CatHome4.Core.Tests
             Assert.False((bool)entryOk["errState"]);
             Assert.Equal(0L, (long)entryOk["errSince"]);
         }
+        /// <summary>
+        /// A470 错误态清除前移——成功产出即清：错误态在挂时，成功轮走 CloseRound 早退分支（Note 拉起）也不得滞留红卡。
+        /// 场景：第 1 轮 LLM 失败 → errState=true；第 2 轮 Note set 两条后文本回复 → CloseRound 走 Note 拉起早退（本轮未结算）。
+        /// 判据：该早退后的 Idle 时刻 errState 已为 false（修复前为 true——清点只在 CloseRound 末段）。
+        /// </summary>
+        [Fact]
+        public void A470_ErrState_ClearedOnSuccessfulReply_BeforeRoundSettle()
+        {
+            MockLlm llm = new MockLlm();
+            llm.FailTimes = 1;
+            CH4.ChatSession session = CreateSession(llm);
+            session.PostUserMessage("第一轮失败");
+            PumpUntilIdle(session);
+            Assert.True((bool)session.BuildStateEntry()["errState"]);
+            // 第二轮：Note set 两条 → 工具批 → 文本回复 → CloseRound 走 Note 拉起早退（_noteCurrent + 1 < 长度）
+            string tc = "[{\"id\":\"n2\",\"function\":{\"name\":\"Note\",\"arguments\":\"{\\\"action\\\":\\\"set\\\",\\\"content\\\":[\\\"任务A\\\",\\\"任务B\\\"]}\"}}]";
+            llm.ToolCallsQueue.Enqueue(tc);
+            session.PostUserMessage("第二轮成功");
+            PumpUntilIdle(session);
+            Dictionary<string, object> entry = session.BuildStateEntry();
+            Assert.False((bool)entry["errState"]);
+            Assert.Equal(0L, (long)entry["errSince"]);
+        }
         /// <summary>把错误态计时锚回拨到 5 分钟前——A418 用例专用（真实等待不可行）。</summary>
         /// <param name="session">会话</param>
         private static void BackdateErrSince(CH4.ChatSession session)

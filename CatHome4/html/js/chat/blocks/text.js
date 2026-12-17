@@ -24,6 +24,13 @@ function buildTextBlock(payload, item) {
     var bubble = el('div', bodyClass('text'));
     row.appendChild(bubble);
     fillMdBlock(bubble, p.text || '', p.links);
+    // 时间（A469）——text 块无首行头，不占首行：时间挂块尾行 .md-foot（右对齐）；ts 内核打，前端只显示
+    var time = blockTimeNode(item);
+    if (time !== null) {
+        var foot = el('div', 'md-foot');
+        foot.appendChild(time);
+        bubble.appendChild(foot);
+    }
     return row;
 }
 
