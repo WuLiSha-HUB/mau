@@ -124,6 +124,50 @@ func TestToolOfficeTimeout(t *testing.T) {
 	}
 }
 
+// abortRecordingOffice 是带 Abort 记录的工单替身（实现 ToolOffice 的可选中止扩展）。
+type abortRecordingOffice struct {
+	fakeOffice
+	aborted []int64
+}
+
+// Abort 记录超时中止调用。
+func (a *abortRecordingOffice) Abort(officeID int64) { a.aborted = append(a.aborted, officeID) }
+
+// TestToolOfficeTimeoutProgress 超时带进度——回执标注「扫到哪了」并下发 Abort（超时真停）。
+func TestToolOfficeTimeoutProgress(t *testing.T) {
+	sess, _ := newRoundTestSession(t)
+	office := &abortRecordingOffice{fakeOffice: fakeOffice{script: []ToolOfficeState{
+		{Status: 1, ClaimFrame: 5},
+		{Status: 3, ClaimFrame: 5, Progress: "已扫描 12/100 个文件，已命中 3 条"},
+	}}}
+	sess.SetToolOffice(office)
+	sess.SetStreamer(&fakeStreamer{scripts: [][]StreamEvent{
+		{
+			{Kind: StreamToolCalls, Text: `[{"id":"1","type":"function","function":{"name":"text-grep","arguments":"{\"dir\":\"w:\",\"keyword\":\"x\"}"}}]`},
+			{Kind: StreamDone},
+		},
+		{
+			{Kind: StreamText, Text: "完成"},
+			{Kind: StreamDone},
+		},
+	}})
+	if !sess.PostUser("查东西", "user", "", "") {
+		t.Fatal("用户消息未受理")
+	}
+	pumpUntilIdle(t, sess)
+
+	got := lastToolResult(sess)
+	if !strings.HasPrefix(got, "ERR|OA_TIMEOUT|工单超时（时限内无回执，已中止）: text-grep") {
+		t.Fatalf("超时回执不符: %q", got)
+	}
+	if !strings.Contains(got, "已扫描 12/100 个文件，已命中 3 条") {
+		t.Fatalf("超时回执缺进度: %q", got)
+	}
+	if len(office.aborted) != 1 {
+		t.Fatalf("Abort 调用 = %v，期望 1 次", office.aborted)
+	}
+}
+
 // lastToolResult 取末条工具回执正文。
 func lastToolResult(sess *Session) string {
 	text := ""

@@ -36,8 +36,13 @@ func TextGrep(svc *fs.Service, argsJSON string) (string, bool) {
 		}
 		limit = n
 	}
-	facts, err := svc.Grep(dir, keyword, pattern, limit)
+	// 进度登记 + 超时中止句柄——键 = 整包参数 JSON（宿主超时面按同串读「扫到哪了」/ 下中止信号）
+	job := fs.BeginGrepJob(argsJSON, dir, keyword)
+	facts, err := svc.GrepWithJob(job, dir, keyword, pattern, limit)
 	if err != nil {
+		if err == fs.ErrGrepAborted {
+			return "ERR|TIMEOUT|text-grep 超时中止——" + job.Progress().Summary(), false
+		}
 		return fs.ErrText(err), false
 	}
 	var lines []string

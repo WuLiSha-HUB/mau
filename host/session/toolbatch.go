@@ -49,6 +49,8 @@ type toolDog struct {
 	OfficeID int64
 	// TimeoutFrames 工单时限（帧；0 = 未上架）
 	TimeoutFrames int64
+	// TimeoutProgress 超时进度摘要（「扫到哪了」——超时回执用；空 = 该工具无进度面）
+	TimeoutProgress string
 }
 
 // ElapsedMs 运行时长——派发 → 闭合；未派发返回 -1（不造值）。
@@ -494,6 +496,12 @@ func (s *Session) flushToolCard(dog *toolDog) {
 		return
 	}
 	if dog.IsTimedOut {
+		if dog.TimeoutProgress != "" {
+			// 超时真停 + 进度回执——中止信号已下发，回执标注「扫到哪里了」（避免同参数重跑白扫一遍）
+			dog.Result = "ERR|OA_TIMEOUT|工单超时（时限内无回执，已中止）: " + dog.Name + "——" + dog.TimeoutProgress + "；未扫到的部分没有结果——请按进度缩小 dir / 调整关键词后继续（同参数重试会从头再扫）"
+			logAt(LogModuleHost, 2, "工具 "+dog.Name+" 超时（时限内无回执）——已中止并带进度："+dog.TimeoutProgress, LogCategoryTool)
+			return
+		}
 		dog.Result = "ERR|OA_TIMEOUT|工单超时（时限内无回执）: " + dog.Name + "——超时 ≠ 终止：只失去回执，宿主不中断已认领的执行，底层可能仍在跑；勿用同参数重试（可能重复执行），长任务请分片（拆成多次小批）或走断点续传"
 		logAt(LogModuleHost, 2, "工具 "+dog.Name+" 超时（时限内无回执）——诚实 ERR", LogCategoryTool)
 		return

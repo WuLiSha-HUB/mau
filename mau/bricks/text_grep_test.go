@@ -88,3 +88,19 @@ func TestTextGrepNestedPath(t *testing.T) {
 		t.Fatalf("回执 = %q，期望含 %q", out, want)
 	}
 }
+
+// TestTextGrepJobRegistry 进度登记——以参数整包 JSON 为键登记，结束后可查（宿主超时面同键读取）。
+func TestTextGrepJobRegistry(t *testing.T) {
+	svc, root := grepSvc(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := `{"dir":"w:","keyword":"hello"}`
+	if out, ok := TextGrep(svc, args); !ok {
+		t.Fatalf("执行失败: %s", out)
+	}
+	p, has := fs.GrepProgressOf(args)
+	if !has || p.Total != 1 || p.Scanned != 1 || p.Hits != 1 || !p.Finished {
+		t.Fatalf("进度 = %+v has=%v", p, has)
+	}
+}

@@ -10,6 +10,17 @@ type ToolOfficeState struct {
 	Result string
 	// HasResult 回执 result 键是否存在
 	HasResult bool
+	// Progress 超时进度摘要（「扫到哪了」——如 text-grep 已扫文件数 / 当前文件 / 已命中；空 = 该工具无进度面）
+	Progress string
+}
+
+// toolOfficeAborter 是 ToolOffice 的可选扩展——超时后通知工单面中止底层执行（组合根实现）。
+//
+// 会话层只认「能中止」这一能力：实现了就调（text-grep 扫描按进度登记表收到中止信号即停）；
+// 未实现（测试替身 / 无底层执行的工单面）不受影响。
+type toolOfficeAborter interface {
+	// Abort 超时处置——中止该工单对应的底层执行（幂等，找不到即无动作）。
+	Abort(officeID int64)
 }
 
 // ToolOffice 是工具工单面（OA 消费侧窄接口——组合根适配，会话层不依赖运行时实现）。
@@ -50,6 +61,13 @@ func (s *Session) pollOffice(office ToolOffice, dog *toolDog) {
 		dog.IsTimedOut = true
 		dog.IsClosed = true
 		dog.ClosedAtMs = nowMillis()
+		if st.Progress != "" {
+			dog.TimeoutProgress = st.Progress
+		}
+		// 超时真停——通知工单面中止底层执行（text-grep 挂进度登记表：收到中止即停扫）
+		if aborter, ok := office.(toolOfficeAborter); ok {
+			aborter.Abort(dog.OfficeID)
+		}
 	default:
 		if observedClaim && dog.ClaimedAtMs <= 0 {
 			dog.ClaimedAtMs = nowMillis()

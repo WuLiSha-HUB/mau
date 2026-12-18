@@ -68,7 +68,27 @@ func (a *oaToolOffice) State(officeID int64) session.ToolOfficeState {
 			state.HasResult = true
 		}
 	}
+	if office.Status == runtime.OfficeTimeout {
+		// 超时进度——工具侧登记面按载荷 args 取「扫到哪里了」（text-grep 登记；无登记面即为空）。
+		// 只认在跑 / 已中止的登记（Finished 且未中止 = 上一次同参调用的旧账，不算本次进度）。
+		if args := office.Data["args"]; args != "" {
+			if progress, ok := fs.GrepProgressOf(args); ok && (!progress.Finished || progress.Aborted) {
+				state.Progress = progress.Summary()
+			}
+		}
+	}
 	return state
+}
+
+// Abort 超时处置——给底层执行下发中止信号（text-grep 按载荷 args 查进度登记表，收到即停扫）。
+func (a *oaToolOffice) Abort(officeID int64) {
+	if a == nil || a.oa == nil {
+		return
+	}
+	office := a.oa.GetOffice(officeID)
+	if args := office.Data["args"]; args != "" {
+		fs.AbortGrep(args)
+	}
 }
 
 // oaRoundSummaryOffice 把运行时 OA 适配为会话侧轮末总结工单面（挂单方 #2——独立于工具工单）。
