@@ -19,6 +19,7 @@ type dshPack struct {
 	goalSeq  int
 	todos    []map[string]string
 	webFails int
+	agents   *subagentBook
 }
 
 type dshGoal struct {
@@ -31,7 +32,7 @@ type dshGoal struct {
 }
 
 func newDSHPack(cfg Config) *dshPack {
-	return &dshPack{core: newCore(cfg)}
+	return &dshPack{core: newCore(cfg), agents: newSubagentBook("dsh", cfg.Subagent)}
 }
 
 func (p *dshPack) exec(name, argsJSON string) (string, bool) {
@@ -92,14 +93,18 @@ func (p *dshPack) exec(name, argsJSON string) (string, bool) {
 		return webFetchText(a.str("url")), true
 	case "web_search":
 		return p.webSearch(a), true
-	case "list_agents", "wait_agent":
-		return "（无子代理——deepseek-harness 的子代理执行面在 Mau 侧未接入）", true
+	case "list_agents":
+		return p.agents.listText(), true
+	case "wait_agent":
+		return p.agents.waitText(nil), true
 	case "send_message":
-		return errText("AGENT_NOT_FOUND", "没有这个子代理: "+a.str("agent")), true
+		return p.agents.followup(a.str("agent"), a.str("message")), true
+	case "subagent", "subagent_fork":
+		return spawnReply(p.agents.spawn(a.str("prompt"), a.str("name"))), true
 	case "skill":
 		return "（本会话未注册 skill 库）——skill=" + a.str("name"), true
-	case "subagent", "subagent_fork", "workflow":
-		return unsupported("dsh", name, "子代理 / 工作流执行面未接入（需独立 LLM 子会话）"), true
+	case "workflow":
+		return unsupported("dsh", "workflow", "JS 工作流脚本编排未接入（子代理工具本身已可用）"), true
 	}
 	return "", false
 }

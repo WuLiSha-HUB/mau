@@ -30,6 +30,9 @@ type Config struct {
 	Pwsh func() string
 	// Search 网页搜索（注入宿主执行体；nil = 报未配置）
 	Search func(query string) string
+	// Subagent 本地子代理执行面——入参任务 prompt → 最终文本；由宿主注入
+	//（同一 LLM 端点的独立子会话 + 本包 tools 多轮工具循环）。nil = 报 TOOLPACK_UNSUPPORTED
+	Subagent func(prompt string) string
 	// Log 日志出口（nil = 静默）
 	Log func(level int, message string)
 	// CatID 猫 key（会话态键）

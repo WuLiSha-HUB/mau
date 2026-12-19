@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"cathome5/host/config"
+	"cathome5/host/llm"
 	"cathome5/host/packexec"
 	"cathome5/host/session"
 	"cathome5/host/toolpack"
@@ -16,7 +17,7 @@ import (
 // 返回 nil = 非工具包（mau 模式）。执行器自持全部会话态（cwd / 已读集 / 任务 / 目标 / 进程簿），
 // 不同包互不可见；文件面复用本猫受控根表（同一份 enabledRoots 过滤结果）。
 func makePackToolExec(workspace *config.WorkspaceConfig, cfg *config.CatCfg, store *config.Store,
-	schema *config.Schema, llmStore *config.LlmAPIStore, catID string) func(name, argsJSON string) (string, bool) {
+	schema *config.Schema, llmStore *config.LlmAPIStore, catID string, client *llm.Client) func(name, argsJSON string) (string, bool) {
 	if cfg == nil {
 		return nil
 	}
@@ -47,13 +48,21 @@ func makePackToolExec(workspace *config.WorkspaceConfig, cfg *config.CatCfg, sto
 		res, _ := searchRunner.WebSearch(string(args))
 		return res
 	}
-	ex := packexec.New(packexec.Config{
-		Pack:   packID,
-		FS:     svc,
-		Base:   base,
-		Pwsh:   pwsh,
-		Search: search,
-		CatID:  catID,
+	var ex *packexec.Executor
+	sub := packSubagentLoop(client, packID, func(name, argsJSON string) (string, bool) {
+		if ex == nil {
+			return "", false
+		}
+		return ex.Exec(name, argsJSON)
+	})
+	ex = packexec.New(packexec.Config{
+		Pack:     packID,
+		FS:       svc,
+		Base:     base,
+		Pwsh:     pwsh,
+		Search:   search,
+		Subagent: sub,
+		CatID:    catID,
 		Log: func(level int, message string) {
 			session.Logf("PACKEXEC", level, message, "TOOL")
 		},

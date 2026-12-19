@@ -991,6 +991,11 @@ func (r *deployRun) resolveGo() (string, error) {
 	// 本机 go 在 tools/bench/go（不是 tools/go）——2026-11-19 full 重启 prepare FAIL 根因：
 	// relay 进程无 config 上下文，resolveGo 只查 PATH + tools/go，够不到 config go.path 指向的
 	// tools/bench/go/bin/go.exe。补候选面，full 链不依赖 PATH 环境变量。
+	// 施工仓同级 tools（<repo>/../tools/bench/go/bin/go.exe）——本机实测位置（WorkSpace\tools\bench\go）
+	sibling := filepath.Join(filepath.Dir(r.o.Repo), "tools", "bench", "go", "bin", "go.exe")
+	if _, err := os.Stat(sibling); err == nil {
+		return sibling, nil
+	}
 	candidate := filepath.Join(filepath.Dir(filepath.Dir(r.o.Repo)), "tools", "bench", "go", "bin", "go.exe")
 	if _, err := os.Stat(candidate); err == nil {
 		return candidate, nil

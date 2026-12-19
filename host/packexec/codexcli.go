@@ -13,7 +13,8 @@ import (
 //   - multi_agent_v1__* / message_user__request_user_input：具名未接 / 需要用户交互
 type codexCLIPack struct {
 	*core
-	goal *codexGoal
+	goal   *codexGoal
+	agents *subagentBook
 }
 
 type codexGoal struct {
@@ -23,7 +24,7 @@ type codexGoal struct {
 }
 
 func newCodexCLIPack(cfg Config) *codexCLIPack {
-	return &codexCLIPack{core: newCore(cfg)}
+	return &codexCLIPack{core: newCore(cfg), agents: newSubagentBook("codex-cli", cfg.Subagent)}
 }
 
 func (p *codexCLIPack) exec(name, argsJSON string) (string, bool) {
@@ -50,9 +51,16 @@ func (p *codexCLIPack) exec(name, argsJSON string) (string, bool) {
 		return errText("BAD_ARGS", "codex-cli 的 web_search 是无参数的 server-side 工具——Mau 原生执行需要 query 文本"), true
 	case "message_user__request_user_input":
 		return needsUserInput(strings.TrimSpace(argsJSON)), true
-	case "multi_agent_v1__spawn_agent", "multi_agent_v1__wait_agent", "multi_agent_v1__send_input",
-		"multi_agent_v1__close_agent", "multi_agent_v1__resume_agent":
-		return unsupported("codex-cli", name, "子代理执行面未接入（需独立 LLM 子会话）"), true
+	case "multi_agent_v1__spawn_agent":
+		return spawnReply(p.agents.spawn(a.str("message"), "")), true
+	case "multi_agent_v1__wait_agent":
+		return p.agents.waitText(a.strSlice("targets")), true
+	case "multi_agent_v1__send_input":
+		return p.agents.followup(a.str("target"), a.str("message")), true
+	case "multi_agent_v1__close_agent":
+		return p.agents.close(a.str("target")), true
+	case "multi_agent_v1__resume_agent":
+		return p.agents.resume(a.str("id")), true
 	}
 	return "", false
 }

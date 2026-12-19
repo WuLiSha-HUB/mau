@@ -16,10 +16,11 @@ import (
 //   - collaboration__*（子代理协作）：无子代理执行面 → 具名未接 / 空列表
 type codexAppPack struct {
 	*core
+	agents *subagentBook
 }
 
 func newCodexAppPack(cfg Config) *codexAppPack {
-	return &codexAppPack{core: newCore(cfg)}
+	return &codexAppPack{core: newCore(cfg), agents: newSubagentBook("codex-app", cfg.Subagent)}
 }
 
 func (p *codexAppPack) exec(name, argsJSON string) (string, bool) {
@@ -55,12 +56,19 @@ func (p *codexAppPack) exec(name, argsJSON string) (string, bool) {
 		sleepMs(ms)
 		return "已等待 " + itoa(ms) + " ms", true
 	case "collaboration__list_agents":
-		return "（无子代理）", true
+		return p.agents.listText(), true
 	case "collaboration__spawn_agent":
-		return unsupported("codex-app", "collaboration__spawn_agent", "子代理执行面未接入（需独立 LLM 子会话）"), true
-	case "collaboration__followup_task", "collaboration__interrupt_agent", "collaboration__send_message",
-		"collaboration__wait_agent":
-		return errText("AGENT_NOT_FOUND", "没有可协作的子代理（Mau 侧无子代理执行面）"), true
+		return spawnReply(p.agents.spawn(a.str("message"), a.str("task_name"))), true
+	case "collaboration__followup_task", "collaboration__send_message":
+		return p.agents.followup(a.str("target"), a.str("message")), true
+	case "collaboration__interrupt_agent":
+		entry := p.agents.find(a.str("target"))
+		if entry == nil {
+			return errText("AGENT_NOT_FOUND", "没有这个子代理: "+a.str("target")), true
+		}
+		return "子代理 " + entry.ID + " 状态 " + entry.Status + "（本地子会话同步执行，无在途中可打断）", true
+	case "collaboration__wait_agent":
+		return p.agents.waitText(nil), true
 	}
 	return "", false
 }

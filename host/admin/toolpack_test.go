@@ -42,6 +42,9 @@ func TestToolPackGetPost(t *testing.T) {
 	if got.Packs[0].ID != "mau" {
 		t.Fatalf("packs[0] 应为 mau，实得 %q", got.Packs[0].ID)
 	}
+	if got.Packs[0].ToolCount != 2 {
+		t.Errorf("mau 模式 toolCount = %d（期望 2 = 本猫 text-read + 特权 majordomo-cmd）", got.Packs[0].ToolCount)
+	}
 	found := false
 	for _, option := range got.Packs {
 		if option.ID == "dsh" {

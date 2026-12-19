@@ -7,6 +7,7 @@ import (
 
 	"cathome5/host/config"
 	"cathome5/host/toolpack"
+	"cathome5/host/toolpool"
 )
 
 // ToolPackOption 是工具包选择项（GET/POST /api/v1/toolpack 的 packs 数组元素）。
@@ -42,18 +43,17 @@ type toolPackResponse struct {
 }
 
 // toolPackOptions 构建可选工具包清单——"mau 模式" 在首位，其后按文件序厂商包。
-func (d *Deps) toolPackOptions() []ToolPackOption {
+//
+// mau 模式 toolCount = 本猫按 cat.cfg.toolNames / toolsEmpty 解析后的实际授权数
+// （cfg == nil 时取空名单全量保底口径）；无 Registry 时回落池全量。
+func (d *Deps) toolPackOptions(catKey string, cfg *config.CatCfg) []ToolPackOption {
 	out := make([]ToolPackOption, 0, 1+len(toolpack.Packs()))
-	count := 0
-	if d.Pool != nil {
-		count = d.Pool.MemberCount()
-	}
 	out = append(out, ToolPackOption{
 		ID:        toolpack.MauID,
 		Name:      "mau 模式",
 		Short:     "mau",
-		ToolCount: count,
-		Note:      "当前默认工具面（toolNames 授权 → 池声明）；切到厂商包 = 只发该家 tools 声明（不含 system）",
+		ToolCount: d.mauToolCount(catKey, cfg),
+		Note:      "当前默认工具面（本猫 toolNames 授权 → 池声明；空 = 全量保底）；切到厂商包 = 只发该家 tools 声明（不含 system）",
 	})
 	for _, pack := range toolpack.Packs() {
 		out = append(out, ToolPackOption{
@@ -67,6 +67,22 @@ func (d *Deps) toolPackOptions() []ToolPackOption {
 		})
 	}
 	return out
+}
+
+// mauToolCount mau 模式的实际工具数——与 applySessionAuth 同源解析（名单 + 特权并入）。
+func (d *Deps) mauToolCount(catKey string, cfg *config.CatCfg) int {
+	if d.Registry != nil {
+		include := toolpool.IsDefaultCatKey(catKey)
+		raw, explicitEmpty := "", false
+		if cfg != nil {
+			raw, explicitEmpty = cfg.ToolNames, cfg.ToolsEmpty
+		}
+		return len(d.Registry.ResolveToolNamesExplicit(raw, explicitEmpty, include))
+	}
+	if d.Pool != nil {
+		return d.Pool.MemberCount()
+	}
+	return 0
 }
 
 // toolPackIDOf 读 cat.cfg 的生效工具包 id（空 → mau；未知值同样按 mau 读面）。
@@ -104,7 +120,7 @@ func (d *Deps) handleToolPackGet(w http.ResponseWriter, r *http.Request) {
 		OK:       true,
 		Cat:      catKey,
 		ToolPack: toolPackIDOf(cfg),
-		Packs:    d.toolPackOptions(),
+		Packs:    d.toolPackOptions(catKey, cfg),
 	})
 }
 
@@ -168,7 +184,7 @@ func (d *Deps) handleToolPackPost(w http.ResponseWriter, r *http.Request) {
 		OK:             true,
 		Cat:            catKey,
 		ToolPack:       packID,
-		Packs:          d.toolPackOptions(),
+		Packs:          d.toolPackOptions(catKey, cfg),
 		AutoUnfollowed: autoUnfollowed,
 	})
 }

@@ -15,10 +15,11 @@ import (
 type antigravityPack struct {
 	*core
 	schedules []string
+	agents    *subagentBook
 }
 
 func newAntigravityPack(cfg Config) *antigravityPack {
-	return &antigravityPack{core: newCore(cfg)}
+	return &antigravityPack{core: newCore(cfg), agents: newSubagentBook("antigravity", cfg.Subagent)}
 }
 
 func (p *antigravityPack) exec(name, argsJSON string) (string, bool) {
@@ -37,7 +38,7 @@ func (p *antigravityPack) exec(name, argsJSON string) (string, bool) {
 	case "schedule":
 		return p.schedule(a), true
 	case "send_message":
-		return errText("AGENT_NOT_FOUND", "没有这个协作代理: "+a.str("Recipient")), true
+		return p.agents.followup(a.str("Recipient"), a.str("Message")), true
 	case "search_web":
 		return p.searchWeb(a), true
 	case "ask_question":

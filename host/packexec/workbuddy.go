@@ -23,6 +23,7 @@ type workbuddyPack struct {
 	teams    map[string]string
 	widgets  []string
 	automata []string
+	agents   *subagentBook
 }
 
 type wbTask struct {
@@ -35,7 +36,14 @@ type wbTask struct {
 }
 
 func newWorkBuddyPack(cfg Config, desktop bool) *workbuddyPack {
-	return &workbuddyPack{core: newCore(cfg), desktop: desktop, tasks: map[string]*wbTask{}, teams: map[string]string{}}
+	packID := "workbuddy-cli"
+	if desktop {
+		packID = "workbuddy-desktop"
+	}
+	return &workbuddyPack{
+		core: newCore(cfg), desktop: desktop, tasks: map[string]*wbTask{}, teams: map[string]string{},
+		agents: newSubagentBook(packID, cfg.Subagent),
+	}
 }
 
 func (p *workbuddyPack) exec(name, argsJSON string) (string, bool) {
@@ -122,9 +130,12 @@ func (p *workbuddyPack) exec(name, argsJSON string) (string, bool) {
 		p.mu.Unlock()
 		return "已删除全部团队记录（" + itoa(n) + " 个）", true
 	case "SendMessage":
-		return errText("AGENT_NOT_FOUND", "没有可投递的代理人（Mau 侧无子代理执行面）"), true
+		if t := a.str("type"); t == "" || t == "message" {
+			return p.agents.followup(a.str("recipient"), a.str("content")), true
+		}
+		return errText("AGENT_NOT_FOUND", "没有这个协作成员: "+a.str("recipient")), true
 	case "Agent":
-		return unsupported("workbuddy", "Agent", "子代理需要独立 LLM 子会话，本会话未接入子代理执行面"), true
+		return spawnReply(p.agents.spawn(a.str("prompt"), a.str("name"))), true
 	case "LibraryUpload":
 		return unsupported("workbuddy", "LibraryUpload", "素材库上传面未接入（缺上传端点）"), true
 	case "AskUserQuestion":

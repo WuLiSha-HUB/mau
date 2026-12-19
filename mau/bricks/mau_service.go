@@ -252,8 +252,9 @@ func (s *MauService) VerifyOracle(argsJSON string) (string, bool) {
 	return renderVerify(target, strings.TrimPrefix(payload.Flow, "FL_"), payload.Reports, curated), payload.OK
 }
 
-// Setup 执行 mau.setup——SetUp.exe 子进程（prepare / sync-html）+ 报告 JSON 摘要。
+// Setup 执行 mau.setup——Go 部署链（同 exe 子命令 `deploy prepare`）+ 报告 JSON 摘要。
 //
+// 2026-12-19 起 C# SetUp.exe 已随主仓切换移除：改起同 exe 的 `deploy prepare --repo <root> --report <path>`。
 // 超时 / 启动失败路径无 A214 头（纯正文，对齐 BRIK-MAU-004）。
 func (s *MauService) Setup(argsJSON string) (string, bool) {
 	if bad := Validate(argsJSON, "mode target report", "", "mode", "prepare|sync-html"); bad != "" {
@@ -263,19 +264,19 @@ func (s *MauService) Setup(argsJSON string) (string, bool) {
 	if mode == "" || mode == ParseFail {
 		mode = "prepare"
 	}
-	if mode != "prepare" && mode != "sync-html" {
-		return "ERR|BAD_ARGS|mode 仅支持 prepare/sync-html（当前: " + mode + "）", false
+	if mode == "sync-html" {
+		return "ERR|NOT_SUPPORTED|sync-html 在 Go 部署链无独立步（前端源 = 运行区 html/，deploy prepare 自动收集，不需要单独同步）", false
 	}
 	target := Get(argsJSON, "target")
 	if target == ParseFail {
 		target = ""
 	}
 	if s == nil || s.root == "" {
-		return "ERR|NO_REPO|未找到仓库根（Mau.sln 向上探测/MAU_ROOT）——一键部署需仓库根内 SetUp.exe", false
+		return "ERR|NO_REPO|未找到仓库根（受控根 id=mau 缺失）——Go 部署链需施工仓根", false
 	}
-	exe := filepath.Join(s.root, "SetUp.exe")
-	if _, err := os.Stat(exe); err != nil {
-		return "ERR|NOT_FOUND|SetUp.exe 不存在: " + exe, false
+	exe, exeErr := os.Executable()
+	if exeErr != nil || exe == "" {
+		return "ERR|NO_EXE|取不到宿主可执行文件路径（deploy 子命令需同 exe）", false
 	}
 	report := Get(argsJSON, "report")
 	if report == "" || report == ParseFail {
@@ -285,14 +286,13 @@ func (s *MauService) Setup(argsJSON string) (string, bool) {
 		_ = os.MkdirAll(dir, 0o755)
 	}
 	logPath := report + ".log"
-	cmdArgs := []string{mode}
-	if mode == "sync-html" && target != "" {
+	cmdArgs := []string{"deploy", "prepare", "--repo", s.root, "--report", report}
+	if target != "" {
 		cmdArgs = append(cmdArgs, "--target", target)
 	}
-	cmdArgs = append(cmdArgs, "--report", report)
 
 	var body strings.Builder
-	body.WriteString("SetUp " + mode + " 执行中（仓库根 " + s.root + "）")
+	body.WriteString("Go 部署链 deploy prepare 执行中（施工仓 " + s.root + "）")
 	body.WriteString("\r\n")
 	body.WriteString("报告: " + report)
 	body.WriteString("\r\n")
@@ -410,6 +410,16 @@ func (s *MauService) runSetup(exe string, args []string, body *strings.Builder) 
 	}
 }
 
+// reportField 取报告字段——键大小写两形（C# SetUp 报告 Ok/Steps，Go deploy 报告 ok/steps）。
+func reportField(root map[string]json.RawMessage, keys ...string) (json.RawMessage, bool) {
+	for _, key := range keys {
+		if raw, exists := root[key]; exists {
+			return raw, true
+		}
+	}
+	return nil, false
+}
+
 // readSetupReport 读报告 JSON——提炼 Ok / 退出码 / 步明细 / 产物件数（读失败回落退出码结论）。
 func readSetupReport(reportPath string, exitCode int, logPath string) (string, int, int, int) {
 	stepCount := 0
@@ -433,13 +443,13 @@ func readSetupReport(reportPath string, exitCode int, logPath string) (string, i
 	}
 	okText := "?"
 	ts := ""
-	if raw, exists := root["Ok"]; exists {
+	if raw, exists := reportField(root, "Ok", "ok"); exists {
 		var flag bool
 		if json.Unmarshal(raw, &flag) == nil {
 			okText = strconv.FormatBool(flag)
 		}
 	}
-	if raw, exists := root["Ts"]; exists {
+	if raw, exists := reportField(root, "Ts", "ts"); exists {
 		var text string
 		if json.Unmarshal(raw, &text) == nil {
 			ts = text
@@ -450,7 +460,7 @@ func readSetupReport(reportPath string, exitCode int, logPath string) (string, i
 		body.WriteString(" | 报告时间 " + ts)
 	}
 	body.WriteString("\r\n")
-	if raw, exists := root["Steps"]; exists {
+	if raw, exists := reportField(root, "Steps", "steps"); exists {
 		var steps []json.RawMessage
 		if json.Unmarshal(raw, &steps) == nil {
 			for _, step := range steps {
@@ -461,7 +471,7 @@ func readSetupReport(reportPath string, exitCode int, logPath string) (string, i
 				}
 				var fields map[string]json.RawMessage
 				if json.Unmarshal(step, &fields) == nil {
-					if flagRaw, ok := fields["Ok"]; ok {
+					if flagRaw, ok := reportField(fields, "Ok", "ok"); ok {
 						var flag bool
 						if json.Unmarshal(flagRaw, &flag) == nil && flag {
 							stepOk++
@@ -474,10 +484,17 @@ func readSetupReport(reportPath string, exitCode int, logPath string) (string, i
 			body.WriteString("\r\n")
 		}
 	}
-	if raw, exists := root["Artifacts"]; exists {
+	if raw, exists := reportField(root, "Artifacts", "artifacts"); exists {
 		var artifacts []json.RawMessage
 		if json.Unmarshal(raw, &artifacts) == nil {
 			artifactCount = len(artifacts)
+		} else {
+			var artifactMap map[string]json.RawMessage
+			if json.Unmarshal(raw, &artifactMap) == nil {
+				artifactCount = len(artifactMap)
+			}
+		}
+		if artifactCount > 0 {
 			body.WriteString("产物: " + strconv.Itoa(artifactCount) + " 件（时间戳见报告 JSON）")
 			body.WriteString("\r\n")
 		}
@@ -506,7 +523,7 @@ func setupStepText(step json.RawMessage) string {
 			}
 		}
 	}
-	if raw, exists := fields["Ok"]; exists {
+	if raw, exists := reportField(fields, "Ok", "ok"); exists {
 		var flag bool
 		if json.Unmarshal(raw, &flag) == nil {
 			if flag {

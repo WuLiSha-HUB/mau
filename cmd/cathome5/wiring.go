@@ -206,7 +206,7 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	if pack != nil {
 		sess.SetAuthorizer(func(name string) bool { return authorizedSet[name] })
 		sess.SetPackToolNotice(packToolNotice(pack))
-		sess.SetPackToolExec(makePackToolExec(workspace, cfg, store, schema, wiring.LLMStore, catID))
+		sess.SetPackToolExec(makePackToolExec(workspace, cfg, store, schema, wiring.LLMStore, catID, client))
 	} else {
 		sess.SetAuthorizer(func(name string) bool {
 			if toolsResult.Registry.IsPrivilegedName(name) && !sess.IsDefaultSession() {

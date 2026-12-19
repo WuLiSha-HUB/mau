@@ -15,10 +15,11 @@ type claudePack struct {
 	mu       sync.Mutex
 	findings []string
 	wakeups  []string
+	agents   *subagentBook
 }
 
 func newClaudePack(cfg Config) *claudePack {
-	return &claudePack{core: newCore(cfg)}
+	return &claudePack{core: newCore(cfg), agents: newSubagentBook("claude-code", cfg.Subagent)}
 }
 
 func (p *claudePack) exec(name, argsJSON string) (string, bool) {
@@ -53,9 +54,9 @@ func (p *claudePack) exec(name, argsJSON string) (string, bool) {
 	case "AskUserQuestion":
 		return claudeAskQuestions(a), true
 	case "Agent":
-		return unsupported("claude-code", "Agent", "子代理需要独立 LLM 子会话，本会话未接入子代理执行面"), true
+		return spawnReply(p.agents.spawn(a.str("prompt"), a.str("name"))), true
 	case "ListAgents":
-		return "（无子代理——本会话未接入子代理执行面）", true
+		return p.agents.listText(), true
 	case "ReportFindings":
 		items := a.arr("findings")
 		p.mu.Lock()

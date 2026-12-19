@@ -190,7 +190,7 @@ func (d *Deps) handleCatConfigGet(w http.ResponseWriter, r *http.Request) {
 		APIOptions:             d.apiOptions(),
 		AppearanceOptions:      d.buildAppearanceOptions(appearancePool),
 		ToolPack:               toolPackIDOf(cfg),
-		ToolPacks:              d.toolPackOptions(),
+		ToolPacks:              d.toolPackOptions(catKey, cfg),
 	})
 }
 
@@ -629,7 +629,7 @@ func (d *Deps) handleCatDefaultGet(w http.ResponseWriter, r *http.Request) {
 		StaleToolNames:            d.staleToolNames(defaultToolNames),
 		AllPacks:                  d.allPacks(),
 		AllRoots:                  d.allRoots(),
-		ToolPacks:                 d.toolPackOptions(),
+		ToolPacks:                 d.toolPackOptions("", &config.CatCfg{ToolNames: defaultToolNames}),
 	})
 }
 
