@@ -12,6 +12,7 @@ import (
 
 	"cathome5/host/config"
 	"cathome5/host/session"
+	"cathome5/host/toolpack"
 )
 
 // 本文件是多猫面（d-1）的存储面与注册表——对齐 C# CatHostService.Cats.cs / CatRuntime.cs：
@@ -442,6 +443,10 @@ func (r *catRegistry) createCat(name, id string) (*catInstance, string) {
 		cfg.ToolNames = tpl.DefaultToolNames
 		// 模板工具清单为空 = 显式零工具（不回落全量保底）
 		cfg.ToolsEmpty = strings.TrimSpace(cfg.ToolNames) == ""
+		// 模板默认工具包继承（mau 模式 / 空 = 不写；厂商包 id 照搬）
+		if id := toolpack.Normalize(tpl.DefaultToolPack); id != toolpack.MauID && toolpack.Known(id) {
+			cfg.ToolPack = id
+		}
 		// 前文取「启用集」——defaultInjectList 去掉 defaultInjectDisabled（模板里取消勾选的条目不继承）
 		cfg.InjectList = config.ResolveTplEnabledInject(tpl)
 		cfg.Packs = append([]string{}, tpl.DefaultPacks...)

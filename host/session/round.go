@@ -115,6 +115,10 @@ type roundState struct {
 	streamer Streamer
 	// authorizer 授权面实时判定（nil = 回落会话快照）
 	authorizer func(name string) bool
+	// packToolNotice 工具包工具回执面（nil = 非工具包模式；非 nil = 包内工具无执行面 → 具名 ERR，不进 OA）
+	packToolNotice func(name string) string
+	// packToolExec 工具包原生执行面（nil = 未接；非 nil = 包内工具直接原生执行——handled=false 才走回执兜底）
+	packToolExec func(name, argsJSON string) (string, bool)
 	// builtinExec 内置工具直执（nil = 无内置执行面）
 	builtinExec func(name, argsJSON string) string
 	// isBuiltin 内置工具判定（nil = 无内置）
@@ -275,6 +279,29 @@ func (s *Session) SetAuthorizer(fn func(name string) bool) {
 	r := s.roundState()
 	r.mu.Lock()
 	r.authorizer = fn
+	r.mu.Unlock()
+}
+
+// SetPackToolNotice 接线工具包工具回执面（nil = 非工具包模式）。
+//
+// 工具包模式（cat.cfg.toolPack 指向厂商包）激活时，包内工具只有声明、没有执行面：
+// 非内置工具在批启动时直接取本函数回执（具名 ERR），**不进 OA**（否则空等 120s 超时，失败不可读）。
+// 工具包切回 mau 时必须重置为 nil。
+func (s *Session) SetPackToolNotice(fn func(name string) string) {
+	r := s.roundState()
+	r.mu.Lock()
+	r.packToolNotice = fn
+	r.mu.Unlock()
+}
+
+// SetPackToolExec 接线工具包原生执行面（nil = 未接——回落 SetPackToolNotice 具名 ERR）。
+//
+// 工具包模式（cat.cfg.toolPack 指向厂商包）激活时，包内工具由包专属执行器原生执行
+// （一包一份状态，切包即换执行器）；返回 handled=false 的未知工具名再落回执兜底。
+func (s *Session) SetPackToolExec(fn func(name, argsJSON string) (string, bool)) {
+	r := s.roundState()
+	r.mu.Lock()
+	r.packToolExec = fn
 	r.mu.Unlock()
 }
 

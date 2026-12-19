@@ -134,6 +134,7 @@ func TestCatCreateWritesCfg(t *testing.T) {
 		BaseRole:          "基座",
 		DefaultPersona:    "模板角色",
 		DefaultToolNames:  "text-read,file-tree",
+		DefaultToolPack:   "dsh",
 		DefaultInjectList: []string{"ccbp:L0/SOUL.md"},
 		DefaultPacks:      []string{"overwork"},
 	}
@@ -160,6 +161,9 @@ func TestCatCreateWritesCfg(t *testing.T) {
 	}
 	if cfg.DisplayName != "默认小猫" || cfg.Persona != "模板角色" || cfg.ToolNames != "text-read,file-tree" {
 		t.Fatalf("模板继承不符：%+v", cfg)
+	}
+	if cfg.ToolPack != "dsh" {
+		t.Fatalf("默认工具包未继承：%q", cfg.ToolPack)
 	}
 	if len(cfg.InjectList) != 1 || cfg.InjectList[0] != "ccbp:L0/SOUL.md" {
 		t.Fatalf("injectList 继承不符：%+v", cfg.InjectList)

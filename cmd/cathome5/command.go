@@ -14,6 +14,7 @@ import (
 	"cathome5/host/config"
 	"cathome5/host/inject"
 	"cathome5/host/session"
+	"cathome5/host/toolpack"
 	"cathome5/host/toolpool"
 	"cathome5/mau/fs"
 )
@@ -433,6 +434,10 @@ func (r *commandRouter) loadCfgFor(catID string) *config.CatCfg {
 // 注册表取「当前快照」而非启动期快照：工具面热重载（L2）换代后，新会话拿到新声明面，
 // 已开会话仍是旧声明面（注入面新会话生效——与 C# 两面语义一致，不偷偷热改在跑的会话）。
 func (r *commandRouter) rebuildSpecsFor(catID string, sess *session.Session, cfg *config.CatCfg) []session.ToolSpec {
+	// 工具包优先：cat.cfg.toolPack 指厂商包 → 声明面直接取包内 tools（不含 system）
+	if specs, _, pack := packToolSpecs(cfg); pack != nil {
+		return specs
+	}
 	registry := r.Registry
 	if current := toolpool.CurrentRegistry(); current != nil && len(current.GetAllNames()) > 0 {
 		registry = current
@@ -460,8 +465,19 @@ func (r *commandRouter) buildInjectSurface(cfg *config.CatCfg, specs []session.T
 	}
 	result := inject.BuildPrompt(resolve, readText, baseRole, cfg.Persona, cfg.InjectList, logf)
 	mountDesc := inject.ProjectSummaryOf(resolve, cfg.ProjectMount, logf)
-	report = inject.BuildReportJSON(result.Files, cfg.InjectList, specs, r.Pool.BuildOwnerFlowMap(),
-		cfg.ProjectMount, config.ResolveMountLevel(cfg), cfg.MountAuto, mountDesc)
+	// 工具段——工具包模式：所有包内工具归入「工具包 <名>」一组（具体工具名与包声明逐件对应）；
+	// mau 模式照旧按工具组（ownerFlow）聚合。
+	ownerFlow := r.Pool.BuildOwnerFlowMap()
+	toolPackID := toolpack.MauID
+	if _, _, pack := packToolSpecs(cfg); pack != nil {
+		toolPackID = pack.ID
+		ownerFlow = make(map[string]string, len(pack.Tools))
+		for _, tool := range pack.Tools {
+			ownerFlow[tool.Name] = "工具包 " + pack.Name
+		}
+	}
+	report = inject.BuildReportJSON(result.Files, cfg.InjectList, specs, ownerFlow,
+		cfg.ProjectMount, config.ResolveMountLevel(cfg), cfg.MountAuto, mountDesc, toolPackID)
 	return result.Prompt, report, len(cfg.InjectList)
 }
 
@@ -470,6 +486,18 @@ func (r *commandRouter) buildInjectSurface(cfg *config.CatCfg, specs []session.T
 // 返回授权名集（调用方据此裁剪声明面）。三判定与 C# IsToolAllowed 同序：特权名 → 注册表 → 名单。
 func applySessionAuth(reg *toolpool.Registry, sess *session.Session, catKey string, cfg *config.CatCfg) []string {
 	includePrivileged := toolpool.IsDefaultCatKey(catKey)
+	// 工具包模式——只放行包内名 + 包工具具名回执（只有 schema，没有执行面）
+	if _, names, pack := packToolSpecs(cfg); pack != nil {
+		allowed := make(map[string]bool, len(names))
+		for _, name := range names {
+			allowed[name] = true
+		}
+		sess.SetAuthorizer(func(name string) bool { return allowed[name] })
+		sess.SetPackToolNotice(packToolNotice(pack))
+		return names
+	}
+	sess.SetPackToolNotice(nil)
+	sess.SetPackToolExec(nil)
 	toolNames := ""
 	toolsEmpty := false
 	if cfg != nil {
@@ -1248,6 +1276,8 @@ func (r *commandRouter) tplBroadcast() string {
 	names := []string{}
 	// 模板工具清单为显式空 → 跟随猫也落到「零工具」语义（toolsEmpty 标记，不回落全量保底）
 	toolsEmpty := strings.TrimSpace(tools) == ""
+	// 模板默认工具包（同属「工具」维度——随 FollowDefaultTools 一起广播）
+	tplPack := storedToolPack(toolpack.Effective(tpl.DefaultToolPack))
 	for _, inst := range r.catEntries() {
 		if inst == nil || inst.id == "" {
 			continue
@@ -1258,9 +1288,10 @@ func (r *commandRouter) tplBroadcast() string {
 			continue
 		}
 		changed := false
-		if cfg.FollowDefaultTools && (cfg.ToolNames != tools || cfg.ToolsEmpty != toolsEmpty) {
+		if cfg.FollowDefaultTools && (cfg.ToolNames != tools || cfg.ToolsEmpty != toolsEmpty || cfg.ToolPack != tplPack) {
 			cfg.ToolNames = tools
 			cfg.ToolsEmpty = toolsEmpty
+			cfg.ToolPack = tplPack
 			changed = true
 		}
 		if cfg.FollowDefaultInject && !sameStringArray(cfg.InjectList, injects) {

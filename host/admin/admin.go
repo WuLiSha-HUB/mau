@@ -100,6 +100,9 @@ func Register(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/cat-config", d.handleCatConfigGet)
 	mux.HandleFunc("POST /api/v1/cat-config", d.handleCatConfigPost)
 	mux.HandleFunc("GET /api/v1/cat-detail", d.handleCatDetail)
+	// [段2b] 工具包选择——mau 模式（当前默认）/ 八家厂商工具包（tools schema 包）
+	mux.HandleFunc("GET /api/v1/toolpack", d.handleToolPackGet)
+	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)
 	// [段4] 新猫默认模板
 	mux.HandleFunc("GET /api/v1/cat-default", d.handleCatDefaultGet)
 	mux.HandleFunc("POST /api/v1/cat-default", d.handleCatDefaultPost)
@@ -163,6 +166,9 @@ func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/cache-image/{file...}", d.handleCacheImageGet)
 	mux.HandleFunc("POST /api/v1/chat-files", d.handleChatFilesUpload)
 	mux.HandleFunc("GET /api/v1/cache-file/{file...}", d.handleCacheFileGet)
+	// 工具包选择（对话页「工具包」按钮读/写；cat 走查询参数 / body——与 inject 四件同形）
+	mux.HandleFunc("GET /api/v1/toolpack", d.handleToolPackGet)
+	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)
 }
 
 // writeJSON 写 JSON 响应——关闭 HTML 转义（中文直出）、去尾换行（同 C# JsonUtil.Serialize 紧凑形态）。

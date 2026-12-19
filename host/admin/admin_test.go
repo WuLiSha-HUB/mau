@@ -114,6 +114,7 @@ func TestCatConfigGetKeyOrder(t *testing.T) {
 		"allPacks", "userInjectIdleOnly", "reasoningEffort", "appearanceId", "themeColor",
 		"cacheKey", "roundSummary", "defaultReasoningEffort", "enabledRoots", "rootsEffective", "allRoots", "allToolNames",
 		"allTools", "defectGroups", "staleToolNames", "apiOptions", "appearanceOptions",
+		"toolPack", "toolPacks",
 	}
 	keys := objectKeyOrder(t, rec.Body.Bytes())
 	if strings.Join(keys, ",") != strings.Join(expected, ",") {
@@ -214,13 +215,13 @@ func TestCatConfigMultiCat(t *testing.T) {
 	applied := ""
 	deps.Apply = func(catKey string, cfg *config.CatCfg) { applied = catKey }
 
-	// GET——32 字段（新增 projectMountLevel）+ 该猫取值
+	// GET——34 字段（projectMountLevel + toolPack / toolPacks）+ 该猫取值
 	rec := do(t, deps, http.MethodGet, "/api/v1/cat-config?cat="+multiID, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET 状态码 %d", rec.Code)
 	}
-	if keys := objectKeyOrder(t, rec.Body.Bytes()); len(keys) != 32 {
-		t.Fatalf("GET 字段数 %d（期望 32）: %v", len(keys), keys)
+	if keys := objectKeyOrder(t, rec.Body.Bytes()); len(keys) != 34 {
+		t.Fatalf("GET 字段数 %d（期望 34）: %v", len(keys), keys)
 	}
 	var got struct {
 		OK          bool   `json:"ok"`
@@ -368,10 +369,10 @@ func TestCatDefaultGetKeyOrder(t *testing.T) {
 	deps, _ := newTestDeps(t)
 	rec := do(t, deps, http.MethodGet, "/api/v1/cat-default", "")
 	expected := []string{
-		"ok", "baseRole", "defaultPersona", "defaultToolNames", "defaultInjectList",
+		"ok", "baseRole", "defaultPersona", "defaultToolNames", "defaultToolPack", "defaultInjectList",
 		"defaultInjectDisabled", "defaultPacks", "defaultEnabledRoots",
 		"defaultUserInjectIdleOnly", "allToolNames", "allTools",
-		"defectGroups", "staleToolNames", "allPacks", "allRoots",
+		"defectGroups", "staleToolNames", "allPacks", "allRoots", "toolPacks",
 	}
 	keys := objectKeyOrder(t, rec.Body.Bytes())
 	if strings.Join(keys, ",") != strings.Join(expected, ",") {

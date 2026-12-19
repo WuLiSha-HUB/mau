@@ -301,12 +301,28 @@ func (s *Session) startBatch(index int) {
 			dog.IsClosed = true
 			continue
 		}
+		// 工具包原生执行面——包专属执行器（按包隔离状态）优先于内置工具判定；handled=false 才落后续
+		if exec := s.packToolExecOf(); exec != nil {
+			if result, handled := exec(dog.Name, dog.ArgsJSON); handled {
+				dog.Result = result
+				dog.IsClosed = true
+				dog.ClosedAtMs = nowMillis()
+				continue
+			}
+		}
 		if s.builtinTool(dog.Name) {
 			dog.Result = s.executeBuiltin(dog.Name, dog.ArgsJSON)
 			if dog.Result == sleepSuspendMark {
 				// sleep 同轮等待——工具单保持未闭合，由 pumpSleepWait 帧推进到点补结果（C# StartBatch 同序）
 				continue
 			}
+			dog.IsClosed = true
+			dog.ClosedAtMs = nowMillis()
+			continue
+		}
+		// 工具包模式兜底——包内工具未接原生执行面：具名 ERR，不进 OA（防 120s 空等超时）
+		if notice := s.packToolNoticeOf(dog.Name); notice != "" {
+			dog.Result = notice
 			dog.IsClosed = true
 			dog.ClosedAtMs = nowMillis()
 			continue
@@ -553,6 +569,27 @@ func (s *Session) builtinTool(name string) bool {
 	fn := r.isBuiltin
 	r.mu.Unlock()
 	return fn != nil && fn(name)
+}
+
+// packToolExecOf 取工具包原生执行面（nil = 未接）。
+func (s *Session) packToolExecOf() func(name, argsJSON string) (string, bool) {
+	r := s.roundState()
+	r.mu.Lock()
+	fn := r.packToolExec
+	r.mu.Unlock()
+	return fn
+}
+
+// packToolNoticeOf 工具包工具回执——非工具包模式（未接线）= 空串；包内工具返回具名 ERR 文本。
+func (s *Session) packToolNoticeOf(name string) string {
+	r := s.roundState()
+	r.mu.Lock()
+	fn := r.packToolNotice
+	r.mu.Unlock()
+	if fn == nil {
+		return ""
+	}
+	return fn(name)
 }
 
 // executeBuiltin 内置工具直执——未接线返回具名 ERR（不静默）。

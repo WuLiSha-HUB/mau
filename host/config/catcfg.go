@@ -67,6 +67,9 @@ type CatCfg struct {
 	FollowDefaultInject bool `json:"followDefaultInject"`
 	// FollowDefaultRoots 跟随新猫默认模板的受控根（true=模板改动广播到本猫）
 	FollowDefaultRoots bool `json:"followDefaultRoots"`
+	// ToolPack 工具包（空 = mau 模式——当前默认工具面；非空 = 厂商工具包 id，见 host/toolpack）。
+	// 写面 GET/POST /api/v1/toolpack；新会话生效（toolNames 同口径）。
+	ToolPack string `json:"toolPack,omitempty"`
 	// Running 运行态（读容忍，写面排除）
 	Running bool `json:"running,omitempty"`
 	// Port 监听端口（读容忍，写面排除；0 = 静默态）
@@ -157,6 +160,9 @@ type CatDefault struct {
 	DefaultPersona string `json:"defaultPersona"`
 	// DefaultToolNames 默认工具名单
 	DefaultToolNames string `json:"defaultToolNames"`
+	// DefaultToolPack 默认工具包（空 = mau 模式——当前默认工具面；非空 = 厂商工具包 id，见 host/toolpack）。
+	// 新猫创建继承 → cat.cfg.toolPack；模板广播随 FollowDefaultTools 维度同走。
+	DefaultToolPack string `json:"defaultToolPack,omitempty"`
 	// DefaultInjectList 默认注入清单
 	DefaultInjectList []string `json:"defaultInjectList"`
 	// DefaultPacks 默认加载包

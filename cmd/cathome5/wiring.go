@@ -124,15 +124,24 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 		func(absPath string) (string, error) { return packFS.ReadTextAuto(absPath) },
 	)
 
-	// 工具面——授权集实时口径快照 → 声明面裁剪 → 会话快照优先（A221：重启不改面，仅 session.new 换新）
+	// 工具面——工具包优先（cat.cfg.toolPack 非空 → 厂商包声明面）；否则授权集实时口径快照 → 声明面裁剪
+	// → 会话快照优先（A221：重启不改面，仅 session.new 换新）
 	includePrivileged := toolpool.IsDefaultCatKey(catID)
-	authorized := toolsResult.Registry.ResolveToolNamesExplicit(cfg.ToolNames, cfg.ToolsEmpty, includePrivileged)
-	wiring.Authorized = authorized
-	defs := toolsResult.Registry.FilterToolSpecsExplicit(authorized, includePrivileged, cfg.ToolsEmpty)
-	poolSpecs := make([]session.ToolSpec, 0, len(defs))
-	for _, def := range defs {
-		poolSpecs = append(poolSpecs, session.ToolSpec{Name: def.Name, Description: def.Description, ParametersJSON: def.ParametersJSON})
+	var authorized []string
+	var poolSpecs []session.ToolSpec
+	packSpecs, packNames, pack := packToolSpecs(cfg)
+	if pack != nil {
+		authorized = packNames
+		poolSpecs = packSpecs
+	} else {
+		authorized = toolsResult.Registry.ResolveToolNamesExplicit(cfg.ToolNames, cfg.ToolsEmpty, includePrivileged)
+		defs := toolsResult.Registry.FilterToolSpecsExplicit(authorized, includePrivileged, cfg.ToolsEmpty)
+		poolSpecs = make([]session.ToolSpec, 0, len(defs))
+		for _, def := range defs {
+			poolSpecs = append(poolSpecs, session.ToolSpec{Name: def.Name, Description: def.Description, ParametersJSON: def.ParametersJSON})
+		}
 	}
+	wiring.Authorized = authorized
 	// 持久化快照优先（旧档 / 首建回落池面；退役剔除出声）——与 C# ChatSession.ResolveSessionTools 同序
 	// 特权面判定先接线：非默认会话的注入面过滤读注册面组级标记（默认会话永久激活，行为不变）
 	session.IsPrivilegedTool = toolsResult.Registry.IsPrivilegedName
@@ -188,20 +197,28 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	sess.SetClientID("cat-home5/" + version)
 	sess.SetSelfTagMount(cfg.ProjectMount, admin.MountModeText(cfg.ProjectMount, config.ResolveMountLevel(cfg)), admin.BuildJobList(cfg.InjectList))
 
-	// 授权面——特权 + 注册表 + 当前名单（与 C# IsToolAllowed 同序）
+	// 授权面——特权 + 注册表 + 当前名单（与 C# IsToolAllowed 同序）；
+	// 工具包模式 = 只放行包内名 + 包工具具名回执（只有 schema，没有执行面）
 	authorizedSet := make(map[string]bool, len(authorized))
 	for _, name := range authorized {
 		authorizedSet[name] = true
 	}
-	sess.SetAuthorizer(func(name string) bool {
-		if toolsResult.Registry.IsPrivilegedName(name) && !sess.IsDefaultSession() {
-			return false
-		}
-		if _, ok := toolsResult.Registry.Find(name); !ok {
-			return false
-		}
-		return authorizedSet[name]
-	})
+	if pack != nil {
+		sess.SetAuthorizer(func(name string) bool { return authorizedSet[name] })
+		sess.SetPackToolNotice(packToolNotice(pack))
+		sess.SetPackToolExec(makePackToolExec(workspace, cfg, store, schema, wiring.LLMStore, catID))
+	} else {
+		sess.SetAuthorizer(func(name string) bool {
+			if toolsResult.Registry.IsPrivilegedName(name) && !sess.IsDefaultSession() {
+				return false
+			}
+			if _, ok := toolsResult.Registry.Find(name); !ok {
+				return false
+			}
+			return authorizedSet[name]
+		})
+		sess.SetPackToolNotice(nil)
+	}
 	sess.SetBuiltinExecutor(func(name string) bool {
 		entry, ok := toolsResult.Registry.Find(name)
 		return ok && entry.IsBuiltin

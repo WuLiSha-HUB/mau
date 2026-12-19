@@ -10,6 +10,7 @@ import (
 
 	"cathome5/host/config"
 	"cathome5/host/session"
+	"cathome5/host/toolpack"
 )
 
 // catConfigResponse 是 GET /api/v1/cat-config 的响应体（字段序与 C# 匿名对象逐条对齐）。
@@ -78,6 +79,10 @@ type catConfigResponse struct {
 	APIOptions []apiOption `json:"apiOptions"`
 	// AppearanceOptions 外观下拉清单
 	AppearanceOptions []config.AppearanceOption `json:"appearanceOptions"`
+	// ToolPack 本猫生效工具包（"mau" = 当前默认；其余 = 厂商包 id）
+	ToolPack string `json:"toolPack"`
+	// ToolPacks 可选工具包清单（mau 在首位）
+	ToolPacks []ToolPackOption `json:"toolPacks"`
 }
 
 // catConfigWriteResponse 是 POST /api/v1/cat-config 的回执（取落盘实况，不取提交值）。
@@ -102,6 +107,8 @@ type catConfigWriteResponse struct {
 	RootsPoolUnavailable bool `json:"rootsPoolUnavailable"`
 	// AutoUnfollowed 因显式改写清单而自动关闭的跟随位（tools / inject / roots）
 	AutoUnfollowed []string `json:"autoUnfollowed"`
+	// ToolPack 落盘后的生效工具包（"mau" 或厂商包 id）
+	ToolPack string `json:"toolPack"`
 }
 
 // sessionFor 按猫 key 取会话——多猫钩子优先（main 注入 cats.sessionByKey）；
@@ -182,6 +189,8 @@ func (d *Deps) handleCatConfigGet(w http.ResponseWriter, r *http.Request) {
 		StaleToolNames:         d.staleToolNames(cfg.ToolNames),
 		APIOptions:             d.apiOptions(),
 		AppearanceOptions:      d.buildAppearanceOptions(appearancePool),
+		ToolPack:               toolPackIDOf(cfg),
+		ToolPacks:              d.toolPackOptions(),
 	})
 }
 
@@ -323,6 +332,18 @@ func (d *Deps) handleCatConfigPost(w http.ResponseWriter, r *http.Request) {
 	if _, present := fields["type"]; present {
 		cfg.Type = strings.TrimSpace(fieldString(fields, "type"))
 	}
+	packChanged := false
+	if _, present := fields["toolPack"]; present {
+		raw := strings.TrimSpace(fieldString(fields, "toolPack"))
+		id := toolpack.Normalize(raw)
+		if !toolpack.Known(id) {
+			writeErr(w, "toolPack 非法（mau 或已登记工具包 id）: "+raw)
+			return
+		}
+		stored := storedToolPack(id)
+		packChanged = stored != cfg.ToolPack
+		cfg.ToolPack = stored
+	}
 	removedToolNames := []string{}
 	toolsChanged := false
 	if _, present := fields["toolNames"]; present {
@@ -336,6 +357,8 @@ func (d *Deps) handleCatConfigPost(w http.ResponseWriter, r *http.Request) {
 		// 显式空 = 一件工具都不要（不回落全量保底）；非空清标记
 		cfg.ToolsEmpty = newToolsEmpty
 	}
+	// 工具包切换同属「工具」维度的显式改写——并入 toolsChanged（自动独立判据同口径）
+	toolsChanged = toolsChanged || packChanged
 	injectChanged := false
 	if _, present := fields["injectList"]; present {
 		newInject := filterInjectPaths(fieldStringArray(fields, "injectList"), d)
@@ -383,6 +406,7 @@ func (d *Deps) handleCatConfigPost(w http.ResponseWriter, r *http.Request) {
 			if followToolsPresent && followToolsOn {
 				cfg.ToolNames, _ = d.validateToolNames(tpl.DefaultToolNames)
 				cfg.ToolsEmpty = strings.TrimSpace(cfg.ToolNames) == ""
+				cfg.ToolPack = storedToolPack(toolpack.Effective(tpl.DefaultToolPack))
 			}
 			if followInjectPresent && followInjectOn {
 				cfg.InjectList = config.ResolveTplEnabledInject(tpl)
@@ -433,6 +457,7 @@ func (d *Deps) handleCatConfigPost(w http.ResponseWriter, r *http.Request) {
 		RemovedEnabledRoots:  removedEnabledRoots,
 		RootsPoolUnavailable: rootsPoolUnavailable,
 		AutoUnfollowed:       autoUnfollowed,
+		ToolPack:             toolPackIDOf(cfg),
 	})
 }
 
@@ -513,6 +538,8 @@ type catDefaultResponse struct {
 	DefaultPersona string `json:"defaultPersona"`
 	// DefaultToolNames 默认工具名单
 	DefaultToolNames string `json:"defaultToolNames"`
+	// DefaultToolPack 默认工具包（"mau" = 当前默认工具面；其余 = 厂商包 id）
+	DefaultToolPack string `json:"defaultToolPack"`
 	// DefaultInjectList 默认注入清单
 	DefaultInjectList []string `json:"defaultInjectList"`
 	// DefaultInjectDisabled 默认注入禁用清单（条目留在池里可再勾回，但不注入）
@@ -535,6 +562,8 @@ type catDefaultResponse struct {
 	AllPacks []config.PackOption `json:"allPacks"`
 	// AllRoots 全局根池（模板受控根勾选面数据源）
 	AllRoots []rootItem `json:"allRoots"`
+	// ToolPacks 可选工具包清单（含 tools 名清单——模板面显示「具体工具」用）
+	ToolPacks []ToolPackOption `json:"toolPacks"`
 }
 
 // catDefaultWriteResponse 是 POST /api/v1/cat-default 的回执。
@@ -549,6 +578,8 @@ type catDefaultWriteResponse struct {
 	RootsPoolUnavailable bool `json:"rootsPoolUnavailable"`
 	// TemplateUnchanged 内容与原值全等（本次未触发跟随广播）
 	TemplateUnchanged bool `json:"templateUnchanged"`
+	// DefaultToolPack 落盘后的默认工具包（"mau" 或厂商包 id）
+	DefaultToolPack string `json:"defaultToolPack"`
 }
 
 // handleCatDefaultGet 服务 GET /api/v1/cat-default——新猫默认模板。
@@ -556,6 +587,7 @@ func (d *Deps) handleCatDefaultGet(w http.ResponseWriter, r *http.Request) {
 	baseRole := ""
 	defaultPersona := ""
 	defaultToolNames := ""
+	defaultToolPack := ""
 	defaultInjectList := []string{}
 	defaultPacks := []string{}
 	defaultEnabledRoots := []string{}
@@ -565,6 +597,7 @@ func (d *Deps) handleCatDefaultGet(w http.ResponseWriter, r *http.Request) {
 		baseRole = tpl.BaseRole
 		defaultPersona = tpl.DefaultPersona
 		defaultToolNames = tpl.DefaultToolNames
+		defaultToolPack = tpl.DefaultToolPack
 		if tpl.DefaultInjectList != nil {
 			defaultInjectList = tpl.DefaultInjectList
 		}
@@ -584,6 +617,7 @@ func (d *Deps) handleCatDefaultGet(w http.ResponseWriter, r *http.Request) {
 		BaseRole:                  baseRole,
 		DefaultPersona:            defaultPersona,
 		DefaultToolNames:          defaultToolNames,
+		DefaultToolPack:           toolpack.Effective(defaultToolPack),
 		DefaultInjectList:         defaultInjectList,
 		DefaultInjectDisabled:     defaultInjectDisabled,
 		DefaultPacks:              defaultPacks,
@@ -595,6 +629,7 @@ func (d *Deps) handleCatDefaultGet(w http.ResponseWriter, r *http.Request) {
 		StaleToolNames:            d.staleToolNames(defaultToolNames),
 		AllPacks:                  d.allPacks(),
 		AllRoots:                  d.allRoots(),
+		ToolPacks:                 d.toolPackOptions(),
 	})
 }
 
@@ -615,6 +650,16 @@ func (d *Deps) handleCatDefaultPost(w http.ResponseWriter, r *http.Request) {
 	}
 	var removed []string
 	tpl.DefaultToolNames, removed = d.validateToolNames(fieldString(fields, "defaultToolNames"))
+	// 默认工具包——mau 模式（空）/ 厂商包 id；未知包名具名拒绝
+	if _, present := fields["defaultToolPack"]; present {
+		raw := strings.TrimSpace(fieldString(fields, "defaultToolPack"))
+		id := toolpack.Normalize(raw)
+		if !toolpack.Known(id) {
+			writeErr(w, "defaultToolPack 非法（mau 或已登记工具包 id）: "+raw)
+			return
+		}
+		tpl.DefaultToolPack = storedToolPack(id)
+	}
 	// 默认受控根——与猫级同规：workspace 强制 + 全局池子集；剔除 / 池不可用出声（不静默）
 	removedRoots := []string{}
 	rootsPoolUnavailable := false
@@ -638,7 +683,7 @@ func (d *Deps) handleCatDefaultPost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.log(1, "全局默认模板已保存（注入 "+itoa(len(tpl.DefaultInjectList))+" 条）")
 	}
-	writeJSON(w, catDefaultWriteResponse{OK: true, RemovedToolNames: removed, RemovedRoots: removedRoots, RootsPoolUnavailable: rootsPoolUnavailable, TemplateUnchanged: unchanged})
+	writeJSON(w, catDefaultWriteResponse{OK: true, RemovedToolNames: removed, RemovedRoots: removedRoots, RootsPoolUnavailable: rootsPoolUnavailable, TemplateUnchanged: unchanged, DefaultToolPack: toolpack.Effective(tpl.DefaultToolPack)})
 }
 
 // sameCatDefault 判断两份默认模板内容全等（八字段逐项；用于「内容未变不广播」判据）。
@@ -649,6 +694,7 @@ func sameCatDefault(a, b *config.CatDefault) bool {
 	return a.BaseRole == b.BaseRole &&
 		a.DefaultPersona == b.DefaultPersona &&
 		a.DefaultToolNames == b.DefaultToolNames &&
+		a.DefaultToolPack == b.DefaultToolPack &&
 		a.DefaultUserInjectIdleOnly == b.DefaultUserInjectIdleOnly &&
 		sameStringSlice(a.DefaultInjectList, b.DefaultInjectList) &&
 		sameStringSlice(a.DefaultPacks, b.DefaultPacks) &&
