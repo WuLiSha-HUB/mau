@@ -33,7 +33,12 @@ func (s *Server) tick() {
 	if s.snapshotFn == nil {
 		return
 	}
-	s.snapshotCache.Store(s.snapshotFn(false))
+	// G43：无 SSE 连接时不建快照（每猫端口 250ms 空转构建 122 KB 快照 ≈ 16 MB/s）——
+	// 有连接才每帧刷新；HTTP GET /api/v1/snapshot 与 SSE 首帧按需补建（见 handleSnapshot / addClient）。
+	if s.ClientCount() > 0 {
+		s.snapshotCache.Store(s.snapshotFn(false))
+		s.snapshotAt.Store(time.Now().UnixNano())
+	}
 	s.pushLogIncrements()
 	s.pushState()
 	s.pushPatch()

@@ -32,7 +32,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 // 快照体由 Pump 维护的缓存提供；?logs=N 用精确字符串替换把 `"logs":[]`
 // 换成最近 N 条日志（与 C# ReplaceLogsSection 同口径）。
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
-	body := s.currentSnapshot()
+	// 无 SSE 连接时 tick 不建快照（G43）——HTTP 读面按需补建（250ms 新鲜窗内的缓存直接复用）
+	body := s.ensureSnapshotFresh()
 	count := parseLogsQuery(r)
 	if count > 0 && s.logsArrayFn != nil {
 		if logs := s.logsArrayFn(count); logs != "" {

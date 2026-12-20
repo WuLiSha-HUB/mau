@@ -654,6 +654,20 @@ func (s *Session) launchLlm() {
 	tools := s.ToolSpecs()
 	r.mu.Unlock()
 
+	// G44 前置比较：已知端点上限且估算前文超限（或本会话已连续超限 ≥2 次）→ 不发请求，走错误收尾。
+	if limit, over := s.ContextLimit(), s.ContextOverCount(); limit > 0 || over >= 2 {
+		est := s.EstimateContextTokens()
+		if (limit > 0 && est > limit) || over >= 2 {
+			n := s.NoteContextOver()
+			r.mu.Lock()
+			r.llmBusy = false
+			r.llmError = true
+			r.llmErrorText = contextOverLimitText(est, limit, n)
+			r.mu.Unlock()
+			s.enterPhase(PhaseLink)
+			return
+		}
+	}
 	s.enterPhase(PhaseLink)
 	if streamer == nil {
 		r.mu.Lock()
@@ -772,6 +786,15 @@ func (s *Session) consumeStreamEvent(ev StreamEvent) {
 			r.streamClosedRetry = true
 		}
 		r.mu.Unlock()
+		// G44：端点报 prompt-too-long → 学上限 + 记连续超限 + 回执带可执行动作
+		if limit, ok := parseContextLimitFromError(ev.Text); ok {
+			s.SetContextLimit(limit)
+			n := s.NoteContextOver()
+			est := s.EstimateContextTokens()
+			r.mu.Lock()
+			r.llmErrorText = contextOverLimitText(est, limit, n)
+			r.mu.Unlock()
+		}
 	}
 	// 结果槽落位（流结束后由 pumpLlm 读；此处持续同步便于观测）
 	r.mu.Lock()
@@ -881,6 +904,8 @@ func (s *Session) applyUsage(usageJSON string) {
 	if parsed.Prompt > 0 && chars > 0 {
 		s.ctxCharsPerToken = float64(chars) / float64(parsed.Prompt)
 	}
+	// G44：一次成功 usage 回来 → 连续超限计数清零
+	s.contextOverCount = 0
 	s.mu.Unlock()
 	// A202 唯一常规落盘点——请求边界即物化点
 	s.SaveMeta()

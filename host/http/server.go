@@ -62,6 +62,8 @@ type Server struct {
 	stateCache atomic.Value
 	// snapshotCache 是最近一次快照 JSON（atomic string）
 	snapshotCache atomic.Value
+	// snapshotAt 最近一次快照构建时刻（unix nano）——无 SSE 连接时 tick 不建快照，HTTP 按需补建用
+	snapshotAt atomic.Int64
 
 	// 条件注册的构建器——nil 即不注册（构造期装配，与 C# 同语义）
 	catsBuilder      func() string
@@ -152,7 +154,26 @@ func (s *Server) BindSnapshot(fn func(includeLogs bool) string) {
 	s.snapshotFn = fn
 	if fn != nil {
 		s.snapshotCache.Store(fn(false))
+		s.snapshotAt.Store(time.Now().UnixNano())
 	}
+}
+
+// snapshotFresh 最近一次快照是否在 SnapshotInterval 内构建（够新）。
+func (s *Server) snapshotFresh() bool {
+	at := s.snapshotAt.Load()
+	return at > 0 && time.Since(time.Unix(0, at)) < SnapshotInterval
+}
+
+// ensureSnapshotFresh 取最新快照；无缓存或已过期（> SnapshotInterval）且有构建器时补建一次。
+// （G43：无 SSE 连接时 tick 不建快照——HTTP 读面与 SSE 首帧走这里按需补建。）
+func (s *Server) ensureSnapshotFresh() string {
+	snap := s.currentSnapshot()
+	if s.snapshotFn != nil && (snap == "" || !s.snapshotFresh()) {
+		snap = s.snapshotFn(false)
+		s.snapshotCache.Store(snap)
+		s.snapshotAt.Store(time.Now().UnixNano())
+	}
+	return snap
 }
 
 // BindCats 绑定猫清单构建器；nil = 不注册 /api/v1/cats。

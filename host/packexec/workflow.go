@@ -3,12 +3,17 @@ package packexec
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -26,7 +31,8 @@ import (
 // agent() 走本包已有的本地子代理执行面（Config.Subagent：同一 LLM 端点的独立子会话）。
 // 边界：claude-code 恒后台（返回 task id + 完成后系统消息）；dsh run_in_background=true 后台（本包 job 簿）；
 // 其余同步。claude-code 脚本来源 scriptPath（读文件）> script（内联，落盘副本）> name（查预置库
-// workspace:tools/workflows/<name>.js）；resumeFromRunId 未接（后置排期）。
+// workspace:tools/workflows/<name>.js）；resumeFromRunId 读 .runs/<run>.journal.json 按位置重放
+// （缓存命中的 agent() 直接回结果，重放到第一个 prompt 变化处后全部实测）；agent 并发上限 = CPU 并行度。
 
 const workflowRunnerJS = `'use strict';
 const fs = require('fs');
@@ -306,6 +312,77 @@ const workflowRunAddr = "workspace:tools/workflows/.runs"
 type workflowPlan struct {
 	script   string // 最终脚本文本
 	scriptAt string // claude-code：脚本落盘路径（结果文本报出，供 scriptPath 迭代）；空 = 无
+	// resume claude-code resumeFromRunId：非 nil = 该 run 的 journal（按位置重放 agent 结果）
+	resume *workflowJournal
+}
+
+// workflowJournal 是 claude-code Workflow 的按位置 journal——resumeFromRunId 的重放账本。
+//
+// 语义（对齐客户端「按位置缓存 agent() 结果，重放到第一个失败/变化处」）：
+//   - 每次 claude-code Workflow 调用（run id = task id）把 agent() 的成功结果按调用序号记到
+//     workspace:tools/workflows/.runs/<runid>.journal.json
+//   - resumeFromRunId 给旧 run id：脚本从 journal 记录的 scriptPath 重读；从开头起序号与
+//     prompt 都对得上的 agent() 直接返回缓存结果（不再调子代理），第一个对不上处之后全部实测并续写 journal。
+type workflowJournal struct {
+	RunID        string                 `json:"runId"`
+	ScriptSha256 string                 `json:"scriptSha256"`
+	ScriptPath   string                 `json:"scriptPath,omitempty"`
+	Entries      []workflowJournalEntry `json:"entries"`
+}
+
+// workflowJournalEntry 是一次 agent() 调用的缓存（Index 1 起）。
+type workflowJournalEntry struct {
+	Index  int    `json:"index"`
+	Prompt string `json:"prompt"`
+	Result string `json:"result"`
+}
+
+// scriptSha256 脚本内容哈希（十六进制）。
+func scriptSha256(script string) string {
+	sum := sha256.Sum256([]byte(script))
+	return hex.EncodeToString(sum[:])
+}
+
+// workflowJournalPath 返回某 run 的 journal 落盘路径（.runs/<runid>.journal.json）。
+func (c *core) workflowJournalPath(runID string) (string, string) {
+	dir, etext := c.workflowRunDir()
+	if etext != "" {
+		return "", etext
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", errText("WORKFLOW_JOURNAL", "建 journal 目录失败："+dir+"（"+err.Error()+"）")
+	}
+	return filepath.Join(dir, runID+".journal.json"), ""
+}
+
+// writeWorkflowJournal 落盘 journal（覆盖写；fail-visible 由后续读回验证兜底，这里只落盘）。
+func writeWorkflowJournal(path string, j *workflowJournal) {
+	if path == "" || j == nil {
+		return
+	}
+	sort.Slice(j.Entries, func(i, k int) bool { return j.Entries[i].Index < j.Entries[k].Index })
+	b, err := json.Marshal(j)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(path, b, 0o644)
+}
+
+// loadWorkflowJournal 读某 run 的 journal。
+func (c *core) loadWorkflowJournal(runID string) (*workflowJournal, string) {
+	path, etext := c.workflowJournalPath(runID)
+	if etext != "" {
+		return nil, etext
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errText("WORKFLOW_RESUME_NOT_FOUND", "workflow run `"+runID+"` 的 journal 不存在（无法 resume）——可去掉 resumeFromRunId 从头重跑")
+	}
+	var j workflowJournal
+	if json.Unmarshal(data, &j) != nil || j.RunID == "" {
+		return nil, errText("WORKFLOW_RESUME_JOURNAL", "workflow run `"+runID+"` 的 journal 损坏："+path)
+	}
+	return &j, ""
 }
 
 // runWorkflowText 执行 workflow 的脚本编排（同步等待）——Node 子进程 + 钩子回宿主。
@@ -316,12 +393,12 @@ func (c *core) runWorkflowText(pack string, a argsObj, sub func(prompt string) s
 	if etext != "" {
 		return etext
 	}
-	return runWorkflow(pack, a, plan, sub, base, nil)
+	return runWorkflow(pack, a, plan, sub, base, nil, nil, "")
 }
 
 // planWorkflow 校验参数并解析脚本来源：
-//   - claude-code：scriptPath（读文件，优先）> script（内联，落盘副本）> name（查预置库 <name>.js）；
-//     resumeFromRunId 未接（后置排期）
+//   - claude-code：resumeFromRunId（读该 run 的 journal · 脚本 = journal 记录的 scriptPath）
+//     > scriptPath（读文件）> script（内联，落盘副本）> name（查预置库 <name>.js）
 //   - dsh：script + meta（name / description 必填）
 func (c *core) planWorkflow(pack string, a argsObj) (*workflowPlan, string) {
 	if pack != "claude-code" {
@@ -338,8 +415,22 @@ func (c *core) planWorkflow(pack string, a argsObj) (*workflowPlan, string) {
 		}
 		return &workflowPlan{script: script}, ""
 	}
-	if a.has("resumeFromRunId") {
-		return nil, unsupported(pack, "Workflow", "resumeFromRunId 未接（后置排期：journal 重放机制）")
+	if rid := strings.TrimSpace(a.str("resumeFromRunId")); rid != "" {
+		if !safeWorkflowName(rid) {
+			return nil, errText("WORKFLOW_RESUME_ID", "resumeFromRunId 非法（只允许字母数字与 _ - .）："+rid)
+		}
+		j, etext := c.loadWorkflowJournal(rid)
+		if etext != "" {
+			return nil, etext
+		}
+		if strings.TrimSpace(j.ScriptPath) == "" {
+			return nil, errText("WORKFLOW_RESUME_SCRIPT", "workflow run `"+rid+"` 没有记录脚本路径，无法 resume——可去掉 resumeFromRunId 从头重跑")
+		}
+		script, etext := readWorkflowScriptFile(j.ScriptPath, "resumeFromRunId")
+		if etext != "" {
+			return nil, etext
+		}
+		return &workflowPlan{script: script, scriptAt: j.ScriptPath, resume: j}, ""
 	}
 	if sp := strings.TrimSpace(a.str("scriptPath")); sp != "" {
 		abs, etext := c.workflowScriptPath(sp)
@@ -508,8 +599,25 @@ func (c *core) startWorkflowAsync(pack string, a argsObj, sub func(prompt string
 	job := c.registerJob("workflow ("+pack+")", nil)
 	jobID := job.id
 	taskID := "wf_" + jobID + "-" + strconv.FormatInt(time.Now().Unix(), 36)
+	// claude-code：每次调用一份 journal（按位置缓存 agent() 结果）——resumeFromRunId 的重放账本。
+	// resume 时续写原 run 的 journal（RunID 不变）；新 run 用 taskID 新建。
+	journal := plan.resume
+	journalPath := ""
+	if pack == "claude-code" {
+		if journal != nil {
+			if p, etext := c.workflowJournalPath(journal.RunID); etext == "" {
+				journalPath = p
+			}
+		} else {
+			journal = &workflowJournal{RunID: taskID, ScriptSha256: scriptSha256(plan.script), ScriptPath: plan.scriptAt}
+			if p, etext := c.workflowJournalPath(taskID); etext == "" {
+				journalPath = p
+				writeWorkflowJournal(journalPath, journal)
+			}
+		}
+	}
 	go func() {
-		res := runWorkflow(pack, a, plan, sub, c.getCwd(), func(cmd *exec.Cmd) { job.setCmd(cmd) })
+		res := runWorkflow(pack, a, plan, sub, c.getCwd(), func(cmd *exec.Cmd) { job.setCmd(cmd) }, journal, journalPath)
 		job.writeOut([]byte(res))
 		job.finish(0)
 		if c.cfg.Notify != nil {
@@ -535,7 +643,7 @@ func workflowNotice(pack, jobID, taskID, result string) string {
 }
 
 // runWorkflow 执行 workflow 的脚本编排——Node 子进程 + 钩子回宿主（onReady 在进程起来后回填句柄）。
-func runWorkflow(pack string, a argsObj, plan *workflowPlan, sub func(prompt string) string, base string, onReady func(cmd *exec.Cmd)) string {
+func runWorkflow(pack string, a argsObj, plan *workflowPlan, sub func(prompt string) string, base string, onReady func(cmd *exec.Cmd), journal *workflowJournal, journalPath string) string {
 	isClaude := pack == "claude-code"
 	script := plan.script
 	argsRaw := "null"
@@ -603,6 +711,7 @@ func runWorkflow(pack string, a argsObj, plan *workflowPlan, sub func(prompt str
 		}
 		close(eof)
 	}()
+	var replyMu sync.Mutex
 	reply := func(id int, value any, errMsg string) {
 		obj := map[string]any{"id": id}
 		if errMsg != "" {
@@ -611,8 +720,19 @@ func runWorkflow(pack string, a argsObj, plan *workflowPlan, sub func(prompt str
 			obj["value"] = value
 		}
 		b, _ := json.Marshal(obj)
+		replyMu.Lock()
 		_, _ = stdin.Write(append(b, '\n'))
+		replyMu.Unlock()
 	}
+	// agent 并发：FIFO 信号量 = CPU 并行度（dsh maxConcurrentAgents 默认 0 → 从 CPU 并行度解算）。
+	conc := runtime.NumCPU()
+	if conc < 1 {
+		conc = 1
+	}
+	agentSem := make(chan struct{}, conc)
+	var agentWG sync.WaitGroup
+	var journalMu sync.Mutex
+	agentSeq := 0
 	var final *wfLine
 	var runErr string
 	deadline := time.After(600 * time.Second)
@@ -625,16 +745,39 @@ loop:
 		case m := <-lines:
 			switch m.Type {
 			case "agent":
+				agentSeq++
+				if plan.resume != nil && agentSeq <= len(plan.resume.Entries) && plan.resume.Entries[agentSeq-1].Index == agentSeq {
+					if entry := plan.resume.Entries[agentSeq-1]; entry.Prompt == m.Prompt {
+						reply(m.ID, entry.Result, "")
+						continue
+					}
+					// 第一个变化处：截断到这一调用之前，之后全部实测
+					plan.resume.Entries = plan.resume.Entries[:agentSeq-1]
+					plan.resume = nil
+					writeWorkflowJournal(journalPath, journal)
+				}
 				if sub == nil {
 					reply(m.ID, nil, "宿主未注入本地子会话（子代理执行面未接入）")
 					continue
 				}
-				res := sub(m.Prompt)
-				if strings.HasPrefix(res, "ERR|") {
-					reply(m.ID, nil, "")
-					continue
-				}
-				reply(m.ID, res, "")
+				agentWG.Add(1)
+				go func(msg wfLine, seq int) {
+					defer agentWG.Done()
+					agentSem <- struct{}{}
+					defer func() { <-agentSem }()
+					res := sub(msg.Prompt)
+					if strings.HasPrefix(res, "ERR|") {
+						reply(msg.ID, nil, "")
+						return
+					}
+					reply(msg.ID, res, "")
+					if journal != nil {
+						journalMu.Lock()
+						journal.Entries = append(journal.Entries, workflowJournalEntry{Index: seq, Prompt: msg.Prompt, Result: res})
+						writeWorkflowJournal(journalPath, journal)
+						journalMu.Unlock()
+					}
+				}(m, agentSeq)
 			case "phase", "log":
 				if c := m.Title; c == "" {
 					c = m.Message

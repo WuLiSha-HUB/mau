@@ -1,10 +1,15 @@
 package packexec
 
 import (
+	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // dshPack 是 deepseek-harness 工具包的独立执行面：
@@ -48,23 +53,9 @@ func (p *dshPack) exec(name, argsJSON string) (string, bool) {
 		replaceAll, _ := a.boolv("replace_all")
 		return p.dshEdit(a.str("file_path"), a.str("old_string"), a.str("new_string"), replaceAll), true
 	case "glob":
-		hits, total, etext := p.globFiles(a.str("pattern"), a.str("path"), 100, false)
-		if etext != "" {
-			return etext, true
-		}
-		if total == 0 {
-			return "无匹配文件（pattern=" + a.str("pattern") + "）", true
-		}
-		out := strings.Join(hits, "\n") + "\n共 " + itoa(total) + " 个文件（按修改时间）"
-		if total > len(hits) {
-			out += "；仅列前 " + itoa(len(hits)) + " 条"
-		}
-		return out, true
+		return p.dshGlob(a), true
 	case "grep":
-		return p.grepFiles(grepOpts{
-			Pattern: a.str("pattern"), Path: a.str("path"), Glob: a.str("include"),
-			OutputMode: "content", LineNo: true, HeadLimit: 250,
-		}), true
+		return p.dshGrep(a), true
 	case "pwsh":
 		return p.pwsh(a), true
 	case "working_directory":
@@ -333,11 +324,12 @@ func (p *dshPack) dshRead(filePath string, offset, limit int) string {
 	lastNumber := offset - 1
 	for i := offset - 1; i < total && len(shown) < limit; i++ {
 		line := strings.TrimSuffix(rawLines[i], "\r")
-		if runes := []rune(line); len(runes) > dshReadMaxLineLength {
-			line = string(runes[:dshReadMaxLineLength]) + "... (line truncated to " + itoa(dshReadMaxLineLength) + " chars)"
+		// 对侧 read-render.ts：按 JS String.length（UTF-16 码元）截 2000 并后缀；按 UTF-8 字节计预算（只算行文本 + 换行）
+		if utf16Len(line) > dshReadMaxLineLength {
+			line = utf16Prefix(line, dshReadMaxLineLength) + "... (line truncated to " + itoa(dshReadMaxLineLength) + " chars)"
 		}
 		row := itoa(i+1) + ": " + line
-		add := len(row)
+		add := len(line)
 		if len(shown) > 0 {
 			add++
 		}
@@ -431,4 +423,248 @@ func (p *dshPack) dshEdit(filePath, oldStr, newStr string, replaceAll bool) stri
 // jsonUnmarshal 小包装（避免每个文件重复 import encoding/json）。
 func jsonUnmarshal(raw json.RawMessage, v any) error {
 	return json.Unmarshal(raw, v)
+}
+
+// ---------- dsh glob / grep 的模型面输出（逐字对齐 @deepseek-ai/dsh-tool-fs-search） ----------
+
+const (
+	// dshGlobMaxResults glob 内联上限（globMaxResults 默认 100）
+	dshGlobMaxResults = 100
+	// dshGrepMaxMatches grep 内联上限（grepMaxMatches 默认 250）
+	dshGrepMaxMatches = 250
+	// dshGrepMaxLineBytes 单行预览字节上限（grepMaxLineBytes 默认 2000）
+	dshGrepMaxLineBytes = 2000
+)
+
+// utf16Len UTF-16 码元数（JS String.length 口径；BMP 外字符算 2）。
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// utf16Prefix 截到 n 个 UTF-16 码元以内（不拆代理对——Go 字符串不留半截字符）。
+func utf16Prefix(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r > 0xFFFF {
+			w = 2
+		}
+		if units+w > n {
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
+
+// workdirRelative 把绝对路径转成 workdir 相对（dsh toWorkdirRelative：界内→相对，否则原样）。
+func workdirRelative(p, workdir string) string {
+	if !filepath.IsAbs(p) {
+		return p
+	}
+	rel, err := filepath.Rel(workdir, p)
+	if err != nil {
+		return p
+	}
+	if rel == "." {
+		return "."
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return p
+	}
+	return rel
+}
+
+// previewLineBytes 行预览按字节上限截（UTF-8 边界不拆字）+ ` (line truncated)`。
+func previewLineBytes(line string, maxBytes int) string {
+	if len(line) <= maxBytes {
+		return line
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut] + " (line truncated)"
+}
+
+// dshGlob 对齐 dsh glob 的模型面输出（glob.ts · 部署 config sampleOverCapGlobResults:false）：
+//   - 命中 ≤100：workdir 相对路径逐行（mtime 升序——rg --sort=modified）
+//   - 0：No files found
+//   - >100：前 100 条 + 脚注 `(Showing 100 of N paths. The complete result could not be saved; narrow pattern or path to see more.)`
+func (p *dshPack) dshGlob(a argsObj) string {
+	pattern := strings.TrimSpace(a.str("pattern"))
+	if pattern == "" {
+		return errText("BAD_ARGS", "pattern must be a non-empty string")
+	}
+	if path := a.str("path"); a.has("path") && strings.TrimSpace(path) == "" {
+		return errText("BAD_ARGS", "path must be a non-empty string when given")
+	}
+	hits, total, etext := p.globFiles(pattern, a.str("path"), dshGlobMaxResults, true)
+	if etext != "" {
+		return etext
+	}
+	if total == 0 {
+		return "No files found"
+	}
+	workdir := p.getCwd()
+	lines := make([]string, 0, len(hits))
+	for _, h := range hits {
+		lines = append(lines, workdirRelative(h, workdir))
+	}
+	body := strings.Join(lines, "\n")
+	if total <= len(lines) {
+		return body
+	}
+	return body + "\n\n(Showing " + itoa(len(lines)) + " of " + itoa(total) + " paths. The complete result could not be saved; narrow pattern or path to see more.)"
+}
+
+// dshGrep 对齐 dsh grep 的模型面输出（grep.ts）：
+//   - `Found N matches` 头 + 按文件分组（`path\nLine N: text`，组间空行）
+//   - 每行预览截 2000 字节 + ` (line truncated)`；上限 250 条
+//   - 截断：`Found 250 of N matches` + `(The complete result could not be saved; narrow pattern, path, or include to see more.)`
+//   - 0：`No matches found`；include 必须是单个正向 glob
+func (p *dshPack) dshGrep(a argsObj) string {
+	pattern := a.str("pattern")
+	if pattern == "" {
+		return errText("BAD_ARGS", "pattern must be a non-empty string")
+	}
+	include := a.str("include")
+	if a.has("include") && include != "" && strings.TrimSpace(include) == "" {
+		return errText("BAD_ARGS", "include must be a non-empty glob when given")
+	}
+	if include != "" {
+		if strings.HasPrefix(include, "!") {
+			return errText("BAD_ARGS", `include must be a positive glob filter; negated patterns ("!…") are not supported`)
+		}
+		depth := 0
+		for _, ch := range include {
+			if ch == '{' {
+				depth++
+			} else if ch == '}' {
+				if depth > 0 {
+					depth--
+				}
+			} else if ch == ',' && depth == 0 {
+				return errText("BAD_ARGS", "include must be one glob, not a comma-separated list (use {a,b} alternation instead)")
+			}
+		}
+	}
+	root := strings.TrimSpace(a.str("path"))
+	if root == "" {
+		root = p.getCwd()
+	}
+	abs, etext := p.resolvePath(root, false)
+	if etext != "" {
+		return etext
+	}
+	info, statErr := os.Stat(abs)
+	if statErr != nil {
+		return errText("FILE_NOT_FOUND", "路径不存在: "+abs)
+	}
+	re, reErr := regexp.Compile(pattern)
+	if reErr != nil {
+		return errText("BAD_REGEX", "正则无效: "+reErr.Error())
+	}
+	files := make([]string, 0)
+	if info.IsDir() {
+		_ = filepath.WalkDir(abs, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if path != abs && skipDirs[strings.ToLower(d.Name())] {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if include != "" && !matchGlobFilter(include, d.Name()) {
+				return nil
+			}
+			files = append(files, path)
+			return nil
+		})
+	} else {
+		files = append(files, abs)
+	}
+	sort.Strings(files)
+	workdir := p.getCwd()
+	type dshGrepMatch struct {
+		path string
+		line int
+		text string
+	}
+	matches := make([]dshGrepMatch, 0)
+	for _, file := range files {
+		raw, readErr := os.ReadFile(file)
+		if readErr != nil || len(raw) > 4*1024*1024 {
+			continue
+		}
+		probe := raw
+		if len(probe) > 8192 {
+			probe = probe[:8192]
+		}
+		if bytes.IndexByte(probe, 0) >= 0 {
+			continue
+		}
+		text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+		lines := strings.Split(text, "\n")
+		for i, ln := range lines {
+			if re.MatchString(ln) {
+				matches = append(matches, dshGrepMatch{
+					path: workdirRelative(file, workdir),
+					line: i + 1,
+					text: previewLineBytes(strings.TrimSuffix(ln, "\r"), dshGrepMaxLineBytes),
+				})
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return "No matches found"
+	}
+	seen := len(matches)
+	if seen > dshGrepMaxMatches {
+		matches = matches[:dshGrepMaxMatches]
+	}
+	noun := "matches"
+	if seen == 1 {
+		noun = "match"
+	}
+	var sb strings.Builder
+	if seen > len(matches) {
+		sb.WriteString("Found " + itoa(len(matches)) + " of " + itoa(seen) + " matches")
+	} else {
+		sb.WriteString("Found " + itoa(seen) + " " + noun)
+	}
+	sb.WriteString("\n\n")
+	type group struct {
+		path string
+		rows []string
+	}
+	groups := make([]group, 0)
+	for _, m := range matches {
+		if len(groups) == 0 || groups[len(groups)-1].path != m.path {
+			groups = append(groups, group{path: m.path})
+		}
+		groups[len(groups)-1].rows = append(groups[len(groups)-1].rows, "Line "+itoa(m.line)+": "+m.text)
+	}
+	parts := make([]string, 0, len(groups))
+	for _, g := range groups {
+		parts = append(parts, g.path+"\n"+strings.Join(g.rows, "\n"))
+	}
+	sb.WriteString(strings.Join(parts, "\n\n"))
+	if seen > len(matches) {
+		sb.WriteString("\n\n(The complete result could not be saved; narrow pattern, path, or include to see more.)")
+	}
+	return sb.String()
 }

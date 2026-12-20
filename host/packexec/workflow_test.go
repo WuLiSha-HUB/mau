@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,9 +142,9 @@ func TestWorkflowErrors(t *testing.T) {
 	if !strings.Contains(out, "WORKFLOW_NOT_FOUND") {
 		t.Fatalf("name 未命中应报 WORKFLOW_NOT_FOUND: %s", out)
 	}
-	out, _ = cc.Exec("Workflow", `{"name":"preset","resumeFromRunId":"wf_abc-123"}`)
-	if !strings.Contains(out, "TOOLPACK_UNSUPPORTED") {
-		t.Fatalf("resumeFromRunId 未接应给具名 unsupported: %s", out)
+	out, _ = cc.Exec("Workflow", `{"resumeFromRunId":"wf_abc-123"}`)
+	if !strings.Contains(out, "WORKFLOW_RESUME_NOT_FOUND") {
+		t.Fatalf("不存在的 run id 应报 WORKFLOW_RESUME_NOT_FOUND: %s", out)
 	}
 }
 
@@ -312,4 +313,108 @@ func TestWorkflowNameLibraryViaFS(t *testing.T) {
 		t.Fatalf("经 fs.Service 的 name 查库应命中: %s", out)
 	}
 	waitNote(t, notes, []string{`Workflow "fs-demo" completed (0 agents).`})
+}
+
+// taskIDFromResult 从 Workflow 启动回执里取「task id: wf_…」的 id（到右括号止）。
+func taskIDFromResult(out string) string {
+	const mark = "task id: "
+	i := strings.Index(out, mark)
+	if i < 0 {
+		return ""
+	}
+	rest := out[i+len(mark):]
+	if j := strings.IndexAny(rest, ")）"); j >= 0 {
+		rest = rest[:j]
+	}
+	return strings.TrimSpace(rest)
+}
+
+// TestWorkflowResumeFromRunId 验证 resumeFromRunId：journal 按位置重放（命中缓存的 agent 不再调子代理），
+// 脚本变化处起全部实测并续写 journal。
+func TestWorkflowResumeFromRunId(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	base := t.TempDir()
+	notes := make(chan string, 8)
+	calls := 0
+	ex := New(Config{
+		Pack:     "claude-code",
+		Base:     base,
+		Subagent: func(prompt string) string { calls++; return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
+	script := "export const meta = { name: 'resume-demo', description: 'd' };\nconst a = await agent('one');\nconst b = await agent('two');\nreturn [a, b];"
+	raw, _ := json.Marshal(map[string]string{"script": script})
+	out, _ := ex.Exec("Workflow", string(raw))
+	taskID := taskIDFromResult(out)
+	if taskID == "" {
+		t.Fatalf("未取到 task id: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "resume-demo" completed (2 agents).`, `"sub:one"`, `"sub:two"`})
+	if calls != 2 {
+		t.Fatalf("首跑应调用子代理 2 次: %d", calls)
+	}
+	// resume：两个 agent 都命中 journal → 不再调子代理
+	raw, _ = json.Marshal(map[string]string{"resumeFromRunId": taskID})
+	out, _ = ex.Exec("Workflow", string(raw))
+	if !strings.Contains(out, "started in background") {
+		t.Fatalf("resume 应起后台任务: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "resume-demo" completed (2 agents).`, `"sub:one"`, `"sub:two"`})
+	if calls != 2 {
+		t.Fatalf("resume 命中缓存不应再调子代理: %d", calls)
+	}
+	// 改脚本第二个 prompt → 重放到第一个变化处：第一调用仍走缓存，第二调用起实测
+	jpath := filepath.Join(base, "tools", "workflows", ".runs", taskID+".journal.json")
+	jdata, err := os.ReadFile(jpath)
+	if err != nil {
+		t.Fatalf("journal 不存在: %v", err)
+	}
+	var j struct {
+		ScriptPath string `json:"scriptPath"`
+	}
+	if json.Unmarshal(jdata, &j) != nil || j.ScriptPath == "" {
+		t.Fatalf("journal 无 scriptPath: %s", string(jdata))
+	}
+	changed := strings.Replace(script, "agent('two')", "agent('two-changed')", 1)
+	if err := os.WriteFile(j.ScriptPath, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(map[string]string{"resumeFromRunId": taskID})
+	out, _ = ex.Exec("Workflow", string(raw))
+	waitNote(t, notes, []string{`Workflow "resume-demo" completed (2 agents).`, `"sub:one"`, `"sub:two-changed"`})
+	if calls != 3 {
+		t.Fatalf("变化处起应实测 1 次（总 3）: %d", calls)
+	}
+}
+
+// TestWorkflowAgentConcurrency 验证 agent() 并发（parallel 的多个 agent 同时跑，不是串行）。
+func TestWorkflowAgentConcurrency(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	var mu sync.Mutex
+	cur, peak := 0, 0
+	ex := workflowTestExecutor(t, "dsh", func(prompt string) string {
+		mu.Lock()
+		cur++
+		if cur > peak {
+			peak = cur
+		}
+		mu.Unlock()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		cur--
+		mu.Unlock()
+		return "sub:" + prompt
+	})
+	args := `{"meta":{"name":"par","description":"d"},"script":"const r = await parallel([async () => agent('a'), async () => agent('b'), async () => agent('c')]); return r;"}`
+	out, _ := ex.Exec("workflow", args)
+	if !strings.Contains(out, `workflow "par" completed (3 agents).`) {
+		t.Fatalf("并发 workflow 未完成: %s", out)
+	}
+	if peak < 2 {
+		t.Fatalf("agent 未并发（peak=%d）: %s", peak, out)
+	}
 }

@@ -141,7 +141,7 @@ func (s *Server) addClient(c *sseClient) {
 	// 首帧补发：snapshot / state / view 三段，各自按订阅过滤（构建先于登记）
 	var frames []string
 	if c.Wants("snapshot") {
-		if snap := s.currentSnapshot(); snap != "" {
+		if snap := s.ensureSnapshotFresh(); snap != "" {
 			frames = append(frames, c.NextFrame("snapshot", snap))
 		}
 	}

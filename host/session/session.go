@@ -76,6 +76,10 @@ type Session struct {
 	persistedLastActiveAt int64
 	// contextChars 前文总字符数（轮末 / 恢复时刷新）
 	contextChars int64
+	// contextLimit 端点上下文上限（tokens；0 = 未知——G44 从 prompt-too-long 报错里学习）
+	contextLimit int64
+	// contextOverCount 连续超限次数（成功请求后清零——G44 连续 ≥2 次后不再重发）
+	contextOverCount int
 	// tools 注入面会话快照（会话创建时冻结；仅 session.new 更换）
 	tools []ToolSpec
 	// petKind 桌宠种类（外观池解析；空 = 无桌宠——前端按空值不渲染）

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cathome5/host/config"
 )
@@ -475,5 +476,35 @@ func TestHandleCommandAppliesBothEnvelopes(t *testing.T) {
 	s.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/command", strings.NewReader(body)))
 	if got != "Chat 混合|img=D:/a.png|file=D:/b.zip,D:/c.md" {
 		t.Fatalf("指令行 = %q", got)
+	}
+}
+
+// TestSnapshotIdleSkipOnDemand G43：无 SSE 连接时 tick 不建快照；HTTP GET 按需补建（250ms 新鲜窗内复用）。
+func TestSnapshotIdleSkipOnDemand(t *testing.T) {
+	s := New(Options{})
+	builds := 0
+	s.BindSnapshot(func(includeLogs bool) string {
+		builds++
+		return `{"version":3,"logs":[]}`
+	})
+	if builds != 1 {
+		t.Fatalf("BindSnapshot 应立刻建一次: %d", builds)
+	}
+	s.tick()
+	if builds != 1 {
+		t.Fatalf("无 SSE 连接 tick 不应重建快照: %d", builds)
+	}
+	// 让缓存过期（模拟 250ms 后）→ GET 按需补建
+	s.snapshotAt.Store(time.Now().Add(-2 * SnapshotInterval).UnixNano())
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/snapshot", nil))
+	if rec.Code != http.StatusOK || builds != 2 {
+		t.Fatalf("GET 应补建一次: code=%d builds=%d", rec.Code, builds)
+	}
+	// 250ms 新鲜窗内再读 → 复用缓存不重建
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/snapshot", nil))
+	if builds != 2 {
+		t.Fatalf("新鲜窗内 GET 不应重建: %d", builds)
 	}
 }

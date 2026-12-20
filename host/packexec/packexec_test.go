@@ -1,6 +1,8 @@
 package packexec
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,11 +89,12 @@ func TestGlobGrep(t *testing.T) {
 		t.Fatalf("glob 结果不符: %q", out)
 	}
 	out, _ = ex.Exec("grep", `{"pattern":"hit word"}`)
-	if !strings.Contains(out, "one.go:2:") || !strings.Contains(out, "two.go:2:") || !strings.Contains(out, "three.txt:1:") {
+	if !strings.Contains(out, "Found 3 matches") || !strings.Contains(out, "one.go") ||
+		!strings.Contains(out, "Line 2: // hit word") || !strings.Contains(out, "three.txt") {
 		t.Fatalf("grep 结果不符: %q", out)
 	}
 	out, _ = ex.Exec("grep", `{"pattern":"hit","include":"*.txt"}`)
-	if !strings.Contains(out, "three.txt") || strings.Contains(out, "one.go") {
+	if !strings.Contains(out, "Found 1 match") || !strings.Contains(out, "three.txt") || strings.Contains(out, "one.go") {
 		t.Fatalf("grep include 过滤不符: %q", out)
 	}
 }
@@ -261,5 +264,76 @@ func TestDSHFileFormats(t *testing.T) {
 	out, _ = ex.Exec("write", `{"file_path":"`+escp(p3)+`","content":"hi2\n"}`)
 	if !strings.Contains(out, "Updated file") {
 		t.Fatalf("dsh write 覆盖应回 Updated file: %q", out)
+	}
+}
+
+// TestDSHGlobGrepAlign 对齐 dsh-tool-fs-search 的 glob/grep 输出形态（空态 / 截断脚注 / 行预览）。
+func TestDSHGlobGrepAlign(t *testing.T) {
+	ex, dir := newTestExecutor(t, "dsh")
+	if out, _ := ex.Exec("glob", `{"pattern":"*.nope"}`); out != "No files found" {
+		t.Fatalf("glob 空态应为 No files found: %q", out)
+	}
+	if out, _ := ex.Exec("grep", `{"pattern":"zzz-nope"}`); out != "No matches found" {
+		t.Fatalf("grep 空态应为 No matches found: %q", out)
+	}
+	for i := 0; i < 105; i++ {
+		writeTemp(t, dir, fmt.Sprintf("f%03d.txt", i), "x\n")
+	}
+	out, _ := ex.Exec("glob", `{"pattern":"*.txt"}`)
+	if !strings.Contains(out, "(Showing 100 of 105 paths. The complete result could not be saved; narrow pattern or path to see more.)") {
+		t.Fatalf("glob 截断脚注不符: %q", out)
+	}
+	// grep 行预览：超 2000 字节截断 + ` (line truncated)`
+	big := strings.Repeat("a", 2500)
+	writeTemp(t, dir, "big.txt", big+"\n")
+	out, _ = ex.Exec("grep", `{"pattern":"^a+$","include":"big.txt"}`)
+	if !strings.Contains(out, " (line truncated)") || strings.Contains(out, strings.Repeat("a", 2300)) {
+		t.Fatalf("grep 行预览未截断: %d", len(out))
+	}
+	// include 校验
+	if out, _ := ex.Exec("grep", `{"pattern":"x","include":"!*.txt"}`); !strings.Contains(out, "BAD_ARGS") {
+		t.Fatalf("include 否定模式应拒: %q", out)
+	}
+}
+
+// TestDSHReadUTF16 dsh read 按 UTF-16 码元截行（JS String.length 口径：emoji 算 2）。
+func TestDSHReadUTF16(t *testing.T) {
+	ex, dir := newTestExecutor(t, "dsh")
+	emoji := strings.Repeat("😀", 1200) // 2400 UTF-16 码元
+	writeTemp(t, dir, "u.txt", emoji+"\n")
+	out, _ := ex.Exec("read", `{"file_path":"`+escp(filepath.Join(dir, "u.txt"))+`"}`)
+	if !strings.Contains(out, "... (line truncated to 2000 chars)") {
+		t.Fatalf("dsh read 应截行: %q", out[:200])
+	}
+	// 前缀 = 1000 个 emoji（2000 码元）——rune 口径会截成 2000 个（4000 码元）
+	if !strings.Contains(out, "1: "+strings.Repeat("😀", 1000)+"... (line truncated to 2000 chars)") {
+		t.Fatalf("dsh read 截断按 UTF-16 码元不对")
+	}
+}
+
+// TestCodexAppExecGlobals functions__exec 壳的全局面（text / ALL_TOOLS / store-load / exit / clock）。
+func TestCodexAppExecGlobals(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 codex-app 测试")
+	}
+	ex, _ := newTestExecutor(t, "codex-app")
+	code := `text('hi');
+store('k', 41);
+text('load=' + (load('k') + 1));
+var names = ALL_TOOLS.map(function (x) { return x.name; });
+text('has_exec=' + names.indexOf('exec_command'));
+var c = await tools.clock__curr_time();
+text('utc=' + (typeof c.current_time));
+exit();
+text('after-exit');`
+	raw, _ := json.Marshal(map[string]string{"input": code})
+	out, _ := ex.Exec("functions__exec", string(raw))
+	for _, want := range []string{"hi", "load=42", "has_exec=0", "utc=string"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("functions__exec 壳缺 %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "after-exit") {
+		t.Fatalf("exit() 应停在原地: %s", out)
 	}
 }
