@@ -667,6 +667,51 @@ func viewRoleMatches(renderType string, msg Message) bool {
 	return true
 }
 
+// PruneDuplicateReasonBackfill 载入期清理重复的补差思考块——返回删除条数（0 = 无动作）。
+//
+// 判据：reason 块 MsgIndex >= 0 的正文与任一独立 reason 块（MsgIndex < 0——live 思考块落法）
+// 逐字相同 ⇒ 该块是补差误补的重复（AppendTailMissing 旧判据只看 index 覆盖，看不见独立块）。
+// 只删这类重复；有删除才整表重写（Rewrite 通道），无删除零写入（幂等）。
+func (v *ViewStore) PruneDuplicateReasonBackfill() int {
+	v.mu.Lock()
+	live := make(map[string]bool)
+	for _, block := range v.blocks {
+		if block.RenderType == TypeReason && block.MsgIndex < 0 {
+			if text := reasonTextOf(block.Payload); text != "" {
+				live[text] = true
+			}
+		}
+	}
+	kept := make([]*ViewBlock, 0, len(v.blocks))
+	removed := 0
+	for _, block := range v.blocks {
+		if block.RenderType == TypeReason && block.MsgIndex >= 0 && live[reasonTextOf(block.Payload)] {
+			removed++
+			continue
+		}
+		kept = append(kept, block)
+	}
+	if removed > 0 {
+		v.blocks = kept
+	}
+	v.mu.Unlock()
+	if removed > 0 {
+		v.Rewrite()
+	}
+	return removed
+}
+
+// reasonTextOf 取思考块载荷正文——解析失败或空返回空串（不参与覆盖判定）。
+func reasonTextOf(payloadJSON string) string {
+	var p struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(payloadJSON), &p); err != nil {
+		return ""
+	}
+	return p.Text
+}
+
 // AppendTailMissing 顶尾补差——载入后按真实前文补齐视图缺口（append-only；不接线，调用面另定）。
 //
 // 语义依据：Project/CH4/design-ch4-protocol.md §10.2 / §10.3（载入期受限重建面——缺口由顶尾补差 +
@@ -683,9 +728,16 @@ func viewRoleMatches(renderType string, msg Message) bool {
 func (v *ViewStore) AppendTailMissing(messages []Message) int {
 	v.mu.Lock()
 	covered := make(map[int]bool, len(v.blocks))
+	liveReasons := make(map[string]bool)
 	for _, block := range v.blocks {
 		if block.MsgIndex >= 0 {
 			covered[block.MsgIndex] = true
+			continue
+		}
+		if block.RenderType == TypeReason {
+			if text := reasonTextOf(block.Payload); text != "" {
+				liveReasons[text] = true
+			}
 		}
 	}
 	v.mu.Unlock()
@@ -702,7 +754,9 @@ func (v *ViewStore) AppendTailMissing(messages []Message) int {
 			v.appendDerived(msg, TypeUser, payload, index, 0)
 			added++
 		case RoleAssistant:
-			if msg.ReasoningContent != "" {
+			// 覆盖判定补充——live 思考块是独立块（MsgIndex=-1，sealReasonStream 落法），不占 index；
+			// 按正文等值视为已覆盖（否则每次载入都给每个带 reasoning 的 assistant 消息补一条重复 reason）。
+			if msg.ReasoningContent != "" && !liveReasons[msg.ReasoningContent] {
 				v.appendDerived(msg, TypeReason, BuildReason(msg.ReasoningContent, -1), index, 0)
 				added++
 			}

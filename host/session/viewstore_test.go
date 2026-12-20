@@ -495,3 +495,61 @@ func TestViewStoreTruncateRollbackAt(t *testing.T) {
 		t.Fatalf("前置：assistant 块时间戳应晚于切点（%d）", got[1].Timestamp)
 	}
 }
+
+// TestViewStoreAppendTailMissingSkipsLiveReason 顶尾补差跳过面——思考已由独立 reason 块承载时不再补同文重复块。
+func TestViewStoreAppendTailMissingSkipsLiveReason(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v12.view.jsonl")
+	vs := NewViewStore(path)
+	toolCalls := `[{"id":"a","function":{"name":"text-read","arguments":"{}"}}]`
+	// 实时落法：思考落独立 reason 块（MsgIndex=-1）
+	vs.AppendReason("想一想", 500, 100)
+	messages := []Message{
+		{Role: RoleAssistant, ToolCallsJSON: toolCalls, ReasoningContent: "想一想", CreatedAt: 110},
+		{Role: RoleTool, ToolCallID: "a", ToolName: "text-read", Content: "ok", CreatedAt: 120},
+	}
+	if got := vs.AppendTailMissing(messages); got != 1 {
+		t.Fatalf("独立思考块已在 → 只应补 1 张工具卡，实得 %d", got)
+	}
+	blocks := vs.Blocks()
+	if len(blocks) != 2 {
+		t.Fatalf("应 2 块（独立 reason + toolcard），实得 %d: %+v", len(blocks), blocks)
+	}
+	if blocks[0].RenderType != TypeReason || blocks[0].MsgIndex != -1 {
+		t.Fatalf("独立 reason 块不应被改: %+v", blocks[0])
+	}
+	if blocks[1].RenderType != TypeToolCard || blocks[1].MsgIndex != 1 {
+		t.Fatalf("工具卡补差应在位: %+v", blocks[1])
+	}
+}
+
+// TestViewStorePruneDuplicateReasonBackfill 载入清理——同文补差思考块删除、不同文派生块保留、幂等。
+func TestViewStorePruneDuplicateReasonBackfill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v13.view.jsonl")
+	vs := NewViewStore(path)
+	vs.AppendReason("同一段思考", 500, 100)
+	// 旧的补差误补：同文 reason 带 MsgIndex，追加在尾部
+	vs.appendDerived(Message{Role: RoleAssistant, CreatedAt: 200}, TypeReason, BuildReason("同一段思考", -1), 2, 0)
+	// 另一条带 MsgIndex 的思考（不同文——正常派生，不动）
+	vs.appendDerived(Message{Role: RoleAssistant, CreatedAt: 300}, TypeReason, BuildReason("另一段思考", -1), 4, 0)
+	if got := len(vs.Blocks()); got != 3 {
+		t.Fatalf("前置应 3 块，实得 %d", got)
+	}
+	if n := vs.PruneDuplicateReasonBackfill(); n != 1 {
+		t.Fatalf("应清 1 条重复补差思考块，实得 %d", n)
+	}
+	blocks := vs.Blocks()
+	if len(blocks) != 2 {
+		t.Fatalf("清理后应 2 块，实得 %d: %+v", len(blocks), blocks)
+	}
+	if blocks[0].MsgIndex != -1 || blocks[1].MsgIndex != 4 {
+		t.Fatalf("应保留独立块与不同文派生块: %+v", blocks)
+	}
+	if n := vs.PruneDuplicateReasonBackfill(); n != 0 {
+		t.Fatalf("二次应 0 条，实得 %d", n)
+	}
+	loaded := NewViewStore(path)
+	loaded.Load()
+	if got := len(loaded.Blocks()); got != 2 {
+		t.Fatalf("重读应 2 块，实得 %d", got)
+	}
+}

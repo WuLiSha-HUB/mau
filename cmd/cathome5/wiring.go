@@ -239,6 +239,9 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 // 幂等、不改已有条目，返回补齐数）；已有条目按受限样本核对（索引越界 / 角色不符出声，不修改）。
 // 补差数即视图缺口规模——非零出声（修复动作必须可见）。
 func reconcileViewOnLoad(views *session.ViewStore, messages []session.Message) (int, int) {
+	if pruned := views.PruneDuplicateReasonBackfill(); pruned > 0 {
+		session.Logf(session.LogModuleViewStore, 1, "载入清理重复补差思考块："+strconv.Itoa(pruned)+" 条（视图已重写）", session.LogCategorySys)
+	}
 	added := views.AppendTailMissing(messages)
 	if added > 0 {
 		session.Logf(session.LogModuleViewStore, 1, "载入顶尾补差：补齐 "+strconv.Itoa(added)+" 条视图块（前文 "+strconv.Itoa(len(messages))+" 条）", session.LogCategorySys)
