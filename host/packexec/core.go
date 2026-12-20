@@ -69,9 +69,17 @@ func (c *core) getCwd() string {
 }
 
 // setCwd 设置当前工作目录（校验存在）。
+//
+// 支持三种写法：绝对路径 / 相对当前 cwd / 受控根地址（`<rootid>:<rel>`，经猫级 fs.Service 解析）。
 func (c *core) setCwd(dir string) error {
 	abs := dir
-	if !filepath.IsAbs(abs) {
+	if c.cfg.FS != nil && looksLikeRootAddr(dir) {
+		resolved, etext := c.resolvePath(dir, false)
+		if etext != "" {
+			return fmt.Errorf("目录不存在: %s", dir)
+		}
+		abs = resolved
+	} else if !filepath.IsAbs(abs) {
 		abs = filepath.Join(c.getCwd(), dir)
 	}
 	abs = filepath.Clean(abs)
@@ -130,7 +138,7 @@ func (c *core) readText(filePath string, startLine, maxLines, maxBytes int) stri
 	if info.IsDir() {
 		return errText("IS_DIRECTORY", "目标是目录，不是文件: "+abs)
 	}
-	content, readErr := c.cfg.FS.ReadTextAuto(filePath)
+	content, readErr := c.cfg.FS.ReadTextAuto(abs)
 	if readErr != nil {
 		return errText("READ", readErr.Error())
 	}
@@ -274,7 +282,7 @@ func (c *core) editText(filePath, oldStr, newStr string, replaceAll, requireRead
 	if c.cfg.FS == nil {
 		return errText("TOOLPACK_NO_FS", "文件服务未接线")
 	}
-	content, readErr := c.cfg.FS.ReadTextAuto(filePath)
+	content, readErr := c.cfg.FS.ReadTextAuto(abs)
 	if readErr != nil {
 		return errText("READ", readErr.Error())
 	}
@@ -309,7 +317,7 @@ func (c *core) editTextMulti(filePath string, pairs []editPair) string {
 	if c.cfg.FS == nil {
 		return errText("TOOLPACK_NO_FS", "文件服务未接线")
 	}
-	content, readErr := c.cfg.FS.ReadTextAuto(filePath)
+	content, readErr := c.cfg.FS.ReadTextAuto(abs)
 	if readErr != nil {
 		return errText("READ", readErr.Error())
 	}

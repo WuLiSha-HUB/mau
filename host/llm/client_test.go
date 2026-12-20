@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"cathome5/host/session"
 )
@@ -88,6 +89,33 @@ func TestClient_HTTP400NoRetry(t *testing.T) {
 	}
 	if kinds(events) != "error" || events[0].Text != "ERR|invalid_request_error|bad" {
 		t.Fatalf("错误事件: %+v", events)
+	}
+}
+
+// TestClient_HTTP400ErrorBodyFullyReadable 4xx 错误体必须在取消请求上下文之前读完。
+//
+// 回归（2026-12-20 G44 真链路）：曾先 attemptCancel() 再 io.ReadAll(response.Body)——大请求体
+// （365 KB 级）时 400 响应体读回 "context canceled"，报错正文（prompt is too long: N tokens > M maximum）
+// 丢失 → G44 学端点上限失效。本例让服务端分两段写响应体（写一半 flush + 间隔），复现「非一次性缓冲」。
+func TestClient_HTTP400ErrorBodyFullyReadable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":{"type":"invalid_request_error","message":"prompt is too long: `))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(30 * time.Millisecond)
+		_, _ = w.Write([]byte(`12345 tokens > 500 maximum"}}`))
+	}))
+	defer server.Close()
+	client := newTestClient(t, server)
+	events := collectClient(client)
+	if len(events) != 1 || events[0].Kind != EventError {
+		t.Fatalf("应只有一个错误事件: %+v", events)
+	}
+	if !strings.Contains(events[0].Text, "tokens > 500 maximum") {
+		t.Fatalf("400 错误体正文丢失: %s", events[0].Text)
 	}
 }
 

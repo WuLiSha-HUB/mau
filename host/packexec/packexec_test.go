@@ -162,6 +162,10 @@ func TestPackIsolation(t *testing.T) {
 	if out, _ := dsh.Exec("working_directory", `{}`); !strings.Contains(out, "sub") {
 		t.Fatalf("dsh cwd 未变: %q", out)
 	}
+	// 受控根地址写法（workspace:sub）也可切 cwd——与 resolvePath 的其它 dsh 文件工具同口径
+	if out, _ := dsh.Exec("working_directory", `{"cd":"workspace:sub"}`); strings.HasPrefix(out, "ERR") || !strings.Contains(out, "sub") {
+		t.Fatalf("dsh working_directory 受控根地址失败: %q", out)
+	}
 	if out, _ := claude.Exec("Glob", `{"pattern":"*"}`); strings.Contains(out, "sub") && strings.Count(out, "\n") > 3 {
 		t.Fatalf("claude 的 cwd 不应跟随 dsh: %q", out)
 	}
@@ -308,6 +312,34 @@ func TestDSHReadUTF16(t *testing.T) {
 	// 前缀 = 1000 个 emoji（2000 码元）——rune 口径会截成 2000 个（4000 码元）
 	if !strings.Contains(out, "1: "+strings.Repeat("😀", 1000)+"... (line truncated to 2000 chars)") {
 		t.Fatalf("dsh read 截断按 UTF-16 码元不对")
+	}
+}
+
+// TestDSHRelativePathFollowsCwd dsh 相对路径跟着 working_directory 的 cwd 走（不是 FS 根）。
+//
+// 回归（2026-12-20 真链路）：dshRead / dshEdit / 各 readText 曾把原始相对路径交给
+// FS.ReadTextAuto —— 它按 FS.Base 解析，切过 cwd 后相对路径读不到文件。
+func TestDSHRelativePathFollowsCwd(t *testing.T) {
+	ex, dir := newTestExecutor(t, "dsh")
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTemp(t, sub, "rel.txt", "hello\n")
+	if out, _ := ex.Exec("working_directory", `{"cd":"sub"}`); strings.HasPrefix(out, "ERR") {
+		t.Fatalf("cd 失败: %q", out)
+	}
+	out, _ := ex.Exec("read", `{"file_path":"rel.txt"}`)
+	if strings.Contains(out, "ERR|") || !strings.Contains(out, "1: hello") {
+		t.Fatalf("dsh read 相对路径应按 cwd 解析: %q", out)
+	}
+	out, _ = ex.Exec("edit", `{"file_path":"rel.txt","old_string":"hello","new_string":"HELLO"}`)
+	if strings.Contains(out, "ERR|") {
+		t.Fatalf("dsh edit 相对路径应按 cwd 解析: %q", out)
+	}
+	// 受控根地址也可切 cwd
+	if out, _ := ex.Exec("working_directory", `{"cd":"workspace:sub"}`); strings.HasPrefix(out, "ERR") {
+		t.Fatalf("受控根地址 cd 失败: %q", out)
 	}
 }
 

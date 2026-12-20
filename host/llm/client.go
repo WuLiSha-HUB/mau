@@ -376,13 +376,13 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 		}
 
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			attemptCancel()
 			status := response.StatusCode
 			retryable := status == 429 || status >= 500
 			if retryable && retryCount < maxRetries {
 				retryCount++
 				logAt(2, "LLM 请求返回 HTTP "+itoa(status)+"，自动重试（"+itoa(retryCount)+"/"+itoa(maxRetries)+"）")
 				closeBody(response)
+				attemptCancel()
 				emit(Event{Kind: EventRetrying, Text: "RETRY|" + itoa(retryCount) + "/" + itoa(maxRetries) + "|HTTP " + itoa(status)})
 				if !sleepWithContext(ctx, retryDelay(retryCount-1)) {
 					return
@@ -390,8 +390,11 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 				emit(Event{Kind: EventRetryResume, Text: ""})
 				continue
 			}
+			// 先读完错误响应体再取消本次请求上下文——先 cancel 会把 body 读取打断
+			// （大请求体时 400 的报错正文读回 context canceled；G44 学端点上限依赖这段正文）。
 			raw, readErr := io.ReadAll(response.Body)
 			closeBody(response)
+			attemptCancel()
 			if readErr != nil {
 				if ctx.Err() != nil {
 					return

@@ -305,7 +305,7 @@ func (p *dshPack) dshRead(filePath string, offset, limit int) string {
 	if p.cfg.FS == nil {
 		return errText("TOOLPACK_NO_FS", "文件服务未接线")
 	}
-	content, err := p.cfg.FS.ReadTextAuto(filePath)
+	content, err := p.cfg.FS.ReadTextAuto(abs)
 	if err != nil {
 		return errText("FS_NOT_FOUND", err.Error())
 	}
@@ -394,7 +394,7 @@ func (p *dshPack) dshEdit(filePath, oldStr, newStr string, replaceAll bool) stri
 	if p.cfg.FS == nil {
 		return errText("TOOLPACK_NO_FS", "文件服务未接线")
 	}
-	content, err := p.cfg.FS.ReadTextAuto(filePath)
+	content, err := p.cfg.FS.ReadTextAuto(abs)
 	if err != nil {
 		return errText("FS_NOT_FOUND", err.Error())
 	}
