@@ -1,0 +1,378 @@
+﻿/* CH4 外观层 v2——index.html 主面板样式（2026-08-25 拆分自 index.html 内嵌 <style>） */
+/* 令牌化（2026-09-17 批 2）——色值一律引令牌（tokens.css 定义 L1/L3 + 本文件 :root 定义主面板相位） */
+/* 规范：Project/CH4/design-ch4-frontend-theme.md —— 组件面零裸色值 */
+:root {
+    /* L2 主面板会话相位（会话卡徽标） */
+    --ch-phase-idle-bg: var(--ch-line-strong);
+    --ch-phase-idle-fg: var(--ch-fg-muted);
+    --ch-phase-llm-bg: var(--ch-info);
+    --ch-phase-tool-bg: var(--ch-warn);
+    --ch-phase-done-bg: var(--ch-ok);
+    /* L2 主面板运行态七态（猫卡相位——值与 chat.css 六态同源） */
+    --ch-state-link: #8a8a8a;
+    --ch-state-wait: #7a8a7a;
+    --ch-state-think: #e6c255;
+    --ch-state-tool: #7a8b3f;
+    --ch-state-run: #8ab8d8;
+    --ch-state-reply: #f0e6d2;
+    --ch-state-all: #c0a8e0;
+    --ch-chat-ai-fg: var(--ch-fg-strong);
+    /* L2 主面板资源页签曲线（A259——canvas 手绘，色值经 JS 读取注入） */
+    --ch-chart-mem: #4a9eff;                    /* 本体内存曲线 */
+    --ch-chart-gpu: #ffa64a;                    /* GPU 占用曲线 */
+    --ch-chart-loop: #7ec97e;                   /* 主循环耗时曲线 */
+    --ch-chart-frame: var(--ch-line-strong);    /* 绘图区边框 */
+    --ch-chart-grid: var(--ch-line);            /* 网格线 */
+    --ch-chart-axis-fg: var(--ch-fg-weak);      /* 刻度文字 */
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var(--ch-fg); height: 100vh; overflow: hidden; }
+/* 内容面字体（A120）——文本/数据展示区走内容字体（更纱等宽）；界面控件继承 body 系统字体栈 */
+.session-list, .cat-grid, .oa-line, #toolreg, #boxes, #logevents, #cmdResult, #rawJson { font-family: var(--ch-font-content); }
+
+/* ============ 滚动条——深色配色统一（2026-09-17） ============ */
+/* 动机：默认滚动条走系统浅色样式（白底轨道），与深色界面割裂——与 chat.css 同款 */
+/* 作用面：主面板全部滚动容器（状态区 / Log 区 / 原始 JSON 区 / 弹层列表） */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+/* 滑轨渲染——轨道透明（浮在深底上不抢视线）；滑块留 2px 透明边（视觉宽 6px） */
+::-webkit-scrollbar-thumb { background-color: var(--ch-scroll-thumb); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--ch-scroll-thumb-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
+/* 标准属性兜底——不支持 WebKit 伪元素的引擎（Firefox）；Chrome 121+ 两套并存时标准属性会压过伪元素，故以 @supports 隔离 */
+@supports not (selector(::-webkit-scrollbar)) {
+    * { scrollbar-width: thin; scrollbar-color: var(--ch-scroll-thumb) transparent; }
+}
+#layout { display: flex; height: 100vh; }
+
+/* ── 窄侧栏 ── */
+#sidebar { width: 56px; background: var(--ch-bg-panel); border-right: 1px solid var(--ch-line); display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px; }
+#sidebar button { width: 44px; height: 44px; background: transparent; border: none; color: var(--ch-fg-weak); font-size: var(--ch-fs-strong); cursor: pointer; border-radius: 6px; font-family: inherit; }
+#sidebar button:hover { background: var(--ch-bg-hover); color: var(--ch-fg); }
+#sidebar button.active { background: var(--ch-bg-accent); color: var(--ch-fg-inverse); }
+/* 当前用户项（用户态）——侧栏首项，显示当前用户；双击开弹层；名字长时自动换行 */
+#sidebar button.sidebar-user { font-size: var(--ch-fs-tag); line-height: 1.05; word-break: break-all; padding: 2px; color: var(--ch-identity); border: 1px solid var(--ch-line); margin-bottom: 2px; }
+#sidebar button.sidebar-user:hover { border-color: var(--ch-bg-accent); }
+
+/* ── 主区 ── */
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.tab { display: none; flex: 1; flex-direction: column; min-height: 0; }
+.tab.active { display: flex; }
+h2 { font-size: var(--ch-fs-strong); color: var(--ch-title); margin: 10px 12px 6px 12px; font-weight: normal; letter-spacing: 1px; }
+
+/* ── 状态区 ── */
+#meta { padding: 10px 12px 6px 12px; color: var(--ch-fg-muted); font-size: var(--ch-fs-strong); border-bottom: 1px solid var(--ch-line-faint); }
+#meta .hl { color: var(--ch-info); }
+#stateScroll { flex: 1; overflow-y: auto; padding: 8px 12px 20px 12px; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.cat-card { position: relative; overflow: hidden; border: 1px solid var(--ch-line); border-radius: 6px; padding: 10px; background: var(--ch-bg-panel); display: flex; flex-direction: column; }
+/* 运行中底图（A298）——从下往上的绿色渐变 + 提亮描边；色值全走令牌，浓淡由层 opacity 控制 */
+.cat-card.is-running::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--ch-ok); opacity: 0.35; pointer-events: none; }
+.cat-card.is-running::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 65%; background: linear-gradient(to top, var(--ch-ok) 0%, transparent 100%); opacity: 0.13; pointer-events: none; }
+/* 无会话提示（A298）——真停后会话态参数不可得，参数行整体收起，此处给一句说明 */
+.cat-foot-hint { color: var(--ch-fg-faint); font-size: var(--ch-fs-sub); margin-top: 2px; }
+.cat-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cat-name { color: var(--ch-identity); font-size: var(--ch-fs-title); font-weight: bold; }
+.cat-id { color: var(--ch-fg-weak); font-size: var(--ch-fs-body); }
+.cat-type { color: var(--ch-fg-weak); font-size: var(--ch-fs-body); background: var(--ch-bg-raised); border: 1px solid var(--ch-line); border-radius: 3px; padding: 1px 5px; }
+.cat-faulted { color: var(--ch-err); font-size: var(--ch-fs-strong); }
+.cat-states { color: var(--ch-fg-strong); font-size: var(--ch-fs-strong); margin-bottom: 6px; }
+.cat-desc { color: var(--ch-title); font-size: var(--ch-fs-strong); margin-bottom: 6px; word-break: break-all; background: var(--ch-desc-bg); border: 1px solid var(--ch-desc-line); border-left: 3px solid var(--ch-title); border-radius: 4px; padding: 4px 8px; }
+.cat-row { font-size: var(--ch-fs-body); color: var(--ch-fg-muted); margin-top: 2px; word-break: break-all; }
+.cat-row .k { color: var(--ch-ok-weak); }
+
+/* ── 多猫管理卡（A223——List→Card 自然排布 + 分组容器）──
+   网格 minmax(300px,1fr)：卡片宽度随容器自适应、同行等高；分组容器现全落默认组（A224 接会话 type 标签分区） */
+.cat-grid-manage { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.cat-grid-manage .cat-card { transition: border-color 0.15s ease-in-out, background-color 0.15s ease-in-out; }
+.cat-grid-manage .cat-card:hover { background: var(--ch-bg-raised); border-color: var(--ch-bg-accent); }
+.cat-group { margin-bottom: 16px; }
+.cat-group-title { color: var(--ch-title); font-size: var(--ch-fs-strong); margin: 2px 0 8px 2px; letter-spacing: 1px; }
+.cat-grid-manage .cat-head { flex-wrap: wrap; }
+.cat-grid-manage .cat-name { white-space: nowrap; }
+.cat-grid-manage .cat-id { white-space: nowrap; }
+/* 运行态——右：当前七态名（仅运行中显示）+ 圆点（绿=运行 / 灰=停；A225） */
+.cat-status { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.cat-runstate { font-size: var(--ch-fs-sub); color: var(--ch-fg-weak); white-space: nowrap; }
+.cat-runstate.link { color: var(--ch-state-link); }
+.cat-runstate.wait { color: var(--ch-state-wait); }
+.cat-runstate.think { color: var(--ch-state-think); }
+.cat-runstate.tool { color: var(--ch-state-tool); }
+.cat-runstate.run { color: var(--ch-state-run); }
+.cat-runstate.reply { color: var(--ch-state-reply); }
+.cat-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ch-fg-faint); flex: none; }
+.cat-dot.on { background: var(--ch-ok); }
+.cat-ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: calc(10px + var(--ch-fs-body) / 2); }
+.cat-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--ch-fs-body); color: var(--ch-fg-muted); margin-top: 4px; }
+.cat-port { color: var(--ch-fg-weak); }
+.cat-foot { font-size: var(--ch-fs-body); color: var(--ch-fg-weak); margin-top: 4px; }
+.cat-foot-line { margin-top: 2px; }
+.cat-foot .ci-num { color: var(--ch-chat-ai-fg); }
+.cat-foot .ci-rate { color: var(--ch-state-all); }
+.cat-foot .ci-hit { color: var(--ch-state-run); font-size: calc(1em + 1px); }
+.cat-foot .ci-miss { color: var(--ch-state-think); font-size: calc(1em + 1px); }
+.cat-foot .ci-down { color: var(--ch-err); font-size: calc(1em + 1px); }
+.cat-foot .num-frac { font-style: normal; color: var(--ch-fg-weak); font-size: calc(1em - 1px); }
+.cat-ops .btn-mini + .btn-mini { margin-left: 0; }
+.sen-on { color: var(--ch-ok); }
+.sen-off { color: var(--ch-fg-faint); }
+.wire-busy { color: var(--ch-warn); }
+.wire-timeout { color: var(--ch-err); }
+.oa-line { font-size: var(--ch-fs-strong); color: var(--ch-structure); padding: 4px 12px 0 12px; }
+.box-table { width: 100%; border-collapse: collapse; font-size: var(--ch-fs-body); }
+.box-table th { text-align: left; color: var(--ch-fg-weak); font-weight: normal; padding: 3px 6px; border-bottom: 1px solid var(--ch-line-soft); }
+.box-table td { padding: 3px 6px; border-bottom: 1px solid var(--ch-line-faint); word-break: break-all; vertical-align: top; }
+.box-key { color: var(--ch-info); }
+.box-val { color: var(--ch-fg-strong); }
+.box-tag { color: var(--ch-fg-weak); font-size: var(--ch-fs-sub); }
+.cfg-note { color: var(--ch-fg-faint); font-size: var(--ch-fs-sub); margin-top: 2px; }
+
+/* ── Log 区 ── */
+#logbar { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--ch-line-faint); }
+#logFilter { flex: 1; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 5px 8px; font-family: inherit; font-size: var(--ch-fs-strong); }
+#logFilter:focus { outline: none; border-color: var(--ch-focus); }
+#logRefresh { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 5px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-strong); }
+#logRefresh:hover { background: var(--ch-bg-hover); }
+#logevents { flex: 1; overflow-y: auto; padding: 6px 12px; font-size: var(--ch-fs-body); line-height: 1.7; }
+.lg { color: var(--ch-fg-muted); }
+.lg-error { color: var(--ch-err); }
+.lg-warn { color: var(--ch-warn); }
+.lg-cmd { color: var(--ch-info); }
+.lg-llm { color: var(--ch-ok-weak); }
+.lg-filtered { display: none; }
+#logcmd { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--ch-line-faint); }
+#cmdInput { flex: 1; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 6px 8px; font-family: inherit; font-size: var(--ch-fs-strong); }
+#cmdInput:focus { outline: none; border-color: var(--ch-focus); }
+#cmdBtn { background: var(--ch-bg-accent); border: none; color: var(--ch-fg-inverse); padding: 6px 14px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-strong); }
+#cmdResult { font-size: var(--ch-fs-body); color: var(--ch-ok); padding: 0 12px 6px 12px; }
+
+/* ── 原始区 ── */
+#rawbar { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--ch-line-faint); align-items: center; }
+#rawPause { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-strong); }
+#rawPause:hover { background: var(--ch-bg-hover); }
+#rawPause.paused { color: var(--ch-warn); border-color: var(--ch-fg-weak); }
+#rawJson { flex: 1; overflow: auto; padding: 10px 12px; font-size: var(--ch-fs-body); color: var(--ch-fg-muted); white-space: pre; }
+
+/* ── 对话区样式已迁移 chat.css（F2.1 主面板纯管理面——2026-09-11 清理冗余）── */
+
+/* ── 会话状态（外观层 v2——Majordomo + 多猫四相环预览）── */
+.session-list { padding: 0 12px 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.session-card { border: 1px solid var(--ch-line); border-radius: 6px; padding: 8px 10px; background: var(--ch-bg-panel); cursor: pointer; }
+.session-card:hover { background: var(--ch-bg-hover); border-color: var(--ch-line-strong); }
+.session-head { display: flex; align-items: center; gap: 8px; }
+.session-name { color: var(--ch-info); font-size: var(--ch-fs-strong); font-weight: bold; }
+.session-badge { font-size: var(--ch-fs-sub); padding: 2px 8px; border-radius: 8px; }
+.ph-Idle { background: var(--ch-phase-idle-bg); color: var(--ch-phase-idle-fg); }
+.ph-LlmRunning { background: var(--ch-phase-llm-bg); color: var(--ch-fg-inverse); }
+.ph-ToolBatchRunning { background: var(--ch-phase-tool-bg); color: var(--ch-bg-page); }
+.ph-Done { background: var(--ch-phase-done-bg); color: var(--ch-bg-page); }
+.session-note { color: var(--ch-warn); font-size: var(--ch-fs-sub); }
+.session-info { color: var(--ch-fg-weak); font-size: var(--ch-fs-body); margin-top: 3px; }
+.session-empty { color: var(--ch-fg-faint); font-size: var(--ch-fs-body); padding: 4px 12px; }
+
+/* ── 多猫行会话状态列（2026-10-01 会话状态下沉主面板——两行：徽标行 + 参数 / 前文 tokens 行）── */
+.cat-state { display: flex; flex-direction: column; gap: 3px; }
+.cat-state-head { display: flex; align-items: center; gap: 6px; }
+.cat-state-info { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.cat-state-run { color: var(--ch-ok); font-size: var(--ch-fs-sub); }
+.cat-state-idle { color: var(--ch-fg-weak); font-size: var(--ch-fs-sub); }
+
+/* ── 表格面板兼并上游猫卡特性（2026-10-13——卡片化不采纳，特性并入表格）──
+   命中率行 / 数字分片 / 分组标题行 / Type 标签：口径与卡片面（.cat-foot）同源，作用域换到表格单元格 */
+.cat-state-rate { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.cat-state-info .ci-num, .cat-state-rate .ci-num { color: var(--ch-chat-ai-fg); }
+.cat-state-rate .ci-rate { color: var(--ch-state-all); }
+.cat-state-rate .ci-hit { color: var(--ch-state-run); font-size: calc(1em + 1px); }
+.cat-state-rate .ci-miss { color: var(--ch-state-think); font-size: calc(1em + 1px); }
+.cat-state-rate .ci-down { color: var(--ch-err); font-size: calc(1em + 1px); }
+.cat-state-info .num-frac, .cat-state-rate .num-frac { font-style: normal; color: var(--ch-fg-weak); font-size: calc(1em - 1px); }
+.cat-group-row td { color: var(--ch-title); font-size: var(--ch-fs-strong); letter-spacing: 1px; padding-top: 10px; border-bottom: 1px solid var(--ch-line-soft); }
+.cat-type-tag { color: var(--ch-fg-weak); font-size: var(--ch-fs-sub); background: var(--ch-bg-raised); border: 1px solid var(--ch-line); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+
+/* ── 会话详情弹层（会话状态卡点击——上一条输入 / 预设动作 / 会话留档）── */
+.cd-status { color: var(--ch-fg-weak); font-size: var(--ch-fs-body); padding-bottom: 6px; border-bottom: 1px solid var(--ch-line-faint); margin-bottom: 8px; }
+.cd-block { border: 1px solid var(--ch-line); border-radius: 6px; background: var(--ch-bg-raised); margin-bottom: 8px; }
+.cd-block-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--ch-info); font-size: var(--ch-fs-body); font-weight: bold; border-bottom: 1px solid var(--ch-line-faint); }
+.cd-block-meta { color: var(--ch-fg-faint); font-size: var(--ch-fs-tag); font-weight: normal; }
+.cd-block > .cd-block-meta { display: block; padding: 6px 10px 0 10px; }
+.cd-block-body { padding: 8px 10px; color: var(--ch-fg-strong); font-size: var(--ch-fs-body); white-space: pre-wrap; word-break: break-word; }
+.cd-empty { color: var(--ch-fg-faint); }
+.cd-pre { margin: 0; padding: 8px 10px; color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+
+/* ── 工具注册表（外观层 v2——按组分类 chips）── */
+#toolreg { padding: 0 12px 8px 12px; }
+.tool-group { margin-bottom: 6px; }
+.tool-group-name { color: var(--ch-ok-weak); font-size: var(--ch-fs-body); margin-right: 6px; }
+.tool-chip { display: inline-block; font-size: var(--ch-fs-sub); color: var(--ch-fg-strong); background: var(--ch-bg-raised); border: 1px solid var(--ch-line); border-radius: 8px; padding: 1px 7px; margin: 2px 3px 0 0; }
+
+/* ── 盒子截面（外观层 v2——分组折叠 + 类型着色）── */
+#boxes { padding: 0 12px 20px 12px; }
+.box-group { margin-bottom: 6px; }
+.box-group-head { font-size: var(--ch-fs-body); color: var(--ch-structure); cursor: pointer; padding: 3px 6px; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); border-radius: 4px; user-select: none; margin-top: 4px; }
+.box-group-head:hover { background: var(--ch-bg-hover); }
+.box-item { font-size: var(--ch-fs-body); padding: 2px 6px 2px 14px; word-break: break-all; }
+.box-bool-on { color: var(--ch-ok); }
+.box-bool-off { color: var(--ch-fg-faint); }
+.box-val-b { color: var(--ch-ok); font-weight: bold; }
+.box-val-n { color: var(--ch-number); }
+.box-val-s { color: var(--ch-fg-strong); }
+.box-val-o { color: var(--ch-identity); }
+
+/* ── 表格内动态控件（P20-P3-10——原 inline style 类化；等价替换：同值同名，按钮间距用相邻兄弟选择器） ── */
+.btn-mini { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 3px 8px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+.btn-mini + .btn-mini { margin-left: 4px; }
+.btn-mini.danger { color: var(--ch-err); }
+.btn-mini.accent { color: var(--ch-warn); }
+.btn-mini.info { color: var(--ch-ok); }
+.btn-mini.primary { background: var(--ch-bg-accent); border: none; color: var(--ch-fg-inverse); }
+.btn-mini.tight { padding: 2px 8px; }
+.input-mini { background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 3px 6px; font-family: inherit; font-size: var(--ch-fs-tag); }
+.input-mini.text { color: var(--ch-fg-strong); }
+.input-mini.ro { color: var(--ch-fg-muted); background: var(--ch-bg-hover); cursor: not-allowed; }
+
+/* ── 多猫表窄屏适配（2026-11-04 · Rushiera 定）——一猫两行 ──
+   动机：单行 9 列在窄屏被挤（状态名折行 / 白名单换行 / 最右「操作」列被切）。
+   口径：宽屏仍是单行表格；窄屏（≤1360px）一只猫拆两行——上行=主信息（状态 / 名称 / API / 思考强度），
+   下行=次要信息（白名单 / 工具 / 前文 / 端口 / 操作）。表头隐藏，格内标签走 data-label 伪元素。 */
+@media (max-width: 1360px) {
+    #catsTable { display: block; width: 100%; }
+    #catsTable thead { display: none; }
+    #catsTable tbody { display: block; }
+    #catsTable tbody tr[data-cat] { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px 8px; padding: 8px; margin-bottom: 8px; border: 1px solid var(--ch-line); border-radius: 6px; background: var(--ch-bg-panel); }
+    #catsTable tbody tr.cat-group-row { display: block; padding: 0; border: none; background: transparent; }
+    #catsTable tbody tr[data-cat] td { display: block; border: none; padding: 1px 0; word-break: break-word; }
+    /* 上行——主信息 */
+    #catsTable tbody tr[data-cat] td:nth-child(1) { grid-column: span 2; grid-row: 1; }
+    #catsTable tbody tr[data-cat] td:nth-child(2) { grid-column: span 1; grid-row: 1; }
+    #catsTable tbody tr[data-cat] td:nth-child(3) { grid-column: span 1; grid-row: 1; }
+    #catsTable tbody tr[data-cat] td:nth-child(4) { grid-column: span 2; grid-row: 1; }
+    /* 下行——次要信息 */
+    #catsTable tbody tr[data-cat] td:nth-child(5) { grid-column: span 2; grid-row: 2; }
+    #catsTable tbody tr[data-cat] td:nth-child(6) { grid-column: span 1; grid-row: 2; }
+    #catsTable tbody tr[data-cat] td:nth-child(7) { grid-column: span 1; grid-row: 2; }
+    #catsTable tbody tr[data-cat] td:nth-child(8) { grid-column: span 1; grid-row: 2; }
+    #catsTable tbody tr[data-cat] td:nth-child(9) { grid-column: span 1; grid-row: 2; }
+    /* 格内标签（伪元素——文本不进 DOM，textContent 不受影响） */
+    #catsTable tbody tr[data-cat] td[data-label]::before { content: attr(data-label) '：'; color: var(--ch-fg-faint); font-size: var(--ch-fs-tag); }
+    /* 状态格不加标签（自带徽标与参数行）；工具 / 前文 / 端口 / 操作紧凑排布 */
+    #catsTable tbody tr[data-cat] td:nth-child(6),
+    #catsTable tbody tr[data-cat] td:nth-child(7),
+    #catsTable tbody tr[data-cat] td:nth-child(8) { display: flex; align-items: center; gap: 4px; }
+    #catsTable tbody tr[data-cat] td:nth-child(9) { white-space: normal; }
+}
+
+/* ── API 池默认 / 备用列（2026-10-01 默认列轮——紫星=当前默认 / 灰星=非默认；备用轮——绿菱=当前备用）── */
+.api-star-on { color: var(--ch-identity); }
+.api-star-off { color: var(--ch-fg-weak); }
+.api-def-now { color: var(--ch-fg-weak); margin-left: 4px; }
+.api-backup-on { color: var(--ch-ok); margin-left: 4px; }
+
+/* ── 配置区大项（收起 / 展开——头部恒显一行：标题 + 说明；正文随 collapsed 隐藏）── */
+.cfg-sec { margin-bottom: 12px; }
+.cfg-sec-head { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; padding: 6px 8px; background: var(--ch-bg-elevated); border: 1px solid var(--ch-line); border-radius: 4px; }
+.cfg-sec-head:hover { background: var(--ch-bg-hover); }
+.cfg-sec > .cfg-sec-head + * { margin-top: 6px; }
+.cfg-sec-mark { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.cfg-sec-title { color: var(--ch-title); font-size: var(--ch-fs-strong); white-space: nowrap; }
+.cfg-sec-title-ok { color: var(--ch-ok); }
+.cfg-sec-title-err { color: var(--ch-err); }
+.cfg-sec-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+/* 🔴 !important——正文行带 inline display（display:flex / block），普通规则被内联压过 → 收起态压不住 */
+.cfg-sec.collapsed > *:not(.cfg-sec-head) { display: none !important; }
+.cfg-hint { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); margin-bottom: 6px; }
+
+/* ── 新猫默认模板（顶部自动保存提示条；两列网格：左列自上而下「默认受控根」+「默认加载包和前文」+「默认人设」，右列「默认工具」跨三行；底部横条=刷新 + 回执）── */
+.tpl-autosave { margin-top: 8px; font-size: var(--ch-fs-tag); color: var(--ch-fg-weak); background: var(--ch-bg-elevated); border: 1px dashed var(--ch-line); border-radius: 4px; padding: 5px 8px; }
+.tpl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin-top: 8px; align-items: start; }
+.tpl-cols > .cfg-sec { margin-bottom: 0; }
+.tpl-cols > [data-cfg="tpl-roots"] { grid-column: 1; grid-row: 1; }
+.tpl-cols > [data-cfg="tpl-packs"] { grid-column: 1; grid-row: 2; }
+.tpl-cols > [data-cfg="tpl-persona"] { grid-column: 1; grid-row: 3; }
+.tpl-cols > [data-cfg="tpl-tools"] { grid-column: 2; grid-row: 1 / span 3; }
+/* 区块级全选勾选框——标题行最左；点击不触发折叠（wireBlockSelect 已 stopPropagation） */
+.cfg-sec-cb { flex: none; margin: 0; cursor: pointer; }
+/* 跟随默认模板小按钮——点亮=跟随（模板改动自动同步；生效仍为新会话） */
+.btn-mini.follow-on { background: var(--ch-bg-accent); color: var(--ch-fg-inverse); border-color: var(--ch-bg-accent); }
+.tpl-savebar { display: flex; gap: 6px; align-items: center; margin-top: 10px; border-top: 1px solid var(--ch-line); padding-top: 8px; }
+/* A127 执行序徽标——配置页工具勾选项（与对话页 .chat-order 同口径：显示宿主 order 表裁决的层级） */
+.tool-order { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: var(--ch-fs-tag); color: var(--ch-fg-weak); background: var(--ch-bg-hover); }
+
+/* A253 依赖页签按钮——对齐既有规范（与 chat 页 #chatNew / #chatRefresh 同款，2026-10-16 莎定） */
+#depsRefresh, #llmProbeBtn { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+#depsRefresh:hover, #llmProbeBtn:hover { background: var(--ch-bg-hover); }
+
+/* A254 资源页签按钮——与依赖页签同款（2026-10-16） */
+#resPause { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+#resPause:hover { background: var(--ch-bg-hover); }
+
+/* A254 资源页滚动——内容超出即滚（与 #stateScroll 同范式，2026-10-16） */
+#resScroll { flex: 1; overflow-y: auto; padding: 8px 12px 20px 12px; }
+
+/* A260 启动健康区——降级清单卡片 */
+#bootbar {
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--ch-line-faint);
+    align-items: center;
+}
+#bootScroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 12px;
+}
+.boot-item {
+    border: 1px solid var(--ch-line-faint);
+    border-left: 3px solid var(--ch-warn);
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: var(--ch-bg-raised);
+}
+.boot-head {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    margin-bottom: 4px;
+}
+.boot-code {
+    color: var(--ch-warn);
+    font-weight: 600;
+    font-size: var(--ch-fs-body);
+}
+.boot-ability {
+    color: var(--ch-fg-weak);
+    font-size: var(--ch-fs-tag);
+}
+.boot-detail {
+    color: var(--ch-fg);
+    font-size: var(--ch-fs-sub);
+    word-break: break-all;
+}
+.boot-fix {
+    color: var(--ch-ok);
+    font-size: var(--ch-fs-tag);
+    margin-top: 4px;
+}
+﻿
+/* ── 侧栏分组标签（参考 apis 壳 glabel，2026-11-30）── */
+.nav-glabel { padding: 10px 12px 2px 12px; color: var(--ch-fg-faint); font-size: var(--ch-fs-sub); letter-spacing: 2px; user-select: none; }
+
+/* ── 配置分组导航（chips，参考 apis 壳 nav 分组，2026-11-30）── */
+.cfg-nav { display: flex; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--ch-line-faint); flex-wrap: wrap; align-items: center; }
+.cfg-nav .chip { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 3px 10px; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+.cfg-nav .chip:hover { border-color: var(--ch-bg-accent); }
+.cfg-nav .chip.on { border-color: var(--ch-bg-accent); color: var(--ch-ok); }
+.cfg-nav .chip .n { color: var(--ch-fg-faint); margin-left: 4px; }
+
+
+
+/* 配置表分段标题行（按 key 前缀分段） */
+#configTable tr.cfg-keyrow td { background: var(--ch-bg-raised); color: var(--ch-title); font-size: var(--ch-fs-tag); letter-spacing: 1px; padding: 4px 6px; border-bottom: 1px solid var(--ch-line-soft); }
+﻿/* 修正（2026-11-30）——卡片容器网格：cat-grid-manage 原设计是 .cat-grid 的修饰类，卡片视图单独用时需自带 display:grid */
+.cats-cards .cat-grid-manage { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+/* 修正（2026-11-30）——侧栏窄条（56px）下的分组标签：短词居中、不换行、小字 */
+.nav-glabel { white-space: nowrap; text-align: center; padding: 8px 0 2px 0; letter-spacing: 0; font-size: 10px; }
+﻿
+/* 卡片视图网格（2026-11-30 重发——上一条同名规则的选择器被行内 BOM 粘连而失效，本条以独立行开头；BOM 落单独行时无害） */
+.cats-cards .cat-grid-manage { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }

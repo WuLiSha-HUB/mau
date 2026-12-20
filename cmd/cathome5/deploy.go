@@ -271,15 +271,18 @@ func (r *deployRun) prepare() error {
 	return nil
 }
 
-// resolveProductSource 产物源解析——显式 flag > 运行区现有（沿用）> 报错。
+// resolveProductSource 产物源解析——显式 flag > 仓内源（html：<repo>/host/html）> 运行区现有（沿用）> 报错。
 //
-// 顺序理由：仓库当前不自持 html / corpus / Bricks / config 源（2026-11-14 实测仓库根无这四个目录，
-// `mau/bricks` 是 Go 包不是积木源），运行区那份就是唯一真相；沿用它是保真——
-// 运行区里手改过的前端（如 chat/blocks/text.js）不会被一个空源顶掉。
+// 顺序理由：html 仓内自持（G18 · 2026-12-20 入 host/html）——源在 git 里可评审，运行区不再当源。
+// corpus / Bricks / config 仓库不自持（2026-11-14 实测；`mau/bricks` 是 Go 包不是积木源），
+// 运行区那份就是唯一真相；沿用它是保真——运行区里手改过的产物不会被一个空源顶掉。
 // 显式 flag 仍可覆盖：跨机部署 / 从别处取源 / 想把运行区当基线重建时用。
 func (r *deployRun) resolveProductSource(name, explicit, targetRel string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
+	}
+	if cand := repoProductSource(r.o.Repo, name); cand != "" {
+		return cand, nil
 	}
 	if r.o.Target != "" && targetRel != "" {
 		candidate := filepath.Join(r.o.Target, targetRel)
@@ -289,6 +292,20 @@ func (r *deployRun) resolveProductSource(name, explicit, targetRel string) (stri
 	}
 	return "", fmt.Errorf("源目录缺失（%s）：未给 --%s，运行区 %s 下也没有 %s——显式指定该 flag 或先建运行区",
 		name, strings.ToLower(name), r.o.Target, targetRel)
+}
+
+// repoProductSource 仓内产物源（G18：frontend 源入库）——只有 html 仓内自持（<repo>/host/html）。
+//
+// 空串 = 仓内无此源（回落运行区现有）。corpus / Bricks / config 不在此面（仍以运行区为唯一真相）。
+func repoProductSource(repo, name string) string {
+	if repo == "" || name != "html" {
+		return ""
+	}
+	cand := filepath.Join(repo, "host", "html")
+	if info, err := os.Stat(cand); err == nil && info.IsDir() {
+		return cand
+	}
+	return ""
 }
 
 // resolveCsBridgeSource 桥产物源目录——显式 --csbridge > repo 内产物 > 运行区现有（沿用）。
@@ -1226,8 +1243,8 @@ func runDeploy(args []string) int {
 	o := deployOptions{
 		Target: defaultDeployTarget(),
 		Repo:   resolveRepoRoot(),
-		// 产物源缺省全部留空——prepare 按「显式 flag > 运行区现有」解析（见 resolveProductSource）：
-		// 仓库当前不自持 html / corpus / Bricks / config 源，运行区那份就是唯一真相（2026-11-14 实测）。
+		// 产物源缺省全部留空——prepare 按「显式 flag > 仓内源（html：host/html）> 运行区现有」解析（见 resolveProductSource）：
+		// html 仓内自持（G18）；corpus / Bricks / config 仓库不自持，运行区那份就是唯一真相（2026-11-14 实测）。
 		ProbeTimeout: 30,
 	}
 	registerDeployFlags(fs, &o)
@@ -1298,7 +1315,7 @@ func registerDeployFlags(fs *flag.FlagSet, o *deployOptions) {
 	fs.StringVar(&o.Repo, "repo", o.Repo, "施工仓根（go 构建与测试的 cwd；默认 CAT5_REPO > exe/cwd 向上 go.mod）")
 	fs.StringVar(&o.Version, "version", "", "版本覆盖（空 = 读 <repo>/version.txt）")
 	fs.StringVar(&o.Staging, "staging", "", "暂存区（空 = <target>_staging）")
-	fs.StringVar(&o.HTML, "html", o.HTML, "前端源目录（空 = 沿用运行区现有 html/）")
+	fs.StringVar(&o.HTML, "html", o.HTML, "前端源目录（空 = <repo>/host/html 有则用，否则沿用运行区现有 html/）")
 	fs.StringVar(&o.Corpus, "corpus", o.Corpus, "语料源目录（空 = 沿用运行区现有 corpus/ch4）")
 	fs.StringVar(&o.Bricks, "bricks", o.Bricks, "积木源目录（空 = 沿用运行区现有 Bricks/）")
 	fs.StringVar(&o.ConfigSrc, "config", o.ConfigSrc, "配置模板源目录（空 = 沿用运行区现有 config/）")

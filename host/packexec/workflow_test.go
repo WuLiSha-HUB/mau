@@ -3,6 +3,7 @@ package packexec
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // workflowTestExecutor 建一个 workflow 测试执行器（无 node 时跳过）。
@@ -60,21 +61,66 @@ func TestWorkflowSchema(t *testing.T) {
 	}
 }
 
-// TestWorkflowClaudeCode 验证 claude-code Workflow 的 export const meta 脚本形态。
+// TestWorkflowClaudeCode 验证 claude-code Workflow 的 export const meta 脚本形态
+// （恒后台语义：立即回 task id + 完成经 Notify 发 <task-notification>）。
 func TestWorkflowClaudeCode(t *testing.T) {
-	ex := workflowTestExecutor(t, "claude-code", func(prompt string) string { return "sub:" + prompt })
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	notes := make(chan string, 4)
+	ex := New(Config{
+		Pack:     "claude-code",
+		Base:     t.TempDir(),
+		Subagent: func(prompt string) string { return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
 	args := `{"script":"export const meta = { name: 'demo-flow', description: 'demo' };\nconst a = await agent('ping');\nreturn [a];"}`
 	out, ok := ex.Exec("Workflow", args)
 	if !ok {
 		t.Fatalf("Workflow 未被识别")
 	}
-	for _, want := range []string{
-		`Workflow "demo-flow" completed (1 agent).`,
-		`"sub:ping"`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("结果缺少 %q\n%s", want, out)
+	if !strings.Contains(out, "started in background") || !strings.Contains(out, "task id: wf_") {
+		t.Fatalf("应按客户端语义返回后台 task id: %s", out)
+	}
+	select {
+	case note := <-notes:
+		for _, want := range []string{`<task-notification>`, `Workflow "demo-flow" completed (1 agent).`, `"sub:ping"`} {
+			if !strings.Contains(note, want) {
+				t.Fatalf("完成通知缺少 %q\n%s", want, note)
+			}
 		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("未收到后台 workflow 完成通知")
+	}
+}
+
+// TestWorkflowDSHBackground dsh run_in_background=true → 立即回 job id；job_output 取结果；job_list 列出。
+func TestWorkflowDSHBackground(t *testing.T) {
+	ex := workflowTestExecutor(t, "dsh", func(prompt string) string { return "sub:" + prompt })
+	args := `{"run_in_background":true,"meta":{"name":"bg1","description":"d"},"script":"const a = await agent('x'); return {a};"}`
+	out, ok := ex.Exec("workflow", args)
+	if !ok {
+		t.Fatalf("workflow 未被识别")
+	}
+	if !strings.Contains(out, "started in background") || !strings.Contains(out, "job 1") {
+		t.Fatalf("应返回后台 job id: %s", out)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		o, _ := ex.Exec("job_output", `{"job_id":"1","wait":true,"timeout_ms":2000}`)
+		if strings.Contains(o, `completed (`) {
+			if !strings.Contains(o, `workflow "bg1" completed (1 agent).`) || !strings.Contains(o, `"sub:x"`) {
+				t.Fatalf("job 输出应含结果文本: %s", o)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("等待后台 workflow 超时: %s", o)
+		}
+	}
+	list, _ := ex.Exec("job_list", `{}`)
+	if !strings.Contains(list, "workflow (dsh)") || !strings.Contains(list, "completed") {
+		t.Fatalf("job_list 应列出已完成的 workflow job: %s", list)
 	}
 }
 

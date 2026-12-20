@@ -1,0 +1,438 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Cat Chat</title>
+    <link rel="icon" href="/favicon.ico?v=__V__">
+    <link rel="stylesheet" href="css/tokens.css?v=__V__">
+    <link rel="stylesheet" href="css/chat.css?v=__V__">
+    <!-- 嵌入模式（`?embed=1`）——被外部面板当只读映射内嵌时隐藏输入区：
+         输入框 / 输入·流式切换 / 停止·继续·发送动作列 / Note·定时按钮行一并收起，
+         对话区 / 状态区 / 桌宠 / 滚动带照常渲染。不带该参数时行为零变化。
+         调用方 → `WorkSpace:QQBotB/app/ui/views/navigator.js` 的 `catUrlOf`（猫会话卡）。 -->
+    <style>
+        html.chat-embed #chatinput { display: none !important; }
+    </style>
+    <script>
+        (function () {
+            try {
+                if ((new URLSearchParams(location.search || '')).get('embed') === '1') {
+                    document.documentElement.classList.add('chat-embed');
+                }
+            } catch (e) {
+                if (typeof console !== 'undefined' && console.warn) {
+                    console.warn('嵌入模式：地址参数解析失败，按普通页面渲染', e);
+                }
+            }
+        })();
+    </script>
+</head>
+<body>
+    <!-- ═══ 顶部栏 ═══ -->
+    <div id="chatbar">
+        <span class="sid" id="chatTitle">—</span>
+        <span id="chatInfo">—</span>
+        <span style="flex:1"></span>
+        <!-- 思考强度标签（js/chat/effort.js）——本猫 reasoningEffort 覆盖；点击纯三档轮换 low → high → max → low（覆盖档恰等于全局设置时，标签标「· 跟随全局」） -->
+        <span id="chatEffort" title="思考强度——点击轮换：low → high → max → low；覆盖档与全局设置相同时标签标「· 跟随全局」">思考 —</span>
+        <!-- 端点角色标签（js/chat/apirole.js）——左 80% 点击对调主要 / 备用；右 20%（括号右侧小三角）展开模型下拉（单选；仅本会话页有效） -->
+        <span id="chatApiRole" title="当前生效端点——左段点击对调主要 / 备用；右段小三角展开模型下拉（仅本会话页有效，不改设置）"><span class="apirole-main">API —</span><span class="apirole-caret" title="模型下拉（仅本会话页有效）">▾</span></span>
+        <span id="uiVer" data-version title="前端版本——每次 Vitest 自动递增 + 最后更新时间">UI v?</span>
+        <button id="chatNew" title="新会话（session.new——清前文并重新注入）">新会话</button>
+        <button id="chatRefresh" title="刷新——重建界面气泡（纯前端）">刷新</button>
+    </div>
+
+    <!-- 前文弹层（js/chat/ctx.js）——信息位整行点击开的小窗口；四视图：按条（list）/ 按 tokens（tokens）/ 关键信息（key）/ 完整前文（full） -->
+    <div id="ctxPopover" class="ctx-popover" style="display:none">
+        <div class="ctx-head">
+            <span id="ctxTitle">前文条目</span>
+            <span id="ctxMeta"></span>
+            <span style="flex:1"></span>
+            <span id="ctxModeList" class="ctx-mode" title="按条目顺序显示前文">按条</span>
+            <span id="ctxModeTokens" class="ctx-mode" title="按字符规模显示前文分布（估算口径）">按 tokens</span>
+            <span id="ctxModeKey" class="ctx-mode" title="本次会话关键信息——加载报告 / 用户消息 / 正式回复 / 轮结算">关键信息</span>
+            <span id="ctxModeFull" class="ctx-mode" title="本次会话完整前文——送入 LLM 的全量消息（留档文本剥离修饰后还原）">完整前文</span>
+            <button id="ctxRefresh" title="刷新——①确保完整前文采集就绪（端点读取前强制采集）②重建会话页面（断开重连 → 服务端重推全量帧）；关闭走 Esc / 点弹层外">⟳</button>
+        </div>
+        <div id="ctxList" class="ctx-list"></div>
+    </div>
+
+    <!-- ═══ 持久区——对话区（契约 §12.2 ②：每块对应一个气泡渲染函数） ═══ -->
+    <div id="chatMsgs"></div>
+    <!-- 重组型视图容器（视图模式 rebuild 类：台账 / 轮览 / 改动 / 统计 / 文本流）——
+         与 #chatMsgs 互斥（body.vm-alt 切换）；内容由 input.js 从块索引重建，视觉语言见 chat.css .vx-* -->
+    <div id="chatViewAlt"></div>
+    <!-- 自绘滚动带（js/chat/fx/scroll.js · design-ch4-frontend-scroll）——IDE 风格滚动带：视口指示块 + 消息刻度 + 点击跳转 + 拖拽；
+         原生滚动条已隐藏；几何由 JS 按对话区矩形同步 -->
+    <div id="chatScrollBand"><div id="sbScopes"></div><div id="sbThumb"></div><div id="sbTicks"></div></div>
+
+    <!-- 视图模式（2026-11-15 多档）——左预留带顶部，「展开思考」上方：当前模式按钮 + 点击弹出模式面板；
+         模式清单唯一真相源 = input.js 的 VIEW_SPECS（HTML 不重复写）；F5 按 localStorage（`chat.viewMode`）恢复；
+         面板条目按组排布（对话面 / 代码面 / 报告面 / 排查面 / 系统面 / 密度面），1–9 快切最常用九档 -->
+    <div id="chatViewModes" class="ch-viewmodes" title="视图模式——点击打开模式面板（Alt+V）">
+        <span class="ch-vm-cur" id="chatViewCur">全部</span>
+    </div>
+    <div id="chatViewPanel" class="ch-viewpanel" style="display:none">
+        <div class="ch-vp-head">
+            <span>视图模式</span>
+            <span class="ch-vp-key">1–9 快切 · Esc 关</span>
+        </div>
+        <div class="ch-vp-list" id="chatViewList"></div>
+    </div>
+
+    <!-- Think 折叠开关（2026-11-15）——小号文字按钮，叠在视图模式按钮下方；点击原地换字「展开思考 ⇄ 折叠思考」；
+         默认「展开思考」（取消默认折叠）；切「折叠思考」= 全部 Think 块走压缩档（点一下全局生效，单块点头行仍可单独切）；
+         F5 重建按 localStorage（`chat.thinkCollapse`）恢复上次态（input.js 浏览态留存） -->
+    <div id="chatThinkToggle" class="ch-thinkfold" title="切换：Think 块默认展开 / 默认折叠（全局；单块点头行仍可单独切）">
+        <span id="chatThinkLabel">展开思考</span>
+    </div>
+
+    <!-- ═══ 工具包按钮（2026-12-19）——左预留带第三枚（视图模式 → 展开思考 正下方）：
+         显示当前工具包（mau 模式 / 各家包）；点击弹出工具包面板（mau 模式 + 八家 tools schema 包）；
+         读 GET /api/v1/toolpack?cat=… · 写 POST /api/v1/toolpack（新会话生效）；逻辑归 js/chat/toolpack.js ═══ -->
+    <div id="chatToolPack" class="ch-toolpack" title="工具包——mau 模式（当前默认工具）/ 各家 tools schema 包；点击打开工具包面板">
+        <span id="chatToolPackLabel">工具包 …</span>
+    </div>
+    <div id="chatToolPackPanel" class="ch-viewpanel ch-toolpack-panel" style="display:none">
+        <div class="ch-vp-head">
+            <span>工具包（mau 模式 / 各家 tools schema）</span>
+            <span class="ch-vp-key">点选即存 · 新会话生效</span>
+        </div>
+        <div class="ch-vp-list" id="chatToolPackList"></div>
+        <div class="ch-tp-hint" id="chatToolPackHint">各家只换 tools 声明（不含 system / 计费头 / 身份头）；切换后点顶栏「新会话」生效</div>
+    </div>
+
+    <!-- 跳底按钮（2026-11-15 用户要求）——从 Note 行挪到左预留带，竖排在「展开思考」下方（top 由 input.js coreToggleLayout 写入） -->
+    <button id="chatJumpBottom" title="跳到最下层（回到最新内容）">↓</button>
+
+    <!-- ═══ 插话队列显示区（js/chat/state/pending.js——内核 _pending 队列投影；含指令 / 定时等非前端来源；空表自动隐藏） ═══ -->
+    <div id="chatPendingPanel"></div>
+
+    <!-- ═══ 终端输入条（2026-11-15 v6）——代码 / 代码+工具档专用：屏幕内直接输入（cmd 风格），
+         大输入框整块隐藏（body.vm-cmd）；Enter 发送 / Shift+Enter 换行 / 自动增高；接线归 input.js ═══ -->
+    <div id="chatCmdBar" class="ch-cmdbar">
+        <div class="ch-cmdbar-row">
+            <span class="ch-cmdbar-prompt">❯</span>
+            <textarea id="chatCmdInput" rows="1" placeholder="输入…（Enter 发送；Shift+Enter 换行）"></textarea>
+            <button id="chatCmdStop" class="ch-cmdbar-btn ch-cmdbar-stop" title="停止本轮（cat.pause）" disabled>■</button>
+            <button id="chatCmdSend" class="ch-cmdbar-btn ch-cmdbar-send" title="发送（Enter）">⏎</button>
+        </div>
+    </div>
+
+    <!-- ═══ 输入区 ═══ -->
+    <div id="chatinput" data-live="empty">
+        <!-- Note / 定时 / 跳底 按钮行（绝对定位贴输入区上缘；Note 面板 note.js · 定时面板 delay.js · 跳底在 main.js） -->
+        <div id="noteWrap" class="note-wrap">
+            <div id="notePopover" class="note-popover" style="display:none">
+                <div class="note-popover-head"><span id="noteTitle">Note</span></div>
+                <div id="noteList"></div>
+                <div id="noteAddRow">
+                    <input id="noteAddInput" placeholder="新增任务…（Enter 提交）">
+                    <button id="noteAddBtn">＋</button>
+                    <button id="noteStartBtn" title="把 Note 计划拼接进度推给 LLM 开始执行">开始 Note</button>
+                </div>
+            </div>
+            <div id="noteBubble" class="note-bubble" title="Note 工作进度——点击展开/收起">
+                <span id="noteBubbleText">Note · 空</span>
+            </div>
+            <!-- 延迟指令队列（design-ch4-delay §六）——定时按钮 + 弹层（delay.js） -->
+            <div id="delayWrap" class="delay-wrap">
+                <button id="delayBtn" title="定时指令队列——延迟注入 / 改时刻 / 取消">定时<span id="delayCount"></span></button>
+                <div id="delayPopover" class="delay-popover" style="display:none">
+                    <div class="delay-popover-head"><span id="delayTitle">定时指令队列</span></div>
+                    <div class="delay-sec delay-sec-list">
+                        <div class="delay-sec-head">待触发<span id="delaySecCount"></span></div>
+                        <div id="delayList"></div>
+                    </div>
+                    <div class="delay-sec delay-sec-add">
+                        <div class="delay-sec-head">插入指令</div>
+                        <div id="delayQuickLine">
+                            <div id="delayQuickRow"></div>
+                            <label id="delayLoopLabel" title="循环——每次触发后按相同时长重排（不自动移除）"><input type="checkbox" id="delayLoop">循环</label>
+                        </div>
+                        <div id="delayCustomRow">
+                            <input type="number" id="delayCustomMin" min="1" step="1" placeholder="分钟">
+                            <span class="delay-unit">分钟后</span>
+                            <span id="delayCustomHint" class="delay-hint">= --:--</span>
+                        </div>
+                        <div id="delayAddRow">
+                            <input id="delayText" placeholder="注入内容…（Enter 提交）">
+                            <button id="delayAddBtn" title="按分钟窗口新建（或 Enter 提交）">＋</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="chatImages" class="chat-images"></div>
+        <!-- 文件附件待发区（2026-11-20）——任意类型文件；空则整行消失（与 #chatImages 同款） -->
+        <div id="chatFiles" class="chat-files-pend"></div>
+        <!-- 输入框——输入内容逐键落 localStorage（`chat.draft`）；F5 重建时恢复（早于挂载预填，草稿优先） -->
+        <textarea id="chatSendInput" rows="5" placeholder="输入文本…（Enter 发送；Shift+Enter 换行；可直接粘贴图片）"></textarea>
+        <!-- 临时区切换开关（2026-10-06 莎定：按钮 → 竖向滑块；同日合并为单按钮）——输入框左侧左预留带内，
+             滑块随当前态上下移动：输入态色 = 输入区主色蓝；流式态色 = 统一态色 `--ch-live-color`
+             （挂 `#chatinput` 的 `data-live` 上，由 live.js 写入，映射归 chat.css 令牌——
+             thinksse 黄 / toolrun 军绿 / replysse 米白 / empty 灰；与临时区气泡描边同源）。
+             单标签随态上下移动并改字（输入 / 流式）——点击整体翻转。
+             面板高度 = 输入框实测高度（固定）——由 input.js 切换时写入，空态亦保持同高） -->
+        <!-- 流式统计行（fx/live-stats.js · 契约 §12.8 独立功能面）——切换开关正上方灰色三行读数
+             （line 行数 / char 字符数 / time 段用时）；无活跃流式段即隐藏（不占位）；内容向左展开（左预留带内） -->
+        <div id="chatLiveStats"></div>
+        <div id="chatLiveToggle" class="ch-livetoggle" title="切换：输入区 / 流式区（进行中的思考 · 工具 · 回复流）">
+            <span class="ch-lt-thumb"></span>
+            <span class="ch-lt-label" id="chatLiveLabel">输入</span>
+        </div>
+        <!-- 临时区（契约 §12.2 ③）——与输入框**同区域互斥**（同一列同位，代码切内联 display）：
+             显示时输入框让位、状态投影整体替换；高度固定 = 输入框实测高（空态亦同高）；回车发送自动切回输入态 -->
+        <div id="chatLivePanel" class="chat-live" style="display:none"></div>
+        <!-- 输入区动作列——停止 / 继续 / 发送（竖排同列、同款实心；底色区分语义） -->
+        <div id="chatActions">
+            <button id="chatFileBtn" class="ch-iabtn ch-iabtn-file" title="选文件随消息发送（任意类型；也可拖拽 / 粘贴）">📎</button>
+            <input type="file" id="chatFileInput" multiple style="display:none">
+            <button id="chatPause" class="ch-iabtn ch-iabtn-stop" title="停止本轮（cat.pause——已生成内容保留，前文格式修复）" disabled>停止</button>
+            <button id="chatContinue" class="ch-iabtn ch-iabtn-continue" title="继续——用当前前文直接发一次 LLM 请求（cat.continue：不追加消息，模型续写）" disabled>继续</button>
+            <button id="chatSendBtn" class="ch-iabtn ch-iabtn-send">发送</button>
+        </div>
+    </div>
+
+    <!-- ═══ 状态区——六态计时（契约 §12.2 ① state 段投影） ═══ -->
+    <div id="chatStatus"></div>
+    <!-- 桌宠（纯前端渲染——js/chat/fx/pet.js；素材清单 js/pet-manifest.js） -->
+    <div id="chatPet"><img id="chatPetImgA" alt="桌宠"><img id="chatPetImgB" alt=""></div>
+
+    <!-- ═══════════════════════════════════════════
+         脚本清单——加载顺序即依赖顺序：
+           ① 公共件（两页共用）→ ② 素材 lib → ③ 素材 blocks → ④ 主干 → ⑤ 面板 / 侧翼 → ⑥ 独立功能 fx
+         素材与主干的边界：素材零全局状态（返回元素即完）；挂载 / 排序 / 跟随 / 指令归主干。
+         函数声明在脚本加载时即注册全局，故跨件引用按运行时解析——
+         硬顺序两处：③ 先于 ④（registry.js 顶层把 blocks 的函数引用收进映射表）；
+                     ⑥ 段末 registry.js 在其各件之后（fx 表持有入口名），fxBoot 由引导层调用。
+         ═══════════════════════════════════════════ -->
+    <script src="js/ui-common.js?v=__V__"></script>
+    <!-- 桌宠素材清单（生成物——`WorkSpace/pet/convert_pet.py` 产出；A171 桌宠渲染用） -->
+    <script src="js/pet-manifest.js?v=__V__"></script>
+
+    <!-- ② 素材 lib——块渲染共用件（DOM 构造 / 格式化 / MD / 图片 / 按压判据 / 思考头行 / 工具骨架） -->
+    <script src="js/chat/lib/dom.js?v=__V__"></script>
+    <script src="js/chat/lib/format.js?v=__V__"></script>
+    <script src="js/chat/lib/press.js?v=__V__"></script>
+    <script src="js/chat/lib/md.js?v=__V__"></script>
+    <script src="js/chat/lib/md-copy.js?v=__V__"></script>
+    <script src="js/chat/lib/images.js?v=__V__"></script>
+    <!-- 文件附件（2026-11-20）——包裹解析 + 文件条（与 images.js 同构；fillAttachments 统一入口） -->
+    <script src="js/chat/lib/files.js?v=__V__"></script>
+    <script src="js/chat/lib/tool-format.js?v=__V__"></script>
+    <script src="js/chat/lib/fallback.js?v=__V__"></script>
+    <script src="js/chat/lib/cmd.js?v=__V__"></script>
+
+    <!-- ②b 工具声明层——逐工具一件（按工具组分子目录）+ 基建两件（A200 恢复）
+         顺序：基建（decl 注册口 / helpers 取用小件）→ 各件（件底一行 toolDecl(name, {…}) 自注册） -->
+    <script src="js/chat/tools/decl.js?v=__V__"></script>
+    <script src="js/chat/tools/helpers.js?v=__V__"></script>
+    <!-- 工具组能力表——注入报告「已启用工具」区的中文翻译层（组 → 全量工具 + 能力短名） -->
+    <script src="js/chat/tools/groups.js?v=__V__"></script>
+    <!-- TextCat（7） -->
+    <script src="js/chat/tools/text/text-read.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-read_lines.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-read_between.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-write.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-append.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-replace.js?v=__V__"></script>
+    <script src="js/chat/tools/text/text-grep.js?v=__V__"></script>
+    <!-- FileCat（9） -->
+    <script src="js/chat/tools/file/file-tree.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-find.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-move.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-delete.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-copy.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-version.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-stat.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-hash.js?v=__V__"></script>
+    <script src="js/chat/tools/file/file-diff.js?v=__V__"></script>
+    <!-- CsCat（13） -->
+    <script src="js/chat/tools/cs/cs-check.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-build.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-list.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-read.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-find_ref.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-find.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-patch.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-member.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-comment.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-dead.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-comment_check.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-format.js?v=__V__"></script>
+    <script src="js/chat/tools/cs/cs-test.js?v=__V__"></script>
+    <!-- MauCat（4） -->
+    <script src="js/chat/tools/mau/mau-verify.js?v=__V__"></script>
+    <script src="js/chat/tools/mau/mau-gen.js?v=__V__"></script>
+    <script src="js/chat/tools/mau/mau-proj.js?v=__V__"></script>
+    <script src="js/chat/tools/mau/mau-setup.js?v=__V__"></script>
+    <!-- ConfigCat（6） -->
+    <script src="js/chat/tools/config/config-list.js?v=__V__"></script>
+    <script src="js/chat/tools/config/config-get.js?v=__V__"></script>
+    <script src="js/chat/tools/config/config-set.js?v=__V__"></script>
+    <script src="js/chat/tools/config/config-reset.js?v=__V__"></script>
+    <script src="js/chat/tools/config/config-cat-get.js?v=__V__"></script>
+    <script src="js/chat/tools/config/config-cat-set.js?v=__V__"></script>
+    <!-- BrowserCat（6） -->
+    <script src="js/chat/tools/browser/browser-open.js?v=__V__"></script>
+    <script src="js/chat/tools/browser/browser-read.js?v=__V__"></script>
+    <script src="js/chat/tools/browser/browser-eval.js?v=__V__"></script>
+    <script src="js/chat/tools/browser/browser-shot.js?v=__V__"></script>
+    <script src="js/chat/tools/browser/browser-tabs.js?v=__V__"></script>
+    <script src="js/chat/tools/browser/browser-headful.js?v=__V__"></script>
+    <!-- PsCat（2） -->
+    <script src="js/chat/tools/ps/powershell.js?v=__V__"></script>
+    <script src="js/chat/tools/ps/powershell7.js?v=__V__"></script>
+    <!-- TempToolCat（2） -->
+    <script src="js/chat/tools/temp/temp-info.js?v=__V__"></script>
+    <script src="js/chat/tools/temp/temp-exec.js?v=__V__"></script>
+    <!-- Majordomo（5） -->
+    <script src="js/chat/tools/majordomo/restart-full.js?v=__V__"></script>
+    <script src="js/chat/tools/majordomo/restart-incr.js?v=__V__"></script>
+    <script src="js/chat/tools/majordomo/restart-host.js?v=__V__"></script>
+    <script src="js/chat/tools/majordomo/majordomo-cmd.js?v=__V__"></script>
+    <script src="js/chat/tools/majordomo/majordomo-catinfo.js?v=__V__"></script>
+    <!-- SearchCat（2）· VisionCat（2） -->
+    <script src="js/chat/tools/search/web-search.js?v=__V__"></script>
+    <script src="js/chat/tools/search/web-ds-search.js?v=__V__"></script>
+    <script src="js/chat/tools/vision/image-analyze.js?v=__V__"></script>
+    <script src="js/chat/tools/vision/image-inject.js?v=__V__"></script>
+    <!-- PyCat（3） · WebCat 增补（2） -->
+    <script src="js/chat/tools/py/py-run.js?v=__V__"></script>
+    <script src="js/chat/tools/py/py-list.js?v=__V__"></script>
+    <script src="js/chat/tools/py/py-service.js?v=__V__"></script>
+    <script src="js/chat/tools/search/web-fetch.js?v=__V__"></script>
+    <script src="js/chat/tools/search/web-fetch-jobs.js?v=__V__"></script>
+    <!-- WebCat 增补·http 三件（3） -->
+    <script src="js/chat/tools/search/http-get.js?v=__V__"></script>
+    <script src="js/chat/tools/search/http-post.js?v=__V__"></script>
+    <script src="js/chat/tools/search/http-probe.js?v=__V__"></script>
+    <!-- DbCat（5） -->
+    <script src="js/chat/tools/db/db-put.js?v=__V__"></script>
+    <script src="js/chat/tools/db/db-query.js?v=__V__"></script>
+    <script src="js/chat/tools/db/db-get.js?v=__V__"></script>
+    <script src="js/chat/tools/db/db-update.js?v=__V__"></script>
+    <script src="js/chat/tools/db/db-delete.js?v=__V__"></script>
+    <!-- DbAdmin（3） -->
+    <script src="js/chat/tools/dbadmin/dbAdmin-libs.js?v=__V__"></script>
+    <script src="js/chat/tools/dbadmin/dbAdmin-create.js?v=__V__"></script>
+    <script src="js/chat/tools/dbadmin/dbAdmin-drop.js?v=__V__"></script>
+    <!-- TsCat（5）——TS 编码工具面（A294） -->
+    <script src="js/chat/tools/ts/ts-check.js?v=__V__"></script>
+    <script src="js/chat/tools/ts/ts-list.js?v=__V__"></script>
+    <script src="js/chat/tools/ts/ts-read.js?v=__V__"></script>
+    <script src="js/chat/tools/ts/ts-find-ref.js?v=__V__"></script>
+    <script src="js/chat/tools/ts/ts-patch.js?v=__V__"></script>
+    <!-- GroupCat（9）——群聊 / 派活回执 / 会话重建 / 组内配置面 / 清空消息流（A306 · A309 · A322 · A396 · 2026-11-05 改名 post/delegate） -->
+    <script src="js/chat/tools/group/group-info.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-inbox.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-post.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-delegate.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-newsession.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-catinfo.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-catcfg-get.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-catcfg-set.js?v=__V__"></script>
+    <script src="js/chat/tools/group/group-clear.js?v=__V__"></script>
+    <!-- ProcCat（4）——进程槽（同步执行 / 脱手起进程 / 停 / 台账；2026-11-10 新建） -->
+    <script src="js/chat/tools/proc/proc-run.js?v=__V__"></script>
+    <script src="js/chat/tools/proc/proc-start.js?v=__V__"></script>
+    <script src="js/chat/tools/proc/proc-stop.js?v=__V__"></script>
+    <script src="js/chat/tools/proc/proc-list.js?v=__V__"></script>
+    <!-- GitCat（6）——版本仓库（状态 / 历史 / 差异 / 详情 / 提交 / 推送；2026-11-10 新建） -->
+    <script src="js/chat/tools/git/git-status.js?v=__V__"></script>
+    <script src="js/chat/tools/git/git-log.js?v=__V__"></script>
+    <script src="js/chat/tools/git/git-diff.js?v=__V__"></script>
+    <script src="js/chat/tools/git/git-show.js?v=__V__"></script>
+    <script src="js/chat/tools/git/git-commit.js?v=__V__"></script>
+    <script src="js/chat/tools/git/git-push.js?v=__V__"></script>
+    <!-- ShCat（1）——Linux bash（仅 Linux 侧入池；A393 同期） -->
+    <script src="js/chat/tools/sh/shexec.js?v=__V__"></script>
+    <!-- WwCat（4）——狼人杀（牌面 / 身份 / 事件 / 动作；A409） -->
+    <script src="js/chat/tools/ww/ww-state.js?v=__V__"></script>
+    <script src="js/chat/tools/ww/ww-whoami.js?v=__V__"></script>
+    <script src="js/chat/tools/ww/ww-events.js?v=__V__"></script>
+    <script src="js/chat/tools/ww/ww-act.js?v=__V__"></script>
+    <!-- 内置（10） -->
+    <script src="js/chat/tools/builtin/info.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/Note.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/time.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/random.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/pack.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/host-reload.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/host-flows.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/sleep.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/timer.js?v=__V__"></script>
+    <script src="js/chat/tools/builtin/timeback.js?v=__V__"></script>
+
+    <!-- ③ 素材 blocks——节点操作条 1 件 + 渲染件 12 件（persist 10 + live 2；`toolrun` 复用工具卡件 · `empty` 不产元素） -->
+    <script src="js/chat/blocks/nodeactions.js?v=__V__"></script>
+    <script src="js/chat/blocks/user.js?v=__V__"></script>
+    <script src="js/chat/blocks/systemautomessage.js?v=__V__"></script>
+    <script src="js/chat/blocks/text.js?v=__V__"></script>
+    <script src="js/chat/blocks/reason.js?v=__V__"></script>
+    <script src="js/chat/blocks/toolcard.js?v=__V__"></script>
+    <script src="js/chat/blocks/retry.js?v=__V__"></script>
+    <script src="js/chat/blocks/error.js?v=__V__"></script>
+    <script src="js/chat/blocks/inject-report.js?v=__V__"></script>
+    <script src="js/chat/blocks/roundsum.js?v=__V__"></script>
+    <script src="js/chat/blocks/roundsummary.js?v=__V__"></script>
+    <script src="js/chat/blocks/reply-sse.js?v=__V__"></script>
+    <script src="js/chat/blocks/think-sse.js?v=__V__"></script>
+
+    <!-- ③b state 投影——各投影件（每件一个输出面）+ 分发表（表持入口名，置于段末） -->
+    <script src="js/chat/state/status.js?v=__V__"></script>
+    <script src="js/chat/state/info.js?v=__V__"></script>
+    <script src="js/chat/state/note.js?v=__V__"></script>
+    <script src="js/chat/state/delay.js?v=__V__"></script>
+    <script src="js/chat/state/pending.js?v=__V__"></script>
+    <script src="js/chat/state/conn.js?v=__V__"></script>
+    <script src="js/chat/state/meta.js?v=__V__"></script>
+    <script src="js/chat/state/registry.js?v=__V__"></script>
+
+    <!-- ④ 主干——映射表 → 流式呈现机制 → 两区入口 → 状态投影 → 单一应用入口 -->
+    <script src="js/chat/registry.js?v=__V__"></script>
+    <script src="js/chat/stream.js?v=__V__"></script>
+    <!-- 窗口化渲染（2026-11-20 · 左右解耦）——骨架行撑全量高（带体全量刻度）+ 窗口内真实行 -->
+    <script src="js/chat/view-window.js?v=__V__"></script>
+    <script src="js/chat/persist.js?v=__V__"></script>
+    <script src="js/chat/live.js?v=__V__"></script>
+    <script src="js/chat/state.js?v=__V__"></script>
+    <script src="js/chat/main.js?v=__V__"></script>
+    <!-- 视图层适配器（2026-11-15）——非「全部」视图的渲染器族 + 持久条目缓存（只渲染当前这一种） -->
+    <script src="js/chat/view-alt.js?v=__V__"></script>
+    <script src="js/chat/input.js?v=__V__"></script>
+
+    <!-- ⑤ 面板与侧翼（主干层）——note / delay 面板 · paste 出口面 -->
+    <script src="js/chat/note.js?v=__V__"></script>
+    <script src="js/chat/delay.js?v=__V__"></script>
+    <script src="js/chat/paste.js?v=__V__"></script>
+    <!-- 文件附件上传与待发区（2026-11-20）——按钮 / 选择框 / 拖拽 / 非图片粘贴；发送归 input.js -->
+    <script src="js/chat/attach.js?v=__V__"></script>
+    <!-- 前文弹层（信息位三段入口 + 四视图；数据源 = /api/v1/context·keyinfo·fullctx 三端点） -->
+    <script src="js/chat/ctx.js?v=__V__"></script>
+    <!-- 端点角色标签（/api/v1/api-role 读 + /toggle 写） -->
+    <script src="js/chat/apirole.js?v=__V__"></script>
+    <!-- 思考强度标签（/api/v1/effort 读 + 写——本猫覆盖，点击循环） -->
+    <script src="js/chat/effort.js?v=__V__"></script>
+    <!-- 工具包按钮（/api/v1/toolpack 读 + 写——mau 模式 ↔ 八家 tools schema 包；2026-12-19） -->
+    <script src="js/chat/toolpack.js?v=__V__"></script>
+
+    <!-- ⑥ 独立功能（fx）——每功能一件 · registry.js 在段末（表持有各件入口名）；启动由引导层 fxBoot() 统一执行 -->
+    <script src="js/chat/fx/pet.js?v=__V__"></script>
+    <script src="js/chat/fx/scroll.js?v=__V__"></script>
+    <script src="js/chat/fx/cmd-intent.js?v=__V__"></script>
+    <script src="js/chat/fx/controls.js?v=__V__"></script>
+    <script src="js/chat/fx/live-stats.js?v=__V__"></script>
+    <script src="js/chat/fx/registry.js?v=__V__"></script>
+
+    <script>
+        // 引导层——只做接线与启动，不含业务逻辑
+        loadUiVersion();
+        loadUiConfig();
+        chatBoot();
+        fxBoot();
+    </script>
+</body>
+</html>

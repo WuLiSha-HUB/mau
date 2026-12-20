@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,7 +24,8 @@ import (
 //
 // Mau 原生实现：Node 子进程跑脚本，钩子经 stdin/stdout JSON 行协议回到 Go；
 // agent() 走本包已有的本地子代理执行面（Config.Subagent：同一 LLM 端点的独立子会话）。
-// 边界：前台同步执行（不注册后台任务 / 无完成通知）；不支持 name / scriptPath / resumeFromRunId。
+// 边界：claude-code 恒后台（返回 task id + 完成后系统消息）；dsh run_in_background=true 后台（本包 job 簿）；
+// 其余同步。不支持 name / scriptPath / resumeFromRunId。
 
 const workflowRunnerJS = `'use strict';
 const fs = require('fs');
@@ -293,10 +295,76 @@ type wfLine struct {
 	Meta          json.RawMessage `json:"meta"`
 }
 
-// runWorkflowText 执行 workflow / Workflow 的脚本编排——Node 子进程 + 钩子回宿主。
+// runWorkflowText 执行 workflow / Workflow 的脚本编排（同步等待）——Node 子进程 + 钩子回宿主。
 //
 // 返回工具结果文本（成功 / Error: …）；未接面（name / scriptPath / resumeFromRunId）给具名 ERR。
 func runWorkflowText(pack string, a argsObj, sub func(prompt string) string, base string) string {
+	return runWorkflow(pack, a, sub, base, nil)
+}
+
+// validateWorkflow 参数前置校验（同步路径与后台路径同口径）——返回错误文本或 ""。
+func validateWorkflow(pack string, a argsObj) string {
+	isClaude := pack == "claude-code"
+	script := a.str("script")
+	if isClaude {
+		if strings.TrimSpace(script) == "" {
+			if a.has("name") || a.has("scriptPath") {
+				return unsupported(pack, "Workflow", "name / scriptPath 预置工作流未接（只接内联 script）")
+			}
+			if a.has("resumeFromRunId") {
+				return unsupported(pack, "Workflow", "resumeFromRunId 未接")
+			}
+			return "Error: workflow script is required"
+		}
+		return ""
+	}
+	meta := a.obj("meta")
+	if meta == nil {
+		return "Error: workflow meta is required (name, description)"
+	}
+	if strings.TrimSpace(meta.str("name")) == "" || strings.TrimSpace(meta.str("description")) == "" {
+		return `Error: workflow meta requires non-empty "name" and "description"`
+	}
+	if strings.TrimSpace(script) == "" {
+		return "Error: workflow script is required"
+	}
+	return ""
+}
+
+// startWorkflowAsync 把 workflow 起成后台任务（按客户端语义：claude-code 恒后台；dsh run_in_background=true）。
+//
+// 立即返回任务号；结果落本包 job 簿输出（job_output / job_list / job_kill），完成时经 Config.Notify 发系统消息。
+func (c *core) startWorkflowAsync(pack string, a argsObj, sub func(prompt string) string) string {
+	if etext := validateWorkflow(pack, a); etext != "" {
+		return etext
+	}
+	job := c.registerJob("workflow ("+pack+")", nil)
+	jobID := job.id
+	taskID := "wf_" + jobID + "-" + strconv.FormatInt(time.Now().Unix(), 36)
+	go func() {
+		res := runWorkflow(pack, a, sub, c.getCwd(), func(cmd *exec.Cmd) { job.setCmd(cmd) })
+		job.writeOut([]byte(res))
+		job.finish(0)
+		if c.cfg.Notify != nil {
+			c.cfg.Notify(workflowNotice(pack, jobID, taskID, res))
+		}
+	}()
+	if pack == "claude-code" {
+		return "Workflow started in background (task id: " + taskID + "). A <task-notification> will arrive when it completes."
+	}
+	return "job " + jobID + " started in background（用 job_output 取结果 / job_kill 终止）"
+}
+
+// workflowNotice 后台 workflow 完成通知的正文（SystemAuto 消息）。
+func workflowNotice(pack, jobID, taskID, result string) string {
+	if pack == "claude-code" {
+		return "（系统自动 · 后台任务）<task-notification> " + taskID + "\n" + result
+	}
+	return "（系统自动 · 后台任务）workflow job " + jobID + " 完成：\n" + result
+}
+
+// runWorkflow 执行 workflow 的脚本编排——Node 子进程 + 钩子回宿主（onReady 在进程起来后回填句柄）。
+func runWorkflow(pack string, a argsObj, sub func(prompt string) string, base string, onReady func(cmd *exec.Cmd)) string {
 	isClaude := pack == "claude-code"
 	script := a.str("script")
 	argsRaw := "null"
@@ -367,6 +435,9 @@ func runWorkflowText(pack string, a argsObj, sub func(prompt string) string, bas
 	cmd.Stderr = &stringWriter{b: &errBuf}
 	if err := cmd.Start(); err != nil {
 		return errText("NODE_LAUNCH", err.Error())
+	}
+	if onReady != nil {
+		onReady(cmd)
 	}
 	lines := make(chan wfLine, 4)
 	eof := make(chan struct{})
@@ -474,11 +545,7 @@ loop:
 	if isClaude {
 		head = "Workflow"
 	}
-	out := head + " \"" + metaName + "\" completed (" + itoa(agents) + " " + suffix + ").\nReturn value:\n" + pretty
-	if bg, _ := a.boolv("run_in_background"); bg {
-		out += "\n（Mau 本地执行：同步返回结果，未注册后台任务）"
-	}
-	return out
+	return head + " \"" + metaName + "\" completed (" + itoa(agents) + " " + suffix + ").\nReturn value:\n" + pretty
 }
 
 // prettyJSON 把 JSON 值缩进成 2 空格文本，超过 maxChars 截断并附省略计数。

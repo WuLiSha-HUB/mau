@@ -35,6 +35,8 @@ type Config struct {
 	Subagent func(prompt string) string
 	// Log 日志出口（nil = 静默）
 	Log func(level int, message string)
+	// Notify 系统消息出口（后台任务完成通知等）——nil = 不通知
+	Notify func(text string)
 	// CatID 猫 key（会话态键）
 	CatID string
 }

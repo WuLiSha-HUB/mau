@@ -296,6 +296,41 @@ func TestAutostartPrecheckNoSwitchKeepsOldSemantics(t *testing.T) {
 	}
 }
 
+// TestResolveProductSourceHTMLRepoFirst G18：html 仓内源自持（<repo>/host/html）优先于运行区现有；
+// 仓内无源回落运行区；显式 flag 仍最高优先。
+func TestResolveProductSourceHTMLRepoFirst(t *testing.T) {
+	repo := t.TempDir()
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, "host", "html"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(target, "html"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &deployRun{o: deployOptions{Repo: repo, Target: target}}
+	got, err := r.resolveProductSource("html", "", "html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Join(repo, "host", "html") {
+		t.Fatalf("html 应取仓内源，得到 %s", got)
+	}
+
+	r2 := &deployRun{o: deployOptions{Repo: t.TempDir(), Target: target}}
+	got2, err := r2.resolveProductSource("html", "", "html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2 != filepath.Join(target, "html") {
+		t.Fatalf("仓内无源应回落运行区，得到 %s", got2)
+	}
+
+	got3, err := r.resolveProductSource("html", "/x/explicit", "html")
+	if err != nil || got3 != "/x/explicit" {
+		t.Fatalf("显式 flag 应最高优先：%s %v", got3, err)
+	}
+}
+
 // TestCopyTreeSkipExcludesRelay 2026-11-19：staging→target_new 复制时排除 _relay/
 // （接力副本不固化进运行区，也不因被 relay exe 持有而挡住 copy）。
 func TestCopyTreeSkipExcludesRelay(t *testing.T) {

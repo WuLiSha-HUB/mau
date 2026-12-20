@@ -104,6 +104,9 @@ func (p *dshPack) exec(name, argsJSON string) (string, bool) {
 	case "skill":
 		return "（本会话未注册 skill 库）——skill=" + a.str("name"), true
 	case "workflow":
+		if bg, _ := a.boolv("run_in_background"); bg {
+			return p.startWorkflowAsync("dsh", a, p.cfg.Subagent), true
+		}
 		return runWorkflowText("dsh", a, p.cfg.Subagent, p.getCwd()), true
 	}
 	return "", false

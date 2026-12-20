@@ -17,7 +17,8 @@ import (
 // 返回 nil = 非工具包（mau 模式）。执行器自持全部会话态（cwd / 已读集 / 任务 / 目标 / 进程簿），
 // 不同包互不可见；文件面复用本猫受控根表（同一份 enabledRoots 过滤结果）。
 func makePackToolExec(workspace *config.WorkspaceConfig, cfg *config.CatCfg, store *config.Store,
-	schema *config.Schema, llmStore *config.LlmAPIStore, catID string, client *llm.Client) func(name, argsJSON string) (string, bool) {
+	schema *config.Schema, llmStore *config.LlmAPIStore, catID string, client *llm.Client,
+	notify func(text string)) func(name, argsJSON string) (string, bool) {
 	if cfg == nil {
 		return nil
 	}
@@ -62,6 +63,7 @@ func makePackToolExec(workspace *config.WorkspaceConfig, cfg *config.CatCfg, sto
 		Pwsh:     pwsh,
 		Search:   search,
 		Subagent: sub,
+		Notify:   notify,
 		CatID:    catID,
 		Log: func(level int, message string) {
 			session.Logf("PACKEXEC", level, message, "TOOL")

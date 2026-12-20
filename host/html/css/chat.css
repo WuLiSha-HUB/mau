@@ -1,0 +1,1235 @@
+﻿/* CH4 外观层 v2——chat.html 独立对话页样式（2026-08-25 拆分自 chat.html 内嵌 <style>） */
+/* 令牌化（2026-09-17 批 2）——色值一律引令牌（tokens.css 定义 L1/L3 + 本文件 :root 定义 L2 对话区） */
+/* 规范：Project/CH4/design-ch4-frontend-theme.md —— 组件面零裸色值 */
+:root {
+    /* A79 气泡宽度三段式（2026-09-22）——比例档 / 固定上限档 / 边缘下限档，三者取最小：
+       气泡宽 = min(80% 对话区宽, 1000px, 对话区宽 − 200px)；两侧边缘各留 ≥100px（后续另有用处） */
+    --ch-bubble-max-pct: 80%;
+    --ch-bubble-max-w: 1000px;
+    --ch-bubble-edge-min: 100px;
+    /* 内容列（2026-09-22）——气泡 / 输入框 / 滚动条共用同一列宽与左缘。
+       🔴 下方百分比基准 = 视口宽：只在「内容盒 = 视口宽」的容器上引用（#chatMsgs / #chatinput）；
+       已收窄的容器内引用会按该容器宽解析，得到错误列宽 */
+    --ch-col-w: min(var(--ch-bubble-max-pct), var(--ch-bubble-max-w), 100% - var(--ch-bubble-edge-min) * 2);
+    --ch-col-left: max(var(--ch-bubble-edge-min), calc((100% - var(--ch-col-w)) / 2));
+    --ch-send-w: 64px;      /* 发送按钮固定宽——落在右侧预留带（≥100px）内 */
+    /* 自绘滚动带（design-ch4-frontend-scroll）——原生滚动条已隐藏，滚动条位由带体自绘；
+       刻度色区分消息角色（user / reply），带体悬停加亮 */
+    --ch-band-w: 60px;      /* 带体宽——占气泡区右侧保留地（列右缘 + 20px 起；保留地 100px 时左右各留 20px） */
+    --ch-band-gap: 20px;    /* 带体左缘与列右缘的间距 */
+    --ch-band-thumb: color-mix(in srgb, var(--ch-state-reply) 45%, var(--ch-scroll-thumb));   /* 视口框线基色（A241——常态提亮档 45% 亮白，hover 转 Reply 亮白） */
+    /* 块型气泡描边色（2026-10-11 · 莎定）——唯一色源：气泡描边（--bubble-line）与滚动带刻度同引；
+       对外暴露可变：JS 可 setProperty 覆盖任一 —— 改此一处，该 type 气泡描边 + 滚动条同时变 */
+    --ch-bubble-line-user: var(--ch-chat-user-bg);          /* user 泡无描边——刻度取主色蓝 */
+    --ch-bubble-line-sysmsg: var(--ch-chat-user-bg);        /* 系统注入（同 user） */
+    --ch-bubble-line-text: var(--ch-state-reply);           /* Reply 亮白 */
+    --ch-bubble-line-reason: var(--ch-chat-reason-line);    /* Think 黄 */
+    --ch-bubble-line-toolcard: var(--ch-chat-tool-line);    /* Tool 军绿 */
+    --ch-bubble-line-retry: var(--ch-chat-retry-line);      /* Wait 灰绿 */
+    --ch-bubble-line-error: var(--ch-err);                  /* Err 红 */
+    --ch-bubble-line-inject_report: var(--ch-inject-line);  /* 淡紫 */
+    --ch-bubble-line-roundsum: var(--ch-chat-sum-line);     /* 淡紫 */
+    --ch-bubble-line-timeback: var(--ch-fg-faint);          /* （保留·未用——timeback 域改底色，2026-10-11 B 方案） */
+    --ch-tb-bg: color-mix(in srgb, var(--ch-state-all) 8%, var(--ch-bg-panel));   /* timeback 域**气泡底**（淡紫 · 8%） */
+    --ch-tb-scope-bg: color-mix(in srgb, var(--ch-state-all) 20%, var(--ch-bg-panel));   /* timeback 域**带上区段底**（淡紫 · 20%——比气泡底更显） */
+    --ch-radius-bubble: 8px;/* 气泡圆角——输入框 / 发送按钮共用同一值（2026-09-22） */
+    /* ===== L2 对话区令牌 ===== */
+    /* 运行态六态（状态条 + roundsum 同源） */
+    --ch-state-link: #8a8a8a;
+    --ch-state-wait: #7a8a7a;
+    --ch-state-think: #e6c255;
+    --ch-state-tool: #7a8b3f;
+    --ch-state-run: #8ab8d8;
+    --ch-state-reply: #f0e6d2;
+    --ch-state-all: #c0a8e0;
+    --ch-state-api: var(--ch-state-link);
+    /* 对话气泡 */
+    --ch-chat-user-bg: var(--ch-bg-accent);
+    --ch-chat-user-fg: var(--ch-fg-inverse);
+    --ch-chat-ai-bg: var(--ch-bg-panel);
+    --ch-chat-ai-fg: var(--ch-fg-strong);
+    --ch-chat-reason-fg: var(--ch-fg-muted);
+    /* A85 Think 块——头行标签 / 统计项（正文色沿用 --ch-chat-reason-fg）；展开档不限高（全文完整显示） */
+    --ch-think-head: var(--ch-state-think);
+    --ch-think-stat: var(--ch-fg-weak);
+    /* 系统注入块（2026-10-11）——独立渲染，照搬 Think 两档结构（独立类 .chat-sys / .sy-*） */
+    --ch-sys-head: var(--ch-chat-user-bg);      /* System 标签色——主色蓝 */
+    --ch-sys-stat: var(--ch-fg-weak);
+    --ch-sys-max-h: 500px;
+    --ch-chat-tool-bg: var(--ch-bg-sunken);     /* 工具结果块底（原整卡底——2026-09-17 收窄到结果内容） */
+    --ch-chat-tool-fg: #8a8a8a;
+    --ch-chat-error-fg: var(--ch-err);
+    /* 气泡描边——线色由组件级变量 --bubble-line 按块类型赋值（映射见下方各类规则，2026-09-17） */
+    /* 工具卡三段 */
+    --ch-tool-name: var(--ch-state-tool);
+    --ch-tool-arg: var(--ch-fg-weak);
+    --ch-tool-result: var(--ch-ok-weak);
+    --ch-tool-error: var(--ch-err);
+    /* PowerShell 双线标识（2026-09-18）——5.1 / 7 一眼可辨（色 + 文字标签双通道；描边同上） */
+    --ch-tool-ps5-fg: var(--ch-info);
+    --ch-tool-ps5-bg: color-mix(in srgb, var(--ch-info) 14%, transparent);
+    --ch-tool-ps7-fg: var(--ch-identity);
+    --ch-tool-ps7-bg: color-mix(in srgb, var(--ch-identity) 14%, transparent);
+    /* 系统气泡与浮层 */
+    --ch-chat-sys-fg: #7a7a7a;
+    --ch-chat-sys-ok: var(--ch-ok-weak);
+    --ch-note-bg: #101820;
+    --ch-note-fg: #9ab8a8;
+    --ch-note-line: #1e3a2f;
+    --ch-note-line-hover: #2e5a44;
+    --ch-note-fg-hover: #c8e6d0;
+    --ch-note-done: #4a6a4a;
+    --ch-inject-fg: var(--ch-note-fg);
+    --ch-inject-line: var(--ch-state-all);      /* 注入报告线——淡紫（2026-10-05 莎定：与轮末结算同族） */
+    --ch-inject-miss: #b5a25e;
+    /* 块型气泡描边（2026-10-05 气泡化 · 莎定）——色相 = 语义，与状态条 / 滚动带刻度同源；
+       底档不新增令牌（直接引 L1）：内容类 panel · 过程类 sunken · 系统类 faint · 注入报告 note-bg */
+    --ch-chat-reason-line: var(--ch-state-think);
+    --ch-chat-tool-line: var(--ch-state-tool);
+    --ch-chat-retry-line: var(--ch-state-wait);
+    --ch-chat-sum-line: var(--ch-state-all);
+    --ch-round-gap: 200px;  /* 轮次分隔——本轮结算块行下留白（带上形成每轮之间的空隙，2026-09-24） */
+    --ch-roundsum-fg: #9aa8b8;
+    --ch-cmd-intent-bg: #0c1218;
+    --ch-cmd-intent-fg: #9cdcfe;
+    --ch-cmd-intent-line: #26404f;
+    /* Token 统计段——状态条 Token 段已去（2026-09-22），仅 roundsum 轮末块消费 completion */
+    --ch-tok-completion: var(--ch-ok);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var(--ch-fg); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+/* 内容面字体（A120）——对话正文/思考/工具卡/Note/定时/插话队列走内容字体（更纱等宽）；界面控件与状态条继承 body */
+.chat-bubble, .chat-think, .chat-tool, .note-row, .delay-row, #chatPendingPanel { font-family: var(--ch-font-content); }
+
+/* ============ 滚动条——深色配色统一（2026-09-17） ============ */
+/* 动机：默认滚动条走系统浅色样式（白底轨道），与深色界面割裂 */
+/* 作用面：仍走原生滚动的面（Note 列表 / 定时列表 / 代码块与表格横向）——对话区纵向已改自绘带（见 #chatScrollBand） */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+/* 滑轨渲染——轨道透明（浮在深底上不抢视线）；滑块留 2px 透明边（视觉宽 6px） */
+::-webkit-scrollbar-thumb { background-color: var(--ch-scroll-thumb); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--ch-scroll-thumb-hover); }
+::-webkit-scrollbar-corner { background: transparent; }
+/* 标准属性兜底——不支持 WebKit 伪元素的引擎（Firefox）；Chrome 121+ 两套并存时标准属性会压过伪元素，故以 @supports 隔离 */
+@supports not (selector(::-webkit-scrollbar)) {
+    * { scrollbar-width: thin; scrollbar-color: var(--ch-scroll-thumb) transparent; }
+}
+
+/* MD 渲染区点名（代码块 / 表格横向条）——同款参数，与上方全局规则一致；
+   显式声明目的：横向条出现于气泡内部（代码块深底），点名后不受局部规则影响 */
+.chat-bubble .md-block pre::-webkit-scrollbar,
+.chat-bubble .md-block table::-webkit-scrollbar { width: 10px; height: 10px; }
+.chat-bubble .md-block pre::-webkit-scrollbar-thumb,
+.chat-bubble .md-block table::-webkit-scrollbar-thumb { background-color: var(--ch-scroll-thumb); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; }
+.chat-bubble .md-block pre::-webkit-scrollbar-thumb:hover,
+.chat-bubble .md-block table::-webkit-scrollbar-thumb:hover { background-color: var(--ch-scroll-thumb-hover); }
+#chatbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--ch-line-faint); font-size: var(--ch-fs-tag); color: var(--ch-fg-weak); }
+#chatbar .sid { color: var(--ch-identity); font-weight: bold; }
+/* 信息位富文本分片（2026-10-06 · 莎定）——数值随正文高亮色（信息位专用） */
+#chatInfo .ci-num { color: var(--ch-chat-ai-fg); }
+/* 命中率分片（2026-10-06 · 莎定）——淡紫（与 roundsum / inject 描边同源色）；小数走 `.num-frac` */
+.ci-rate { color: var(--ch-state-all); }
+/* 数值标签分片（2026-10-06 · 莎定）——Hit 淡蓝（执行态色）· Miss 橙黄（思考态色）· Down 淡红（错误色）；
+   三者均比常规大 1px（1em 基准跟随容器，随 --ch-fs-scale 缩放）；展示顺序按计费从高到低（命中率 → Hit → Miss → Down）
+   消费面：信息位（#chatInfo）· 轮末结算（.rs-tok）——选择器不带容器前缀，两处共用同一分片机制 */
+.ci-hit { color: var(--ch-state-run); font-size: calc(1em + 1px); }
+.ci-miss { color: var(--ch-state-think); font-size: calc(1em + 1px); }
+.ci-down { color: var(--ch-err); font-size: calc(1em + 1px); }
+/* 数字小数分片（2026-10-06 · 莎定）——整数与小数独立渲染：小数部分（含小数点）弱化为信息位文字灰 + 小 1px；
+   字号以 1em 为基准跟随所在容器（--ch-fs-tag 已是 calc 乘积，不二次相乘）；消费面现行 = 信息位，
+   单位与 % 留在整数侧（随 `.ci-num` / `.ci-rate` 原色） */
+.num-frac { font-style: normal; color: var(--ch-fg-weak); font-size: calc(1em - 1px); }
+#uiVer { background: var(--ch-bg-deep); border: 1px solid var(--ch-line); border-radius: 4px; padding: 1px 8px; color: var(--ch-ok-weak); font-size: var(--ch-fs-tag); }
+#chatNew, #chatRefresh { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+#chatNew:hover, #chatRefresh:hover { background: var(--ch-bg-hover); }
+/* 端点角色标签（js/chat/apirole.js）——只显当前生效端点（名称 + 模型）；主要=常规弱信息色，备用=绿（与 API 池备用标记同色系）
+   分区点击（2026-11-04 · Rushiera 定）：块大小不变，左 80% 对调主备，右 20%（括号右侧小三角）展开模型下拉 */
+#chatApiRole { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); display: inline-flex; align-items: center; }
+#chatApiRole:hover { background: var(--ch-bg-hover); }
+#chatApiRole.backup { color: var(--ch-ok); border-color: var(--ch-ok); }
+#chatApiRole .apirole-main { flex: 0 0 80%; min-width: 0; }
+#chatApiRole .apirole-caret { flex: 0 0 20%; text-align: center; opacity: 0.75; font-size: calc(1em - 2px); }
+#chatApiRole .apirole-caret:hover { opacity: 1; }
+/* 模型下拉浮层——单选 radio 清单；仅本会话页有效 */
+.apirole-models { position: fixed; z-index: 70; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); border-radius: 6px; box-shadow: 0 8px 24px var(--ch-shadow-strong); min-width: 220px; max-width: 420px; }
+.apirole-models-head { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); padding: 6px 10px; border-bottom: 1px solid var(--ch-line-faint); }
+.apirole-models-body { max-height: 320px; overflow-y: auto; padding: 4px 0; }
+.apirole-models-item { display: flex; align-items: center; gap: 6px; padding: 3px 10px; cursor: pointer; font-size: var(--ch-fs-tag); color: var(--ch-fg-strong); }
+.apirole-models-item:hover { background: var(--ch-bg-hover); }
+.apirole-models-err { padding: 6px 10px; color: var(--ch-err); font-size: var(--ch-fs-tag); }
+/* 思考强度标签（js/chat/effort.js）——点击循环 跟随全局 → low → high → max；本猫覆盖 = 高亮（思考态色系） */
+#chatEffort { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); user-select: none; }
+#chatEffort:hover { background: var(--ch-bg-hover); }
+#chatEffort.override { color: var(--ch-warn); border-color: var(--ch-warn); }
+/* 前文弹层（js/chat/ctx.js）——信息位整行点击开的小窗口（四视图：按条 / 按 tokens / 关键信息 / 完整前文） */
+#chatInfo { cursor: pointer; }
+#chatInfo:hover { color: var(--ch-identity); }
+#ctxPopover { position: fixed; top: 42px; left: 12px; z-index: 62; background: var(--ch-bg-page); border: 1px solid var(--ch-line); border-radius: 8px; width: min(760px, 86vw); max-height: 68vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px var(--ch-shadow-strong); }
+.ctx-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--ch-line-faint); font-size: var(--ch-fs-tag); }
+#ctxTitle { color: var(--ch-identity); font-weight: bold; }
+#ctxMeta { color: var(--ch-fg-weak); }
+.ctx-mode { cursor: pointer; color: var(--ch-fg-muted); border: 1px solid var(--ch-line); border-radius: 4px; padding: 1px 8px; user-select: none; }
+.ctx-mode:hover { color: var(--ch-fg); }
+.ctx-mode-on { color: var(--ch-bg-page); background: var(--ch-identity); border-color: var(--ch-identity); }
+#ctxRefresh { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); line-height: 1; padding: 1px 8px; }
+#ctxRefresh:hover { background: var(--ch-bg-hover); }
+.ctx-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px; display: flex; flex-direction: column; gap: 4px; }
+.ctx-item { border: 1px solid var(--ch-line-faint); border-radius: 4px; padding: 4px 8px; }
+.ctx-item.open { border-color: var(--ch-line); }
+.ctx-item-head { display: flex; align-items: baseline; gap: 8px; cursor: pointer; font-size: var(--ch-fs-tag); }
+.ctx-role { border-radius: 3px; padding: 0 6px; font-size: var(--ch-fs-sub); }
+.ctx-role-system { color: var(--ch-state-all); border: 1px solid var(--ch-state-all); }
+.ctx-role-user { color: var(--ch-chat-user-bg); border: 1px solid var(--ch-chat-user-bg); }
+.ctx-role-assistant { color: var(--ch-ok-weak); border: 1px solid var(--ch-ok-weak); }
+.ctx-role-tool { color: var(--ch-state-tool); border: 1px solid var(--ch-state-tool); }
+/* 关键信息四类——用户 / 回复 / 加载报告 / 轮结算（key 视图 role 标签；用户沿用 ctx-role-user） */
+.ctx-role-reply { color: var(--ch-ok-weak); border: 1px solid var(--ch-ok-weak); }
+.ctx-role-report { color: var(--ch-identity); border: 1px solid var(--ch-identity); }
+.ctx-role-roundsum { color: var(--ch-state-run); border: 1px solid var(--ch-state-run); }
+.ctx-role-bg-system { background: var(--ch-state-all); }
+.ctx-role-bg-user { background: var(--ch-chat-user-bg); }
+.ctx-role-bg-assistant { background: var(--ch-ok-weak); }
+.ctx-role-bg-tool { background: var(--ch-state-tool); }
+.ctx-i { color: var(--ch-fg-faint); }
+.ctx-size { color: var(--ch-fg-weak); }
+.ctx-tool { color: var(--ch-tool-name); }
+.ctx-time, .ctx-pct { color: var(--ch-fg-faint); margin-left: auto; }
+.ctx-body { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); margin-top: 2px; word-break: break-all; }
+.ctx-full { display: none; margin-top: 4px; padding: 6px 8px; background: var(--ch-bg-sunken); border-radius: 4px; color: var(--ch-fg-strong); font-family: var(--ch-font-content); font-size: var(--ch-fs-tag); white-space: pre-wrap; word-break: break-all; max-height: 40vh; overflow-y: auto; }
+.ctx-bar { height: 4px; margin-top: 3px; background: var(--ch-bg-sunken); border-radius: 2px; overflow: hidden; }
+.ctx-bar-fill { height: 100%; border-radius: 2px; }
+/* A59——六态状态条（链路/等待/思考/工具/执行/回复；时长数据源 = 后端运行态）；位于页面最底部（输入框下方）持久存在
+   2026-09-22：内容整体居中（原左下靠左 + 右下本轮 Token 统计——后者已去，Token 信息归 roundsum 轮末块） */
+#chatStatus { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 12px; border-top: 1px solid var(--ch-line-faint); font-size: var(--ch-fs-tag); color: var(--ch-fg-weak); background: var(--ch-bg-page); min-height: 22px; flex-wrap: wrap; }
+/* 持久存在——空态不隐藏（用户要求状态区常驻最底部） */
+/* 2026-09-17：六态常驻主题色（原「仅活跃态着色、其余暗灰」退役——每态一眼可辨）；活跃态走呼吸动效 */
+#chatStatus .st { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 3px; color: var(--ch-fg-faint); }
+#chatStatus .st.active { animation: chat-phase-pulse 1.8s ease-in-out infinite; }
+#chatStatus .st.link { color: var(--ch-state-link); }
+#chatStatus .st.wait { color: var(--ch-state-wait); }
+#chatStatus .st.think { color: var(--ch-state-think); }
+#chatStatus .st.tool { color: var(--ch-state-tool); }
+#chatStatus .st.run { color: var(--ch-state-run); }
+#chatStatus .st.reply { color: var(--ch-state-reply); }
+#chatStatus .st.total { color: var(--ch-state-all); }
+/* 请求次数（状态条右段——后端 link 段数 = API 请求次数） */
+#chatStatus .st.req { color: var(--ch-state-api); }
+/* E 系列——活跃态呼吸动效（阶段切换过渡观感；2026-09-17 参数与气泡描边呼吸对齐：1.8s ease-in-out） */
+@keyframes chat-phase-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+/* 内容列（2026-09-22；2026-09-24 几何简化——自绘滚动带落地）——宽度 = 列宽；左缘 = 气泡左缘
+   🔴 原生滚动条已隐藏（scrollbar-width / ::-webkit-scrollbar 双写）——滚动条位由 #chatScrollBand 自绘，
+      列宽不再为它留空档；#chatMsgs 仍是滚动执行器（scrollTop 为唯一写入口） */
+#chatMsgs { flex: 1; overflow-y: auto; width: var(--ch-col-w); margin-left: var(--ch-col-left); padding: 12px 0; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; }
+#chatMsgs::-webkit-scrollbar { width: 0; height: 0; }
+
+/* ============ 自绘滚动带（design-ch4-frontend-scroll）——对话区滚动条替代物 ============ */
+/* 定位：紧贴气泡区右侧——左缘 = 列右缘 + 间距（占右侧保留地，左右各留 20px）；纵向对齐对话区矩形（JS 同步）
+   构成：视口指示块（高度 = 视口占比）+ 消息刻度（每条导航消息一道，user / reply 两色） */
+#chatScrollBand { position: fixed; left: calc(var(--ch-col-left) + var(--ch-col-w) + var(--ch-band-gap)); width: var(--ch-band-w); border-radius: 4px; z-index: 20; display: none; overflow: hidden; user-select: none; touch-action: none; }
+#chatScrollBand.on { display: block; }
+/* 视口框——线框标识当前屏幕在带上的真实占比（不填充；宽 = 带体宽）；可点可拖（点哪跳哪；IDE 手感）
+   🔴 层级在刻度之上（z-index 2）——框是"当前视口"的读数，不该被内容刻度盖住
+   hover：描边转 Reply 亮白 + 底色微亮（0.3s ease-in-out，可中断——与气泡描边同节奏） */
+/* timeback 区段底色（2026-10-11 莎定 · B 方案）——带上绘制区间底块：圆角照搬视口框（--ch-radius-bubble）+ 上下边缘 2px 羽化；
+   同色源 = --ch-tb-bg（与区间气泡底一致）；层级在视口框之下（DOM 序在 #sbThumb 前、无 z-index） */
+#sbScopes { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.sb-scope { position: absolute; left: 0; right: 0; background: var(--ch-tb-scope-bg); border-radius: var(--ch-radius-bubble); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2px, #000 calc(100% - 2px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 2px, #000 calc(100% - 2px), transparent 100%); }
+#sbTicks { position: absolute; inset: 0; z-index: 1; }
+#sbThumb { position: absolute; left: 0; width: 100%; z-index: 2; border: 2px solid var(--ch-band-thumb); border-radius: var(--ch-radius-bubble); background: transparent; cursor: pointer; transition: border-color 0.3s ease-in-out, background-color 0.3s ease-in-out; }
+/* 高亮两态同源——hover 与拖拽期（.dragging）共用同一组样式（拖拽中指针移出框，:hover 会失效） */
+#sbThumb:hover, #chatScrollBand.dragging #sbThumb { border-color: var(--ch-state-reply); background: color-mix(in srgb, var(--ch-state-reply) 10%, transparent); }
+/* 消息刻度——带内横向短线（左右各留 10px）；纯展示不接指针（点击走带体坐标就近判定）
+   🔴 高度由 JS 按块真实像素高比例写入（内联样式覆盖此处默认值）；此处默认值只在未同步时兜底
+   形态——横向 **S 曲线淡出**（8 采样色标，无实心平段；曲线由 mask 层承载，色由 background 纯色给）
+     user  ：起手在右、向左淡出（最缓——到 90% 才全透明，节拍点最醒目）
+      user-sys：起手在左、向右淡出（停点同 user——系统注入 user 行靠左，曲线镜像；A204）
+     sum   ：中心向两侧对称淡出（覆盖整宽——2026-09-24 莎定）
+     reply ：起手在左、向右淡出（最急——35% 即全透明；占比最高，最快让位）
+     tool  ：起手在左、向右淡出（终点 50%——展开态工具卡）
+     think ：起手在左、向右淡出（终点 50%——展开态思考块）
+   上下边缘羽化——纵向 3px 渐隐（变量 --ch-band-fade-v；与横向层 alpha 相乘）
+     🔴 保底 2px 不羽化（与高度下限同值）：min(3px, 50% − 1px) / max(100% − 3px, 50% + 1px)
+     —— 矮条自动收窄羽化量，2px 条不羽化（mask 的 #000 = alpha 1，非配色值） */
+/* 🔴 多层 mask 的默认合成是 add（并集）——横向曲线层与纵向羽化层必须显式 intersect（相乘），
+   否则两层取较大 alpha → 视觉上退化为实心条（2026-09-24 判例）；
+   本属性写在基类即可：与子类规则作用于同一元素，无需逐条重复
+   2026-09-24：去 border-radius——极小高度（最小 2px）下圆角抗锯齿会在条端留 1px 亮点 */
+.sb-tick { position: absolute; left: 10px; width: 40px; height: 2px; pointer-events: none; --ch-band-fade-v: linear-gradient(to bottom, transparent 0, #000 min(3px, calc(50% - 1px)), #000 max(calc(100% - 3px), calc(50% + 1px)), transparent 100%); --tick-dir: to right; --tick-s1: 0%; --tick-s2: 60%; -webkit-mask-image: linear-gradient(var(--tick-dir), #000 var(--tick-s1), transparent var(--tick-s2)), var(--ch-band-fade-v); mask-image: linear-gradient(var(--tick-dir), #000 var(--tick-s1), transparent var(--tick-s2)), var(--ch-band-fade-v); -webkit-mask-composite: source-in; mask-composite: intersect; }
+/* 横向渐变层（2026-10-11 参数化 · 莎定）——每块型一组参数：起点 --tick-dir（`to right` / `to left`）+ 渐变距离 --tick-s1 / --tick-s2；
+   颜色直接取块型气泡描边色 `--ch-bubble-line-*`（唯一色源，JS 可覆盖）——刻度色 = 气泡边框色，透明渐变由本层承担（不叠气泡的 20% 描边淡化）；
+   与纵向羽化层两层 alpha 相乘——颜色由 background 纯色承载（mask 只管透明度曲线） */
+.sb-tick[data-type="user"] { background: var(--ch-bubble-line-user); --tick-dir: to left; --tick-s2: 100%; }
+.sb-tick[data-type="systemautomessage"] { background: var(--ch-bubble-line-sysmsg); --tick-dir: to right; --tick-s2: 70%; }
+.sb-tick[data-type="text"] { background: var(--ch-bubble-line-text); --tick-dir: to right; --tick-s2: 90%; }
+.sb-tick[data-type="reason"] { background: var(--ch-bubble-line-reason); --tick-dir: to right; --tick-s2: 40%; }
+.sb-tick[data-type="toolcard"] { background: var(--ch-bubble-line-toolcard); --tick-dir: to right; --tick-s2: 50%; }
+.sb-tick[data-type="retry"] { background: var(--ch-bubble-line-retry); --tick-dir: to right; --tick-s2: 60%; }
+.sb-tick[data-type="error"] { background: var(--ch-bubble-line-error); --tick-dir: to right; --tick-s2: 60%; }
+.sb-tick[data-type="inject_report"] { background: var(--ch-bubble-line-inject_report); --tick-dir: to right; --tick-s2: 60%; }
+/* 轮末结算——中心对称（实心居中、两侧淡出）；显式三段 mask */
+.sb-tick[data-type="roundsum"] { background: var(--ch-bubble-line-roundsum); -webkit-mask-image: linear-gradient(to right, transparent 0, #000 50%, transparent 100%), var(--ch-band-fade-v); mask-image: linear-gradient(to right, transparent 0, #000 50%, transparent 100%), var(--ch-band-fade-v); }
+/* 失败（红）——覆盖块型色；红色一律终点 90%（与块型无关——普通工具 35%、报错工具 90%）。
+   timeback 域不再改刻度色/距离（区间感由带上区段底色 .sb-scope 承担，2026-10-11 B 方案） */
+.sb-tick.err { background: var(--ch-bubble-line-error); --tick-s2: 90%; }
+/* A79 气泡宽度三段式——宽度收口已上移到 #chatMsgs（列宽 = 三段式、左缘 = 居中偏移），本行只承载布局；
+   短气泡由 flex 收缩到内容宽、贴各自一侧（assistant 左缘 / user 右缘——2026-09-22 分侧） */
+.chat-row { display: flex; animation: chat-in 0.18s ease-out; }
+@keyframes chat-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.chat-row.user { justify-content: flex-end; }
+/* 系统注入块（A219；2026-10-11 独立渲染）——独立块型 systemautomessage：气泡靠左（同助手侧）；
+   底 = 深底（照搬 Think 框架）+ 描边 = 主色蓝（--ch-bubble-line-sysmsg，可见蓝边缘）+ 字色浅；
+   🔴 气泡配色规则置于行级覆盖（err / tb-scope）之后——sys 独立配色不被区间灰覆盖（始终蓝，见下方）
+   判据 = 行语义类 `sysmsg`（声明处 = registry.js 的 BLOCK_DECL）；刻度曲线走 `user-sys`（镜像） */
+#chatMsgs .chat-row.sysmsg { justify-content: flex-start; }
+.chat-row.assistant { justify-content: flex-start; }
+/* 朴素件（形态契约 · 2026-10-03 莎定）——非气泡块的公共基类：**无底 / 无描边 / 无圆角 / 无内边距**，
+   只有字号与语义字色（与 .chat-bubble 同一层级的另一种形态）。
+   形态归属（谁气泡 / 谁朴素）与行语义类、刻度角色的唯一声明处 = `js/chat/registry.js` 的块声明表 BLOCK_DECL（A179）。
+   适用：思考 · 工具卡 · 错误 · 重试 · 注入报告 · 轮末结算 · 临时区流式件 */
+.chat-plain { font-size: var(--ch-fs-tag); line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+/* ── 块型气泡配色（2026-10-05 · 莎定——persist 八类全部气泡）────────────────
+   类别区分由**描边色**承担（色相 = 语义，与状态条 / 滚动带刻度同源）；底色四档直接引 L1（panel / sunken / faint / note-bg）。
+   🔴 一律带 #chatMsgs 前缀：`.chat-row.assistant .chat-bubble`（0,3,0）会压过 2 类选择器——曾致「所有助手气泡被统一染色」。 */
+#chatMsgs .chat-row[data-type="text"] .chat-bubble { --bubble-line: var(--ch-bubble-line-text); }
+#chatMsgs .chat-row[data-type="reason"] .chat-bubble { background: var(--ch-bg-sunken); --bubble-line: var(--ch-bubble-line-reason); }
+#chatMsgs .chat-row[data-type="toolcard"] .chat-bubble { --bubble-line: var(--ch-bubble-line-toolcard); }
+#chatMsgs .chat-row[data-type="retry"] .chat-bubble { background: var(--ch-bg-faint); --bubble-line: var(--ch-bubble-line-retry); }
+#chatMsgs .chat-row[data-type="error"] .chat-bubble { background: var(--ch-bg-faint); --bubble-line: var(--ch-bubble-line-error); }
+#chatMsgs .chat-row[data-type="inject_report"] .chat-bubble { background: var(--ch-note-bg); --bubble-line: var(--ch-bubble-line-inject_report); }
+#chatMsgs .chat-row[data-type="roundsum"] .chat-bubble { --bubble-line: var(--ch-bubble-line-roundsum); }
+/* sys 块气泡——独立配色（蓝描边 + 深底）；置于块型规则之后、行级覆盖之前 */
+#chatMsgs .chat-row.sysmsg .chat-bubble { background: var(--ch-bg-sunken); color: var(--ch-chat-ai-fg); --bubble-line: var(--ch-bubble-line-sysmsg); }
+/* timeback 域（2026-10-11 莎定 · B 方案）——气泡**底色**换淡紫（描边保持各块原色；**sys 一视同仁**纳入）；带上同色区段底（scroll.js .sb-scope） */
+#chatMsgs .chat-row.tb-scope .chat-bubble { background: var(--ch-tb-bg); }
+/* 失败（红）——描边覆盖（最后 → 最高：与块型无关） */
+#chatMsgs .chat-row.err .chat-bubble { --bubble-line: var(--ch-bubble-line-error); }
+/* 气泡描边（2026-09-17；2026-10-11 基础透明度 20% → 50%）——线色 --bubble-line 与半透明度 --bubble-alpha 均按块类型赋值（基础 = Reply 态色 · 50%）；
+   默认半透明（压亮度）；hover 经 0.3s ease-in-out 渐强到实心，移出即反向渐弱
+   transition 可中断——渐强中移出从当前值转弱、渐弱中移入从当前值续强；用户气泡显式无边框 */
+/* A79 宽度统一（2026-09-22）——气泡不再各设档位；宽度上限由 .chat-row 的对称 padding 收口（见上方 .chat-row 规则） */
+.chat-bubble { --bubble-line: var(--ch-state-reply); --bubble-alpha: 50%; max-width: 100%; padding: 8px 12px; border-radius: var(--ch-radius-bubble); font-size: var(--ch-fs-body); line-height: 1.7; white-space: pre-wrap; word-break: break-all; border: 1px solid color-mix(in srgb, var(--bubble-line) var(--bubble-alpha), transparent); transition: border-color 0.3s ease-in-out; animation: bubble-appear 0.3s ease-in-out; }
+.chat-bubble:hover { border-color: var(--bubble-line); }
+/* 入场（2026-09-17）——新块创建瞬间以实心描边出现，随即按 hover 移出的同一节奏落到默认档（把注意力引到刚出现的块） */
+@keyframes bubble-appear {
+    from { border-color: var(--bubble-line); }
+    to { border-color: color-mix(in srgb, var(--bubble-line) var(--bubble-alpha), transparent); }
+}
+.chat-row.user .chat-bubble { background: var(--ch-chat-user-bg); color: var(--ch-chat-user-fg); border: none; }
+.chat-row.assistant .chat-bubble { background: var(--ch-chat-ai-bg); color: var(--ch-chat-ai-fg); }
+#chatMsgs .chat-bubble.error { color: var(--ch-chat-error-fg); }
+.chat-plain.streaming::after { content: '▌'; color: var(--ch-ok); animation: chatblink 1s infinite; }
+@keyframes chatblink { 50% { opacity: 0; } }
+/* A85 Think 块——两态两渲染器（流式态 .stream live-only / 完成态 .done 落盘；规格 design-ch4-frontend-theme §六）
+   头行 = Think 标签（态色）+ 统计项（弱色）；完成态默认压缩档（缩略摘要），点击切展开档（全文完整显示，不限高、无内部滚动条） */
+.chat-think { font-size: var(--ch-fs-tag); color: var(--ch-chat-reason-fg); }
+.chat-think:not(:first-child) { margin-top: 6px; }
+/* 切档热区（A199 2026-10-06）——只落完成态头行（热区与指针提示同源）；正文可自由选中复制；
+   流式态（.stream）不参与切档，不出指针 */
+.chat-think.done .ct-head { cursor: pointer; }
+.chat-think .ct-label { color: var(--ch-think-head); }
+.chat-think .ct-stat { color: var(--ch-think-stat); }
+/* 完成态两档——压缩档为默认（缩略摘要，与旧折叠摘要同形）；点击切展开档（全文完整显示，不限高、无内部滚动条） */
+.chat-think.done .ct-body { margin-top: 3px; }
+.chat-think.done .ct-peek { white-space: pre-wrap; word-break: break-all; }
+.chat-think.done .ct-full { display: none; }
+.chat-think.done.full .ct-peek { display: none; }
+.chat-think.done.full .ct-full { display: block; white-space: pre-wrap; word-break: break-all; }
+/* 消息流内临时 Think 块（2026-11-15）——思考流直接映射到上方：气泡 + 头行「Think · 思考中…」+ 正文；
+   正文由打字机逐帧写入（stream.js 写入点 = [data-stream-write]），段期挂 .streaming 出光标 */
+.chat-think.stream .ct-body { margin-top: 3px; white-space: pre-wrap; word-break: break-all; }
+.chat-think .ct-body.streaming::after { content: '▌'; color: var(--ch-ok); animation: chatblink 1s infinite; }
+/* A231 轻量 md——think 正文行内标签最小样式（<code> 底色；<strong>/<em> 用浏览器默认） */
+.chat-think .ct-body code { background: var(--ch-bg-chip); border-radius: 3px; padding: 0 3px; }
+/* 系统注入块（2026-10-11 莎定）——独立渲染：结构照搬 Think 两档（压缩档默认 / 点击头行切展开档），类独立（不引用 .chat-think） */
+.chat-sys { font-size: var(--ch-fs-tag); color: var(--ch-chat-ai-fg); }
+.chat-sys:not(:first-child) { margin-top: 6px; }
+.chat-sys.done .sy-head { cursor: pointer; }
+.chat-sys .sy-label { color: var(--ch-sys-head); }
+.chat-sys .sy-stat { color: var(--ch-sys-stat); }
+.chat-sys.done .sy-body { margin-top: 3px; }
+.chat-sys.done .sy-peek { white-space: pre-wrap; word-break: break-all; }
+.chat-sys.done .sy-full { display: none; }
+.chat-sys.done.full .sy-peek { display: none; }
+.chat-sys.done.full .sy-full { display: block; max-height: var(--ch-sys-max-h); overflow: auto; white-space: pre-wrap; word-break: break-all; }
+/* 内层卡不再自绘底与边（2026-09-17）——原黑底 + 内框与气泡底/描边重复（失败时成两圈）；
+   类型识别由气泡描边承担；无内边距（原 padding-top 5px 致折叠单行偏下——同 .chat-think 处理） */
+.chat-tool { font-size: var(--ch-fs-tag); color: var(--ch-chat-tool-fg); font-family: var(--ch-font-content); }
+.chat-tool:not(:first-child) { margin-top: 6px; }
+.chat-tool summary { cursor: pointer; color: var(--ch-tool-name); }
+.chat-tool .tn { color: var(--ch-tool-name); }
+.chat-tool .ta { color: var(--ch-tool-arg); word-break: break-all; white-space: pre-wrap; margin-top: 2px; }
+.chat-tool .ta.warn { color: var(--ch-tool-name); }
+/* 工具结果块——JSON / 多行文本需深底才好读；黑底只铺在结果内容上，不再整卡铺（2026-09-17） */
+.chat-tool .tr { color: var(--ch-tool-result); word-break: break-all; white-space: pre-wrap; margin-top: 3px; background: var(--ch-chat-tool-bg); border-radius: 4px; padding: 5px 8px; }
+.chat-tool .tr.err { color: var(--ch-tool-error); }
+/* 失败标识——气泡级描边转红（:has，见上方）+ summary 转红；内层不再自绘边框（2026-09-17） */
+.chat-tool.err summary { color: var(--ch-chat-error-fg); }
+/* 命令意图解读——powershell 工具卡展开区首块（chat-cmd.js；逐段自然语言 + 未识别 ❓ 标注） */
+.chat-tool .cmd-intent { color: var(--ch-cmd-intent-fg); word-break: break-all; white-space: pre-wrap; margin-top: 3px; padding: 3px 6px; background: var(--ch-cmd-intent-bg); border-left: 2px solid var(--ch-cmd-intent-line); border-radius: 2px; }
+/* 工具段（2026-09-18 骨架层——输入 / 输出二级折叠；规格 design-ch4-frontend-tools §五）
+   段 = details.seg：折叠头一行（可点，hover 轻反馈），展开内容限高滚动 */
+.chat-tool .seg { margin-top: 4px; }
+.chat-tool .seg > summary.seg-cap { cursor: pointer; color: var(--ch-fg-muted); border-radius: 3px; padding: 1px 4px; margin-left: -4px; transition: color 0.15s ease-in-out, background 0.15s ease-in-out; }
+.chat-tool .seg > summary.seg-cap:hover { color: var(--ch-tool-name); background: var(--ch-bg-hover); }
+.chat-tool .seg[open] > summary.seg-cap { color: var(--ch-tool-name); }
+.chat-tool .seg-body { margin-top: 3px; max-height: 340px; overflow: auto; }
+.chat-tool .seg-sec { margin-top: 4px; }
+.chat-tool .seg-sec-cap { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+/* PowerShell 版本标签——5.1 / 7 一眼可辨（色 + 文字双通道；令牌见本文件 :root L2） */
+.chat-tool .ps-tag { display: inline-block; margin-right: 2px; padding: 0 4px; border-radius: 3px; font-size: var(--ch-fs-tag); }
+.chat-tool .ps-tag.ps5 { color: var(--ch-tool-ps5-fg); background: var(--ch-tool-ps5-bg); }
+.chat-tool .ps-tag.ps7 { color: var(--ch-tool-ps7-fg); background: var(--ch-tool-ps7-bg); }
+/* 执行序徽标（宿主 order 表裁决——折叠行：-1 只读 / 0 默认 / 1 写入 / 2 独占 / 3 构建 / -100·100 timeback 两态钉死） */
+.chat-tool .chat-order { display: inline-block; margin-right: 2px; padding: 0 4px; border-radius: 3px; font-size: var(--ch-fs-tag); color: var(--ch-fg-weak); background: var(--ch-bg-hover); }
+/* 原始工具名（折叠行——紧跟执行序徽标；等宽内容字体下弱色标识，一眼可辨工具身份） */
+.chat-tool .chat-toolname { color: var(--ch-fg-muted); }
+/* 工具用时（折叠行尾——后端 durMs 真值；弱色小字） */
+.chat-tool .chat-dur { color: var(--ch-fg-muted); }
+/* 段折叠摘要（2026-09-18）——行数 >5 的段折叠态即「5 行摘要」（首 2 + 折叠提示 + 末 2）；
+   摘要挂 summary 内（details 折叠时非 summary 子元素会被隐藏），展开态隐藏 */
+.chat-tool .seg-peek { display: block; color: var(--ch-fg-muted); white-space: pre-wrap; word-break: break-all; margin-top: 3px; }
+.chat-tool .seg[open] > summary .seg-peek { display: none; }
+/* 骨架层内容块（2026-09-18——语义大类 8 类落地）——键值表 / 行列表 / 检索三列 / 行号列 */
+.chat-tool .seg-kv { white-space: pre-wrap; word-break: break-all; }
+.chat-tool .seg-kv-k { color: var(--ch-fg-weak); }
+.chat-tool .seg-kv-v { color: var(--ch-tool-result); }
+.chat-tool .seg-line { color: var(--ch-tool-result); white-space: pre-wrap; word-break: break-all; }
+.chat-tool .seg-line.err { color: var(--ch-tool-error); }
+.chat-tool .seg-line-no { display: inline-block; min-width: 3.2em; text-align: right; padding-right: 6px; color: var(--ch-fg-faint); user-select: none; }
+.chat-tool .seg-line-tx { white-space: pre-wrap; word-break: break-all; }
+.chat-tool .seg-hit { white-space: pre-wrap; word-break: break-all; }
+.chat-tool .seg-hit-path { color: var(--ch-info); }
+.chat-tool .seg-hit-line { color: var(--ch-number); }
+.chat-tool .seg-hit-ctx { color: var(--ch-fg-muted); }
+.chat-tool .seg-hit-cross { color: var(--ch-warn); }
+.chat-tool .seg-hit.err { color: var(--ch-tool-error); }
+/* S2 §8.4——重试过程记录（独立视图条目：朴素件 · ⟳ 重试中 / ✓ 已恢复）
+   A86——resolved 不覆盖报错原文：仅换文本色，文本 = 原文 + 追加「已恢复」
+   2026-10-03 形态改判（莎定）：去气泡壳——灰底 / 内边距 / 描边全撤，只留语义字色 */
+#chatMsgs .chat-bubble.retry { color: var(--ch-chat-sys-fg); }
+#chatMsgs .chat-bubble.retry.resolved { color: var(--ch-chat-sys-ok); }
+/* A94——重试耗尽终态：原文保留 + 「⚠ 重试失败」（文本色同错误面） */
+#chatMsgs .chat-bubble.retry.failed { color: var(--ch-chat-error-fg); }
+/* 注入报告（朴素件）——新会话前文加载明细
+   2026-11-07 形态重做：两栏并排 + 连续同父收纳 + 只显示 token(k)；项目可选挂载 */
+#chatMsgs .chat-bubble.inject { color: var(--ch-inject-fg); }
+.inject-report .ir-head { color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 4px; }
+.inject-report .ir-cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 0 22px; align-items: start; }
+.inject-report .ir-col { min-width: 0; }
+.inject-report .ir-row { display: grid; grid-template-columns: minmax(0,1fr) 52px; gap: 12px; align-items: baseline; padding: 2px 0; }
+/* 悬挂缩进——装不下折行时续行缩进 14px，与下一条目区分 */
+.inject-report .ir-row > span:first-child { padding-left: 14px; text-indent: -14px; }
+.inject-report .ir-dir { color: var(--ch-fg-strong); overflow-wrap: anywhere; }
+.inject-report .ir-n { color: var(--ch-inject-miss); font-size: 12px; margin-left: 1px; white-space: nowrap; }
+.inject-report .ir-mem { color: var(--ch-fg-muted); margin-left: 6px; overflow-wrap: anywhere; line-height: 1.85; }
+.inject-report .ir-tk { color: var(--ch-number); font-size: 12px; text-align: right; white-space: nowrap; }
+.inject-report .ir-row.missing .ir-dir { color: var(--ch-inject-miss); }
+.inject-report .ir-row.error .ir-dir { color: var(--ch-chat-error-fg); }
+/* 项目挂载——按钮 + 四列项目选择（点击时才向宿主取清单与最后改动时间） */
+.inject-report .ir-actions { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--ch-inject-line);
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.inject-report .ir-btn { background: var(--ch-bg-raised); color: var(--ch-fg); border: 1px solid var(--ch-line-strong);
+    border-radius: 5px; padding: 3px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+.inject-report .ir-btn:hover { border-color: var(--ch-info); color: var(--ch-info); }
+.inject-report .ir-btn.on { background: #12283a; border-color: var(--ch-info); color: var(--ch-info); }
+.inject-report .ir-btn.ir-expert.master { background: #2a1f3a; border-color: #b48ead; color: #d8c3e8; }
+.inject-report .ir-hint { color: var(--ch-fg-weak); font-size: 12px; flex: 1 1 320px; min-width: 0; }
+.inject-report .ir-picker { margin-top: 8px; max-height: 230px; overflow: auto; background: var(--ch-bg-panel);
+    border: 1px solid var(--ch-line); border-radius: 6px; padding: 6px;
+    display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px 10px; }
+.inject-report .ir-pick { display: flex; gap: 6px; align-items: baseline; padding: 3px 6px;
+    border-radius: 4px; cursor: pointer; font-size: 13px; min-width: 0; }
+.inject-report .ir-pick:hover { background: var(--ch-bg-hover); }
+.inject-report .ir-pick .pn { color: var(--ch-fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inject-report .ir-pick .pt { color: var(--ch-fg-weak); font-size: 11px; margin-left: auto; white-space: nowrap; }
+/* Q5 注入工具组——独立段（🛠️ 头 + 每行组名 —— 工具名列表） */
+.inject-report .ir-tools { margin-top: 6px; border-top: 1px dashed var(--ch-inject-line); padding-top: 5px; }
+.inject-report .ir-tools-head { color: var(--ch-ok); font-weight: bold; margin-bottom: 3px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 工具包下拉（2026-12-19）——「已启用 N 个工具」右侧：默认 mau 模式，点击选各家 */
+.inject-report .ir-pack-sel { background: var(--ch-bg-panel); border: 1px solid var(--ch-line-strong);
+    border-radius: 4px; color: var(--ch-fg); font: inherit; font-size: 12px; font-weight: normal;
+    padding: 1px 4px; max-width: 220px; cursor: pointer; }
+.inject-report .ir-pack-hint { color: var(--ch-fg-weak); font-weight: normal; font-size: 12px; }
+/* 工具组一行文案（2026-11-07）——「这一行工具开着能做什么」：中文长句按词折行（不再 break-all 硬断工具名） */
+.inject-report .ir-tool-row { word-break: break-word; overflow-wrap: anywhere; white-space: normal; color: var(--ch-inject-fg); }
+.inject-report .ir-tool-group { color: var(--ch-warn); font-weight: bold; }
+.inject-report .ir-tool-count { color: var(--ch-fg-weak); font-size: 12px; }
+.inject-report .ir-tool-miss { color: var(--ch-inject-miss); }
+/* 工具包逐工具说明（2026-12-19）——包级一行（一句人话）＋ 每个工具一格「名称 中文说明」两列排 */
+.inject-report .ir-pack-tools { margin: 3px 0 2px 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 16px; }
+.inject-report .ir-pack-tool { display: flex; gap: 6px; align-items: baseline; font-size: 12px; min-width: 0; }
+.inject-report .ir-pack-tool-name { flex: none; color: var(--ch-fg-strong);
+    font-family: Consolas, "Cascadia Mono", "Courier New", monospace; }
+.inject-report .ir-pack-tool-desc { color: var(--ch-fg-weak); min-width: 0; }
+.inject-report .ir-tool-empty { color: var(--ch-fg-weak); font-size: 12px; }
+/* roundsum 轮末统计（朴素件）——本轮 Token 消耗 + 工具次数 + 四态用时 + 总耗时
+   2026-09-24：居中试作后撤回——保持靠左（与 assistant 正文同侧）；带上刻度的中心对称渐变不受影响
+   2026-10-03 形态改判：去气泡壳——底与描边全撤（呼吸描边随气泡基类一并消失） */
+#chatMsgs .chat-bubble.roundsum { color: var(--ch-roundsum-fg); }
+/* 轮次分隔（2026-09-24）——结算块所在行下留白；带上呈空隙（刻度按内容坐标映射，留白即成段间隔） */
+.chat-row:has(.chat-bubble.roundsum) { margin-bottom: var(--ch-round-gap); }
+/* 轮末总结（roundsummary）紧邻统计之后——统计行的轮次留白由总结行上提抵消（间隔改在总结之后）；
+   不用嵌套 :has(+ )（实测该形态未生效），改用相邻兄弟 + 负上边距——兼容性稳 */
+.chat-row.roundsum + .chat-row.summary { margin-top: calc(-1 * var(--ch-round-gap)); margin-bottom: var(--ch-round-gap); }
+/* 总结音频播放按钮已随 audio 退役（2026-12-03） */
+#chatMsgs .chat-bubble.roundsum .rs-head { color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 3px; }
+#chatMsgs .chat-bubble.roundsum .rs-tok { color: var(--ch-tok-completion); word-break: break-all; white-space: pre-wrap; }
+/* 四项行弱化（2026-10-06 · 莎定；同日微调——K·M 单位随整数原色，不再弱化）——括号 · 百分号 / 小数点统一走第三行同款灰（与 `.rs-times` 同值），
+   主体数值（整数）与三个标签保留各自色 */
+#chatMsgs .chat-bubble.roundsum .rs-tok .rs-dim { color: var(--ch-fg-muted); }
+#chatMsgs .chat-bubble.roundsum .rs-tok .num-frac { color: var(--ch-fg-muted); }
+#chatMsgs .chat-bubble.roundsum .rs-tools { color: var(--ch-warn); margin-top: 2px; }
+#chatMsgs .chat-bubble.roundsum .rs-times { color: var(--ch-fg-muted); margin-top: 2px; }
+/* 轮末第二行分色（2026-09-17——Tool/Api/All 三段；第三行六态保持单色弱化） */
+#chatMsgs .chat-bubble.roundsum .rs-tool { color: var(--ch-state-tool); }
+#chatMsgs .chat-bubble.roundsum .rs-api { color: var(--ch-state-api); }
+#chatMsgs .chat-bubble.roundsum .rs-all { color: var(--ch-state-all); }
+/* 2026-10-03 形态改判（莎定）——**呼吸描边机制整体退役**：`@keyframes bubble-breathe` 与五类触发选择器
+   （pending / retry / streaming / live / paused）全删。理由：呼吸只动 border-color，而新形态下这些块
+   已全部改朴素件（`.chat-plain`——无底无描边，没有可呼吸的属性）；且 A167/A168 重构后
+   `.chat-bubble.tool` / `.pending` / `.reason` 系列早已失去产出方（工具卡 / 思考块改挂自有类），
+   **A180 已随本轮一并删除**。
+   原规则见 git 历史。正在进行态的标识改由各块自有通道承担（流式光标 `.chat-plain.streaming::after`）。 */
+/* 流式态色（2026-10-06）——live 段 type → **单一色源** `--ch-live-color`：切换开关的流式页签 / 滑块
+   与临时区气泡描边**共用同一值**（think 黄 / tool 军绿 / text 米白 / empty 灰）。
+   类型由 live.js 写在 `#chatinput` 的 `data-live` 上——两处消费面零各自映射（加态只改本块一行） */
+#chatinput { --ch-live-color: var(--ch-fg-weak); }   /* 未标记 / empty——灰 */
+#chatinput[data-live="thinksse"] { --ch-live-color: var(--ch-state-think); }
+#chatinput[data-live="toolrun"] { --ch-live-color: var(--ch-state-tool); }
+#chatinput[data-live="replysse"] { --ch-live-color: var(--ch-state-reply); }
+#chatinput[data-live="empty"] { --ch-live-color: var(--ch-fg-weak); }
+/* 输入区（2026-09-22）——三列网格：左预留带 | 内容列 | 右预留带（1fr）
+   列宽基准 = 视口宽（本容器无左右 padding）；输入框与气泡同宽同左缘，发送按钮固定宽落在右预留带、贴列右缘；
+   无上边框——输入区与气泡区之间不画分割线。
+   🔴 无 column-gap——列间距会把第 2 列整体右推，输入框左缘即与气泡左缘错开；按钮间距由自身 margin 承担 */
+#chatinput { position: relative; display: grid; grid-template-columns: var(--ch-col-left) var(--ch-col-w) 1fr; row-gap: 6px; padding: 8px 0; align-items: end; }
+#chatSendInput { grid-column: 2; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); border-radius: var(--ch-radius-bubble); color: var(--ch-fg); padding: 7px 10px; font-family: inherit; font-size: var(--ch-fs-tag); resize: none; line-height: 1.5; }
+#chatSendInput:focus { outline: none; border-color: var(--ch-focus); }
+#chatSendInput:disabled { opacity: 0.5; }
+/* 输入区动作列（2026-09-30）——停止/继续/发送竖排同列、撑满输入框高度（三格均分）；同款实心、底色区分语义（停止红 / 继续黄 / 发送主色） */
+#chatActions { grid-column: 3; justify-self: start; align-self: stretch; margin-left: 6px; width: var(--ch-send-w); display: flex; flex-direction: column; gap: 6px; }
+.ch-iabtn { flex: 1 1 0; width: 100%; border: none; border-radius: var(--ch-radius-bubble); color: var(--ch-fg-inverse); padding: 0; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+.ch-iabtn:hover:not(:disabled) { filter: brightness(1.15); }
+.ch-iabtn:disabled { opacity: 0.5; cursor: default; }
+.ch-iabtn-stop { background: var(--ch-bg-danger); }
+.ch-iabtn-continue { background: var(--ch-bg-warn); }
+.ch-iabtn-send { background: var(--ch-bg-accent); }
+/* A65 对话图片附件——待发图片条（网格首行 · 与输入框同列宽；空则整行消失——自动放置不占行） */
+#chatImages { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#chatImages:empty { display: none; }
+/* 文件附件（2026-11-20）——待发区（与 #chatImages 同款同列）+ 气泡内文件组 + 文件条 */
+#chatFiles { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#chatFiles:empty { display: none; }
+.chat-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chat-file { display: inline-flex; align-items: center; gap: 6px; max-width: 340px; padding: 3px 8px; border: 1px solid var(--ch-line); border-radius: var(--ch-radius-bubble); background: var(--ch-bg-panel); font-size: var(--ch-fs-tag); }
+.chat-file a { color: var(--ch-fg); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-file a:hover { color: var(--ch-note-fg-hover); text-decoration: underline; }
+.chat-file-name { color: var(--ch-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.chat-file-ref { color: var(--ch-focus); font-size: var(--ch-fs-sub); }
+.chat-file-del { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid var(--ch-line); background: var(--ch-bg-panel); color: var(--ch-fg); cursor: pointer; font-family: inherit; font-size: var(--ch-fs-sub); line-height: 1; }
+.chat-file-del:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+.chat-file-loading { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.chat-file-err { color: var(--ch-warn); font-size: var(--ch-fs-tag); }
+.ch-iabtn-file { background: var(--ch-bg-panel); color: var(--ch-fg); border: 1px solid var(--ch-line); }
+.ch-iabtn-file:hover { filter: brightness(1.2); }
+.chat-img { position: relative; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 140px; }
+.chat-img img { max-height: 72px; max-width: 132px; display: block; border: 1px solid var(--ch-line); border-radius: 4px; }
+.chat-img figcaption { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.chat-img.missing { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); word-break: break-all; }
+.chat-img-del { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--ch-line); background: var(--ch-bg-panel); color: var(--ch-fg); cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); line-height: 1; }
+.chat-img-del:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+.chat-img-loading { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.chat-img-err { color: var(--ch-warn); font-size: var(--ch-fs-tag); }
+/* A65 气泡内图片组——user 泡 / assistant 泡共用（缩略图 + 编号角标；点击新标签开原图） */
+.chat-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chat-imgs .chat-img img { max-height: 96px; max-width: 168px; }
+.chat-user-text { white-space: pre-wrap; }
+/* ============ 图片浮动预览（2026-11-20 用户要求——点缩略图弹页内浮层，不再开新标签） ============ */
+/* 结构：全屏遮罩单例（lib/images.js::imgPreviewRoot）> 大图 + 底条（文件名 + × 关闭钮）
+   关闭：点遮罩空白 / 点 × / Esc；点大图不关（便于细看）；z-index 在节点操作条（10001）之上 */
+.chat-imgs .chat-img img { cursor: zoom-in; }
+.chat-imgbox { position: fixed; inset: 0; z-index: 10020; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(0, 0, 0, 0.72); }
+.chat-imgbox[hidden] { display: none; }
+.chat-imgbox-img { max-width: 92vw; max-height: 86vh; display: block; border: 1px solid var(--ch-line); border-radius: 6px; background: var(--ch-bg-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.chat-imgbox-bar { display: flex; align-items: center; gap: 10px; max-width: 92vw; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.chat-imgbox-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-imgbox-err { color: var(--ch-warn); }
+.chat-imgbox-close { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--ch-line); background: var(--ch-bg-panel); color: var(--ch-fg); cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); line-height: 1; flex: none; }
+.chat-imgbox-close:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+body.chat-imgbox-open { overflow: hidden; }
+/* M4c Note——输入区上方按钮行（不占布局）+ 点击展开气泡区域（popover 贴按钮上方；再点按钮/点外部收起——高度变化零影响聊天区） */
+/* 2026-09-17：横向排布——Note 气泡 + 跳底按钮并排（popover 仍贴 wrap 上方居中） */
+/* A121 几何修正（2026-10-01）——原 `position: fixed; bottom: 148px` 是硬编码像素：ui.font_scale 放大 → 输入框变高 → 按钮行被输入区吞掉（遮挡输入文字）。
+   现基准改 #chatinput（position: relative）——bottom:100% = 输入区顶边，再留 8px 间距；按钮行随输入区高度自动让位
+   （字号缩放 / 输入行数 / 待发图片行 / 插话队列变化均不再遮挡）；本块已随之移入 #chatinput 内（绝对定位，不参与 grid 行） */
+/* 2026-11-15 v2 用户要求：Note 气泡 / 定时 / 跳底 三件全部移到左预留带，竖排在「展开思考」下方
+   （top 由 input.js coreToggleLayout 逐件串联写入；弹层改右侧弹出——容器只有 64px 宽） */
+#noteWrap { position: fixed; left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px); top: 0; z-index: 30; width: var(--ch-send-w); display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+#noteBubble { height: 22px; box-sizing: border-box; padding: 0 6px; border-radius: var(--ch-radius-bubble); background: var(--ch-note-bg); border: 1px solid var(--ch-note-line); color: var(--ch-note-fg); font-size: var(--ch-fs-tag); line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: none; }
+#noteBubble:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+/* 跳底按钮——回到最新内容（无条件滚到底；与智能跟随互不影响，2026-09-17）
+   2026-11-15 用户要求：从 Note 行挪到左预留带，竖排在「展开思考」下方——fixed 同一竖轴，
+   几何与 .ch-thinkfold 同款（top 由 input.js coreToggleLayout 写入，字号缩放 / 顶栏变高自动重排） */
+#chatJumpBottom { position: fixed; left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px); top: 0; z-index: 30; width: var(--ch-send-w); height: 22px; box-sizing: border-box; padding: 0; border-radius: var(--ch-radius-bubble); background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg-weak); font-family: inherit; font-size: var(--ch-fs-sub); line-height: 1; cursor: pointer; user-select: none; }
+#chatJumpBottom:hover { filter: brightness(1.1); border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+/* 跟随态点亮（2026-11-15 用户要求）——亮 = 持续跟进最下层；滚轮上滑解除 */
+#chatJumpBottom.on { color: var(--ch-bg-accent); border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent); }
+/* 2026-11-15 用户要求：弹层不再从侧栏右侧弹出（侧面一个大竖排），改为覆盖消息正文区——刚开新会话正文区本就空。
+   左右用 --ch-col-left / --ch-col-w（fixed 包含块 = 视口，与内容列同源）；上下由 input.js chatPopPlace 写入 top/height */
+#notePopover { position: fixed; left: var(--ch-col-left); top: 0; background: var(--ch-bg-page); border: 1px solid var(--ch-line); border-radius: 8px; width: var(--ch-col-w); max-height: none; display: flex; flex-direction: column; box-shadow: 0 8px 32px var(--ch-shadow-strong); z-index: 60; }
+.note-popover-head { padding: 8px 14px; border-bottom: 1px solid var(--ch-line-faint); color: var(--ch-identity); font-weight: bold; font-size: var(--ch-fs-tag); }
+#noteList { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; overflow-y: auto; flex: 1; }
+.note-row { display: flex; gap: 6px; align-items: baseline; color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); word-break: break-all; }
+.note-row.done { color: var(--ch-note-done); text-decoration: line-through; }
+.note-row.current { color: var(--ch-warn); }
+.note-row .mark { flex-shrink: 0; font-family: var(--ch-font-content); }
+#noteAddRow { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px dashed var(--ch-line-soft); }
+#noteAddInput { flex: 1; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 4px 8px; font-family: inherit; font-size: var(--ch-fs-tag); }
+#noteAddInput:focus { outline: none; border-color: var(--ch-focus); }
+#noteAddRow button { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+#noteStartBtn { background: var(--ch-bg-accent); border: none; color: var(--ch-fg-inverse); }
+#noteStartBtn:disabled { opacity: 0.5; cursor: default; }
+/* 延迟指令队列（design-ch4-delay §六）——定时按钮与 Note 气泡并排；弹层贴 wrap 上方、水平居中（A82/A83）
+   A82：定位基准由按钮（.delay-wrap）上移到居中容器（#noteWrap）——.delay-wrap 不再自持 relative */
+.delay-wrap { display: flex; flex-direction: column; align-items: stretch; }
+#delayBtn { height: 22px; box-sizing: border-box; padding: 0 6px; background: var(--ch-note-bg); border: 1px solid var(--ch-note-line); border-radius: var(--ch-radius-bubble); color: var(--ch-note-fg); font-size: var(--ch-fs-tag); line-height: 1; cursor: pointer; user-select: none; font-family: inherit; }
+#delayBtn:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+#delayCount { color: var(--ch-warn); }
+/* 2026-11-15 用户要求：同 Note——定时弹层也改覆盖消息正文区（左右同内容列，上下由 chatPopPlace 写入） */
+.delay-popover { position: fixed; left: var(--ch-col-left); top: 0; background: var(--ch-bg-page); border: 1px solid var(--ch-line); border-radius: 8px; width: var(--ch-col-w); max-height: none; display: flex; flex-direction: column; box-shadow: 0 8px 32px var(--ch-shadow-strong); z-index: 61; }
+.delay-popover-head { padding: 8px 14px; border-bottom: 1px solid var(--ch-line-faint); color: var(--ch-identity); font-weight: bold; font-size: var(--ch-fs-tag); }
+/* 分区（A83）——待触发（列表，可滚动）| 插入指令（固定高） */
+.delay-sec { display: flex; flex-direction: column; min-height: 0; }
+.delay-sec-list { flex: 1; }
+.delay-sec-head { padding: 6px 14px 4px; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.delay-sec-add { border-top: 1px solid var(--ch-line-faint); padding-bottom: 6px; }
+#delayList { display: flex; flex-direction: column; gap: 3px; padding: 0 14px 8px; overflow-y: auto; }
+.delay-empty { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.delay-row { display: flex; gap: 8px; align-items: baseline; color: var(--ch-fg); font-size: var(--ch-fs-tag); padding: 2px 0; }
+.delay-mark { flex-shrink: 0; font-size: var(--ch-fs-tag); }
+.delay-cd { flex-shrink: 0; min-width: 58px; color: var(--ch-warn); font-family: var(--ch-font-content); font-size: var(--ch-fs-sub); font-weight: bold; }
+.delay-cd.soon { color: var(--ch-err); }
+.delay-due { flex-shrink: 0; color: var(--ch-fg-weak); font-family: var(--ch-font-content); font-size: var(--ch-fs-tag); }
+.delay-text { flex: 1; word-break: break-all; cursor: text; }
+/* 内容就地编辑（点击内容格 → 输入框；Enter / 失焦保存，Esc 取消） */
+.delay-text-input { width: 100%; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 1px 6px; font-family: inherit; font-size: var(--ch-fs-tag); }
+.delay-text-input:focus { outline: none; border-color: var(--ch-focus); }
+.delay-act { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 1px 8px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+.delay-act:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+/* 快捷档 chips——新建区与行内编辑条共用（选中态 .on） */
+.delay-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.delay-chip { background: var(--ch-bg-chip); border: 1px solid var(--ch-line); border-radius: 14px; color: var(--ch-fg-muted); padding: 2px 12px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+.delay-chip:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+.delay-chip.on { background: var(--ch-bg-accent); border-color: var(--ch-bg-accent); color: var(--ch-fg-inverse); }
+#delayQuickLine { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 14px 6px; }
+#delayQuickRow { padding: 0; }
+#delayCustomRow { display: flex; gap: 6px; align-items: center; padding: 0 14px 6px; }
+#delayCustomMin, .delay-edit-min { background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 4px 8px; font-family: inherit; font-size: var(--ch-fs-tag); }
+#delayCustomMin { flex: 0 0 84px; }
+#delayCustomMin:focus, .delay-edit-min:focus { outline: none; border-color: var(--ch-focus); }
+/* 自定义分钟后数——单位与灰字预览（实际触发时刻；2026-12-03 改自「填时分秒」） */
+.delay-unit { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); white-space: nowrap; }
+.delay-hint { color: var(--ch-fg-weak); font-family: var(--ch-font-content); font-size: var(--ch-fs-tag); white-space: nowrap; }
+/* 行内编辑条（A83——退役 window.prompt：快捷档相对当前时刻 + datetime-local 绝对时刻） */
+.delay-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 2px 0 6px 20px; }
+.delay-edit-label { flex-shrink: 0; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.delay-edit-min { max-width: 84px; }
+#delayAddRow { display: flex; gap: 6px; padding: 8px 14px 0; border-top: 1px dashed var(--ch-line-soft); }
+#delayText { flex: 1; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 4px 8px; font-family: inherit; font-size: var(--ch-fs-tag); }
+#delayText:focus { outline: none; border-color: var(--ch-focus); }
+#delayLoopLabel { display: flex; align-items: center; gap: 3px; color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); white-space: nowrap; cursor: pointer; user-select: none; }
+#delayLoop { accent-color: var(--ch-warn); cursor: pointer; }
+#delayAddRow button { background: var(--ch-bg-accent); border: none; color: var(--ch-fg-inverse); padding: 4px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); }
+/* 单向数据流改造——插话队列显示区（正常流堆叠——有排队消息显示/无则隐藏）
+   2026-09-22：文本缩进对齐内容列左缘（背景仍横贯）+ 去上边线（输入区与气泡区之间不画分割线） */
+#chatPendingPanel { background: var(--ch-bg-sunken); font-size: var(--ch-fs-tag); padding: 5px var(--ch-col-left); color: var(--ch-fg-muted); }
+#chatPendingPanel:empty { display: none; }
+
+/* F3 MD 渲染——手写解析器输出（chat-md.js）——表格/代码块/标题/列表样式 */
+/* 注意：.chat-bubble 有 white-space:pre-wrap + word-break:break-all，会干扰表格/代码块——在 MD 渲染容器内重置 */
+/* MD 正文色单一入口（2026-10-06 修复）——`.md-block` 原不设 color，正文实际继承气泡色 `--ch-chat-ai-fg`，
+   致 L3 正文令牌 `--ch-md-text` 零引用（改它不生效）；此处显式落消费点：MD 正文色一律走令牌 */
+.chat-bubble .md-block { white-space: normal; word-break: normal; color: var(--ch-md-text); }
+.chat-bubble .md-block > *:first-child { margin-top: 0; }
+.chat-bubble .md-block > *:last-child { margin-bottom: 0; }
+/* 标题 */
+.chat-bubble .md-block h1, .chat-bubble .md-block h2, .chat-bubble .md-block h3, .chat-bubble .md-block h4, .chat-bubble .md-block h5, .chat-bubble .md-block h6 {
+    margin: 8px 0 4px; line-height: 1.4; font-weight: bold; color: var(--ch-md-heading); white-space: normal; word-break: break-all;
+}
+.chat-bubble .md-block h1 { font-size: 1.4em; border-bottom: 1px solid var(--ch-md-line); padding-bottom: 2px; }
+.chat-bubble .md-block h2 { font-size: 1.25em; border-bottom: 1px solid var(--ch-md-line); padding-bottom: 2px; }
+.chat-bubble .md-block h3 { font-size: 1.1em; }
+.chat-bubble .md-block h4 { font-size: 1em; }
+.chat-bubble .md-block h5 { font-size: 0.95em; color: var(--ch-md-heading-weak); }
+.chat-bubble .md-block h6 { font-size: 0.9em; color: var(--ch-md-heading-weak); }
+/* 段落 */
+.chat-bubble .md-block p { margin: 4px 0; white-space: pre-wrap; word-break: break-all; }
+/* 行内代码 */
+.chat-bubble .md-block code { background: var(--ch-md-inline-code-bg); border-radius: 3px; padding: 1px 4px; font-family: var(--ch-font-content); font-size: 0.9em; color: var(--ch-md-inline-code-fg); }
+/* 代码块——pre 内部必须 white-space:pre 保留缩进换行；横向溢出滚动 */
+.chat-bubble .md-block pre {
+    background: var(--ch-md-code-bg); border: 1px solid var(--ch-md-line); border-radius: 4px; padding: 8px 10px; margin: 6px 0;
+    font-family: var(--ch-font-content); font-size: 0.9em; line-height: 1.5;
+    white-space: pre; word-break: normal; overflow-x: auto; max-width: 100%;
+}
+.chat-bubble .md-block pre code { background: none; padding: 0; font-size: 1em; color: var(--ch-md-code-fg); }
+/* 引用 */
+.chat-bubble .md-block blockquote {
+    margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--ch-md-quote-bar);
+    color: var(--ch-md-quote-fg); white-space: pre-wrap; word-break: break-all;
+}
+/* 列表 */
+.chat-bubble .md-block ul, .chat-bubble .md-block ol { margin: 4px 0; padding-left: 22px; white-space: normal; word-break: break-all; }
+.chat-bubble .md-block li { margin: 2px 0; line-height: 1.6; }
+.chat-bubble .md-block li.md-task { list-style: none; margin-left: -22px; padding-left: 2px; }
+.chat-bubble .md-block li.md-task.done { color: var(--ch-md-task-done); text-decoration: line-through; }
+/* 水平线 */
+.chat-bubble .md-block hr { border: none; border-top: 1px solid var(--ch-md-line); margin: 8px 0; }
+/* 表格——真 HTML 表格：边框/表头/单元格内换行正常化 */
+.chat-bubble .md-block table {
+    border-collapse: collapse; margin: 6px 0; max-width: 100%; display: block; overflow-x: auto;
+    white-space: normal; word-break: normal; font-size: 0.92em;
+}
+/* A80 亮度分层（2026-09-22）——表格 = 纯黑块：底铺在单元格上（宽度随表格，不随气泡整行铺黑）
+   三级亮度：单元格 --ch-md-table-bg（纯黑）→ 斑马行 --ch-md-table-zebra（略亮一档）→ 表头 --ch-md-table-head-bg（再亮一档）
+   描边单列令牌 --ch-md-table-line——不与代码块 / 标题下框线 / hr 共用的 --ch-md-line 混用
+   🔴 表头选择器兼容 th / td 两态：解析器当前输出 <td>（chat-md.js mdRenderTableRow）——只写 th 会让整条规则落空 */
+.chat-bubble .md-block th, .chat-bubble .md-block td {
+    border: 1px solid var(--ch-md-table-line); padding: 4px 8px; text-align: left; vertical-align: top;
+    white-space: normal; word-break: break-all; overflow-wrap: break-word;
+    background: var(--ch-md-table-bg);
+}
+.chat-bubble .md-block thead th, .chat-bubble .md-block thead td { background: var(--ch-md-table-head-bg); color: var(--ch-md-table-head-fg); font-weight: bold; }
+.chat-bubble .md-block tbody tr:nth-child(even) td { background: var(--ch-md-table-zebra); }
+
+/* A81 MD 块复制原文（2026-09-23）——代码块 / 表格右上角图标按钮
+   包裹层 .md-copy = 按钮定位上下文（pre / table 自身是横滚容器——按钮放里面会随内容滚动）
+   图标走 ::before——按钮零文本节点（不污染 textContent 断言与无障碍朗读）；图标按钮族（design-ch4-frontend-theme §四）
+   首末 margin 归零需穿透包裹层：.md-block > *:first-child 只作用于包裹层本身，不达内部 pre / table */
+.chat-bubble .md-block .md-copy { position: relative; }
+.chat-bubble .md-block > .md-copy:first-child > pre, .chat-bubble .md-block > .md-copy:first-child > table { margin-top: 0; }
+.chat-bubble .md-block > .md-copy:last-child > pre, .chat-bubble .md-block > .md-copy:last-child > table { margin-bottom: 0; }
+.chat-bubble .md-block .md-copy-btn {
+    position: absolute; top: 4px; right: 4px;
+    background: none; border: none; cursor: pointer;
+    color: var(--ch-fg-muted); line-height: 0; padding: 4px; border-radius: 4px;
+    opacity: 0; transition: opacity 0.15s;
+}
+/* 图标 = 内联 SVG 线条双框（chat-view.js chatMdCopyIcon）——随 currentColor 取灰；成功态切 ✓（隐藏 svg 显示 ::after） */
+.chat-bubble .md-block .md-copy-btn svg { display: block; }
+.chat-bubble .md-block .md-copy-btn::after { content: '✓'; display: none; font-size: var(--ch-fs-tag); line-height: 1; }
+.chat-bubble .md-block .md-copy-btn.done svg { display: none; }
+.chat-bubble .md-block .md-copy-btn.done::after { display: block; }
+.chat-bubble .md-block .md-copy:hover .md-copy-btn { opacity: 1; }
+.chat-bubble .md-block .md-copy-btn:hover { background: var(--ch-hover-overlay); color: var(--ch-fg-strong); }
+
+/* ============ 节点操作条（2026-11-15 · 莎定）——点块后左侧外面浮出竖排按钮 ============ */
+/* 不常驻、不占位：默认零 DOM（blocks/nodeactions.js 只在点击时挂 body + fixed 定位）；
+   fixed 定位避开 #chatMsgs 的滚动裁剪（列外区域会被 overflow 裁掉 → 挂气泡内 absolute 会看不见）。 */
+.node-actions { display: none; }
+.node-actions-float {
+    display: flex; flex-direction: column; gap: 4px;
+    position: fixed; z-index: 10001;
+    padding: 2px;
+    background: var(--ch-bg-panel);
+    border: 1px solid var(--ch-line);
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.node-btn { background: none; border: 1px solid transparent; cursor: pointer; font-size: var(--ch-fs-tag); color: var(--ch-fg-muted); padding: 0; border-radius: 6px; line-height: 1; }
+.node-btn:hover { background: var(--ch-hover-overlay); border-color: var(--ch-line); color: var(--ch-fg-strong); }
+.node-actions-float .node-btn { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ============ 原位编辑（blocks/nodeactions.js —— 原 DOM 直接 contenteditable，样式不变） ============ */
+/* 编辑态只加一层虚线提示，不改字号 / 配色 / 布局 */
+.node-edit-live {
+    outline: 1px dashed var(--ch-fg-muted);
+    outline-offset: 2px;
+    border-radius: 4px;
+    cursor: text;
+}
+.node-actions-float .node-btn.node-btn-edit-save { color: var(--ch-ok); border-color: color-mix(in srgb, var(--ch-ok) 45%, transparent); }
+.node-actions-float .node-btn.node-btn-edit-save:hover { background: color-mix(in srgb, var(--ch-ok) 14%, transparent); color: var(--ch-ok); }
+/* 改并回滚——危险动作（丢弃该条之后全部），红色系 + 宽度自适应（两字形） */
+.node-actions-float .node-btn.node-btn-edit-rewind { width: auto; min-width: 26px; padding: 0 4px; color: var(--ch-err); border-color: color-mix(in srgb, var(--ch-err) 40%, transparent); }
+.node-actions-float .node-btn.node-btn-edit-rewind:hover { background: color-mix(in srgb, var(--ch-err) 14%, transparent); color: var(--ch-err); }
+.node-actions-float .node-btn.node-btn-edit-cancel { color: var(--ch-fg-muted); }
+/* 回滚确认态（两段式）——按钮变红「确认」，再点执行；4 秒复位 */
+.node-actions-float .node-btn.node-btn-rollback.armed {
+    width: auto; min-width: 26px; padding: 0 6px;
+    border-color: var(--ch-err);
+    color: var(--ch-err);
+    background: color-mix(in srgb, var(--ch-err) 16%, transparent);
+}
+
+/* ============ 桌宠（纯前端渲染——js/chat-pet.js） ============ */
+/* 定位：对话页固定浮动层（右上角——距窗口右边框 150px / 距上边框 50px）——可交互（移入 hook / 点击 check，故开启指针事件） */
+/* 尺寸：素材原尺寸 1:1 显示（256x256——整帧不裁剪后为方图；不作缩放，像素对齐最清晰）；拖动结束后位置换算回 right/bottom（pet.js chatPetDragEnd） */
+#chatPet { position: fixed; right: 150px; top: 50px; width: 256px; height: 256px; z-index: 9999; pointer-events: auto; cursor: pointer; user-select: none; }
+/* 双层交叉溶解——两层绝对定位叠放，切换时新层淡入 / 旧层淡出（0.25s） */
+#chatPet img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 0.25s ease; -webkit-user-drag: none; user-select: none; }
+/* 桌宠右键菜单（A179 归位——「清理缓存」随桌宠本体，不再挂顶栏）——右键开合；up/down 依上方空间择位 */
+.chat-pet-menu { position: absolute; left: 0; z-index: 10000; }
+.chat-pet-menu.up { bottom: calc(100% + 6px); }
+.chat-pet-menu.down { top: calc(100% + 6px); }
+.chat-pet-menu button { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 2px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); white-space: nowrap; }
+.chat-pet-menu button:hover { background: var(--ch-bg-hover); color: var(--ch-fg-strong); }
+/* 桌宠气泡（前端通知面 · A179 收尾）——桌宠「说话」：前端提示 / 告警的输出口（挂桌宠下方 · TTL 消失）
+   口径：后端必要信息 → 顶栏信息位（state 段独占）；前端瞬时提示 → 本气泡；两者互不覆盖 */
+.chat-pet-say { position: absolute; left: 0; top: calc(100% + 6px); width: 256px; background: var(--ch-bg-raised); border: 1px solid var(--ch-line); border-radius: var(--ch-radius-bubble); padding: 6px 10px; color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); line-height: 1.5; word-break: break-all; pointer-events: none; animation: chat-in 0.18s ease-out; }
+
+/* ── 临时区（契约 §12.2 ③）——与输入框**同区域互斥**（同列同位；显隐由 input.js 切内联 display）──
+   形态 = 输入框同款气泡（同底 / 同圆角 / 同内边距 / 同字号）；**描边色随 live 态**——与切换开关的流式
+   页签同源（`--ch-live-color`：think 黄 / tool 军绿 / text 米白 / empty 灰）；有流式内容（非 empty）时
+   描边做**呼吸高亮**（2s 脉动：弱档 ↔ 实心档），empty 静止。
+   **高度 = 输入框实测高度（固定）**——切换时由 input.js 写入内联 height，空态亦保持同高不被压缩。 */
+.chat-live {
+    grid-column: 2;
+    overflow-y: auto;
+    background: var(--ch-bg-panel);
+    border: 1px solid color-mix(in srgb, var(--ch-live-color) 35%, transparent);
+    border-radius: var(--ch-radius-bubble);
+    padding: 7px 10px;
+    font-size: var(--ch-fs-tag);
+    line-height: 1.5;
+}
+/* 呼吸高亮——有流式内容时脉动（empty 不参与：面板无内容不抢注意力） */
+#chatinput[data-live="thinksse"] .chat-live,
+#chatinput[data-live="toolrun"] .chat-live,
+#chatinput[data-live="replysse"] .chat-live {
+    animation: ch-live-breathe 2s ease-in-out infinite;
+}
+@keyframes ch-live-breathe {
+    0%, 100% { border-color: color-mix(in srgb, var(--ch-live-color) 35%, transparent); }
+    50% { border-color: var(--ch-live-color); }
+}
+/* 临时区切换开关（2026-10-06 莎定：按钮 → 竖向滑块；同日合并为单按钮）——输入框左侧左预留带内：
+   滑块 = 当前态指示块（半高实心）——输入态居上（输入区主色蓝）/ 流式态居下（随当前 live 态——见 data-live 映射）。
+   标签一枚与滑块同高同位（随态上下移动），文字随态改（输入 / 流式），反白压在滑块上。
+   绝对定位贴输入框左缘与底边——参与 grid 会触发列回退换行，把动作列顶到下一行 */
+.ch-livetoggle {
+    position: absolute;
+    left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px);
+    bottom: 8px;
+    width: var(--ch-send-w);
+    height: 56px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--ch-line);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    cursor: pointer;
+    user-select: none;
+    overflow: hidden;
+    --ch-lt-input: var(--ch-bg-accent);   /* 输入页签色——输入区主色蓝 */
+    --ch-lt-live: var(--ch-live-color);   /* 流式页签色——统一态色（映射见上「流式态色」块） */
+}
+/* 滑块——半高实心块：输入态在上（蓝）/ 流式态在下（当前态色） */
+.ch-lt-thumb {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 50%;
+    background: var(--ch-lt-input);
+    transition: top 0.18s ease, background 0.18s ease;
+}
+.ch-livetoggle.on .ch-lt-thumb { top: 50%; background: var(--ch-lt-live); }
+/* 标签——与滑块同高同位（top 随态切换，0.18s 与滑块同步），文字反白压在滑块上 */
+.ch-lt-label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+    font-family: inherit;
+    font-size: var(--ch-fs-tag);
+    color: var(--ch-fg-inverse);
+    transition: top 0.18s ease;
+}
+.ch-livetoggle.on .ch-lt-label { top: 50%; }
+.ch-livetoggle:hover { filter: brightness(1.1); }
+/* ── 视图模式（2026-11-15 多档）——左预留带顶部：当前模式按钮（fixed，top 由 input.js 对齐对话区）；
+   点击弹出模式面板（右邻浮层；条目由 input.js 从 VIEW_SPECS 渲染——模式清单唯一真相源）。
+   两套视图语言：filter（过滤原消息流——行级 .vm-show 由 JS 算，块内形态由 data-view 选）·
+   rebuild（隐藏消息流，专用容器 #chatViewAlt 以表格 / 时间线 / 文档流重排） */
+.ch-viewmodes {
+    position: fixed;
+    top: 0;
+    left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px);
+    z-index: 30;
+    width: var(--ch-send-w);
+    height: 24px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ch-line);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--ch-fs-tag);
+    line-height: 1;
+    color: var(--ch-fg-weak);
+}
+.ch-viewmodes:hover { filter: brightness(1.1); }
+.ch-viewmodes.on { color: var(--ch-bg-accent); border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent); }
+.ch-vm-cur { padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 模式面板——分组清单：一行一档「名称 + 侧重点 + 快捷键」；当前项高亮；高度超 72vh 内滚 */
+.ch-viewpanel {
+    position: fixed;
+    top: 0;
+    z-index: 40;
+    width: 292px;
+    max-height: 72vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding-bottom: 6px;
+    border: 1px solid var(--ch-line-strong);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    box-shadow: 0 8px 28px var(--ch-bg-deep);
+    font-size: var(--ch-fs-tag);
+    color: var(--ch-fg);
+}
+.ch-vp-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--ch-line);
+    background: var(--ch-bg-panel);
+    color: var(--ch-fg-muted);
+}
+.ch-vp-key { color: var(--ch-fg-faint); }
+.ch-vp-group { padding: 7px 10px 3px; color: var(--ch-fg-faint); letter-spacing: 0.04em; }
+.ch-vp-item { display: flex; align-items: baseline; gap: 7px; padding: 4px 10px; cursor: pointer; }
+.ch-vp-item:hover { background: var(--ch-bg-hover); }
+.ch-vp-item.on { color: var(--ch-bg-accent); background: color-mix(in srgb, var(--ch-bg-accent) 12%, transparent); }
+.ch-vp-name { flex: none; min-width: 60px; }
+.ch-vp-hint { color: var(--ch-fg-weak); }
+.ch-vp-item.on .ch-vp-hint { color: var(--ch-fg-muted); }
+.ch-vp-keyb { margin-left: auto; flex: none; color: var(--ch-fg-faint); font-variant-numeric: tabular-nums; }
+/* Think 折叠开关（2026-11-15）——小号文字按钮，叠在视图模式按钮下方（top 由 input.js 统一排版）：
+   点击**原地换字**「展开思考 ⇄ 折叠思考」（不做上下滑块）；「展开思考」= 默认（取消默认折叠）/ 「折叠思考」= 全部 Think 块走压缩档 */
+.ch-thinkfold {
+    position: fixed;
+    left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px);
+    top: 0;
+    bottom: auto;
+    z-index: 30;
+    width: auto;
+    min-width: var(--ch-send-w);
+    height: 22px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ch-line);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--ch-fs-tag);
+    line-height: 1;
+    color: var(--ch-fg-weak);
+}
+.ch-thinkfold:hover { filter: brightness(1.1); }
+.ch-thinkfold.on { color: var(--ch-bg-accent); border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent); }
+/* 工具包按钮（2026-12-19）——左预留带第三枚（展开思考正下方；top 由 input.js coreToggleLayout 统一排版）：
+   点击弹出工具包面板（#chatToolPackPanel 复用 .ch-viewpanel 形态；条目由 js/chat/toolpack.js 渲染） */
+.ch-toolpack {
+    position: fixed;
+    left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px);
+    top: 0;
+    bottom: auto;
+    z-index: 30;
+    width: auto;
+    min-width: var(--ch-send-w);
+    max-width: 160px;
+    height: 22px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ch-line);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--ch-fs-tag);
+    line-height: 1;
+    color: var(--ch-fg-weak);
+}
+.ch-toolpack:hover { filter: brightness(1.1); }
+.ch-toolpack.on { color: var(--ch-bg-accent); border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent); }
+.ch-toolpack #chatToolPackLabel { padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-toolpack-panel { width: 340px; }
+.ch-tp-count { flex: none; color: var(--ch-fg-faint); font-variant-numeric: tabular-nums; }
+.ch-tp-hint { padding: 5px 10px 7px; color: var(--ch-fg-faint); border-top: 1px solid var(--ch-line); }
+/* ── 过滤型视图（filter）——渲染在 #chatViewAlt（视图层适配器）：气泡流复用块渲染函数，与消息流同形；
+   行级过滤在 JS（VIEW_SPECS 的 rows / need / lastRound），本档只管块内形态与压缩。
+   🔴 本组规则**只服务 filter 档**——code 自 v10 起是 rebuild 档（终端风格），不得命中：
+   否则开着「猫回复」时回复块（persistRender 气泡）里的叙述 / 标题 / 表格会被整段隐藏，只剩代码块 */
+#chatViewAlt[data-view="diffs"] .md-block > *:not(.vm-md-code) { display: none; }
+#chatViewAlt[data-view="report"] .md-block > .vm-md-code,
+#chatViewAlt[data-view="plain"] .md-block > .vm-md-code { display: none; }
+#chatViewAlt[data-view="plain"] .md-block > .md-copy { display: none; }
+
+/* 目录——每块压成首行（长块速览；工具卡 summary 本为一行） */
+#chatViewAlt[data-view="outline"] .md-block,
+#chatViewAlt[data-view="outline"] .chat-think .ct-body { max-height: 1.6em; overflow: hidden; }
+
+/* 精简——注入报告只留汇总头 + 挂载操作条：明细两栏 / 工具组收起；
+   项目选择器（.ir-picker）不在此列——显隐归 JS（点击展开 / 选中收起） */
+#chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-cols,
+#chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-tools { display: none; }
+#chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-actions { margin-top: 2px; padding-top: 0; border-top: 0; }
+
+/* ── 重组型视图（rebuild）——隐藏消息流与滚动带，专用容器 #chatViewAlt 换视觉语言（表格 / 时间线 / 文档流）── */
+/* 列几何与 #chatMsgs 逐条一致（2026-11-15 用户要求：宽度还是跟「全部」这样）——
+   同 width（--ch-col-w）/ 同 margin-left（--ch-col-left）/ 同纵向 padding；滚动条走原生（拖动 + 滚轮均可用） */
+#chatViewAlt { display: none; flex: 1; overflow-y: auto; width: var(--ch-col-w); margin-left: var(--ch-col-left); padding: 12px 0; box-sizing: border-box; }
+body.vm-alt #chatMsgs { display: none; }
+body.vm-alt #chatViewAlt { display: block; }
+/* 右侧刻度带在所有视图常显（2026-11-20 第三轮）——它永远是「全部视图」那张固定全景地图，
+   不随视图切换重算 / 改款式；替代视图下点/拖它按比例映射滚 #chatViewAlt（见 scroll.js）。
+   删掉旧的 body.vm-alt #chatScrollBand{display:none}——显隐统一由 .on 类控制（bandLayout）。 */
+/* 渐进揭示 / 窗口化渲染（2026-11-20 · 左右解耦）——
+   未渲染行不再是 display:none，而是 `.chat-row.skeleton` 骨架（内联固定高 + flex:none）：
+   scrollHeight 第一帧即真实总高，滚动带 / timeback 区段照全量行工作（带体一次画全）。
+   揭示只作用于真实行（骨架 → 真行），每帧只布局一屏，与总行数无关。 */
+/* 揭示 / 窗口滑动期关滚动锚定——行高在估算 ↔ 实测之间变化时浏览器会自动挪 scrollTop，
+   会和 JS 的锚定补偿 / 让位判据打架；位移只由 JS 控制 */
+#chatMsgs.revealing, #chatMsgs.wal-on { overflow-anchor: none; }
+/* 骨架行——撑高占位，不参与入场动画、不被 flex 收缩；保留 .chat-row 与 data-type（带体与区段照常收） */
+#chatMsgs .chat-row.skeleton { flex: none; animation: none; }
+/* 滚动补窗口出来的真实行——不播入场动画（一次滚轮可能换十几行，同时点赞层会拖慢滚动） */
+#chatMsgs .chat-row.wal-instant { animation: none; }
+.vx-wrap { width: 100%; }
+/* 代码档开关行（2026-11-15 v10）——终端风格档顶部一行：[工具][首行][猫回复]；
+   开 = 高亮（主色描边 + 亮字），关 = 暗淡；sticky 贴容器顶；
+   🔴 顶距移进开关行自身 padding（容器 padding-top 归零）——否则滚动时容器顶部 12px 空白会露出下面的内容 */
+#chatViewAlt[data-view="code"] { padding-top: 0; }
+.vx-cmdbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 12px 0 6px;
+    background: var(--ch-bg-page);
+    border-bottom: 1px solid var(--ch-line);
+}
+.vx-cb-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border: 1px solid var(--ch-line);
+    border-radius: 5px;
+    font-size: var(--ch-fs-tag);
+    color: var(--ch-fg-faint);
+    cursor: pointer;
+    user-select: none;
+    line-height: 1;
+    white-space: nowrap;
+}
+.vx-cb-btn:hover { filter: brightness(1.15); }
+.vx-cb-btn.on {
+    color: var(--ch-bg-accent);
+    border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent);
+    background: color-mix(in srgb, var(--ch-bg-accent) 10%, transparent);
+}
+.vx-head { display: flex; align-items: baseline; gap: 10px; padding: 0 0 10px; color: var(--ch-fg-muted); font-size: var(--ch-fs-sub); }
+.vx-head b { font-weight: normal; color: var(--ch-fg-strong); }
+.vx-sub { color: var(--ch-fg-faint); }
+.vx-empty { color: var(--ch-fg-faint); padding: 48px 0; text-align: center; font-size: var(--ch-fs-sub); }
+/* 表格语言——台账 / 改动 / 统计 */
+.vx-table { width: 100%; border-collapse: collapse; font-size: var(--ch-fs-sub); }
+.vx-table th {
+    position: sticky; top: 0; z-index: 1; text-align: left; font-weight: normal;
+    color: var(--ch-fg-faint); background: var(--ch-bg-page);
+    padding: 5px 8px; border-bottom: 1px solid var(--ch-line); white-space: nowrap;
+}
+.vx-table td { padding: 4px 8px; border-bottom: 1px solid var(--ch-line-faint); vertical-align: top; color: var(--ch-fg); }
+.vx-table tbody tr:hover td { background: var(--ch-bg-panel); }
+.vx-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ch-fg-muted); white-space: nowrap; }
+.vx-dim { color: var(--ch-fg-weak); }
+.vx-faint { color: var(--ch-fg-faint); }
+.vx-ok { color: var(--ch-ok); }
+.vx-err { color: var(--ch-err); }
+.vx-name { color: var(--ch-structure); }
+.vx-tool { color: var(--ch-structure); white-space: nowrap; }
+/* 轮览——时间线：一轮一条（序号 · 输入首行 · 工具数 · 回复字数） */
+.vx-round { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--ch-line-faint); font-size: var(--ch-fs-sub); }
+.vx-round-no { flex: none; width: 28px; color: var(--ch-fg-faint); font-variant-numeric: tabular-nums; }
+.vx-round-main { flex: 1; min-width: 0; }
+.vx-round-q { color: var(--ch-fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vx-round-meta { color: var(--ch-fg-faint); margin-top: 2px; }
+/* 文本流——文档式排版（无气泡，行高放宽，读长文） */
+.vx-flow { width: min(760px, 92%); margin: 0 auto; font-size: var(--ch-fs-body); line-height: 1.8; color: var(--ch-fg-strong); }
+.vx-flow p { margin: 0 0 12px; }
+.vx-flow h1, .vx-flow h2, .vx-flow h3 { font-size: var(--ch-fs-title); font-weight: normal; color: var(--ch-fg-strong); margin: 22px 0 8px; }
+.vx-flow pre { background: var(--ch-bg-sunken); border: 1px solid var(--ch-line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-size: var(--ch-fs-sub); }
+.vx-flow blockquote { margin: 0 0 12px; padding: 2px 10px; border-left: 2px solid var(--ch-line-strong); color: var(--ch-fg-muted); }
+.vx-flow .vx-gap { color: var(--ch-fg-faint); text-align: center; padding: 6px 0; }
+/* 统计——键值卡 */
+.vx-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+.vx-card { flex: 1 1 150px; border: 1px solid var(--ch-line); border-radius: 8px; background: var(--ch-bg-panel); padding: 10px 12px; }
+.vx-card-k { color: var(--ch-fg-faint); font-size: var(--ch-fs-tag); }
+.vx-card-v { color: var(--ch-fg-strong); font-size: var(--ch-fs-title); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* 流式统计行（fx/live-stats.js · 契约 §12.8 独立功能面 · 2026-10-06 莎定）——切换开关**正上方**的灰色读数：
+   三行 `label: value`（line 行数 / char 字符数 / spd 速度）。右缘与开关右缘对齐、内容向左展开（左预留带内），
+   窄屏（左预留带 = 下限档）下亦不被裁；无活跃流式段即 `display:none`（不占位、不留空档）。
+   纯读数——不接指针事件（点击照常落到开关上） */
+#chatLiveStats {
+    position: absolute;
+    right: calc(100% - var(--ch-col-left) + 6px);
+    bottom: calc(8px + 56px + 6px);
+    max-width: calc(var(--ch-col-left) - 6px);
+    text-align: right;
+    font-size: var(--ch-fs-tag);
+    line-height: 1.45;
+    color: var(--ch-fg-muted);
+    white-space: pre-line;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+/* ── 视图模式 v2（2026-11-15）——改动面 / 文件面的回复摘要与回执首行 · Think 代码段 · 完整前文 · 环境 ──
+   用户报：改动面 / 文件面只看到代码与卡名，「完全看不出回复」——补两类行：.vm-say（💬 正文 / 💭 思考首行）
+   与 .vm-receipt（↩ 工具回执首行）；文件面正文块收起，只留摘要行 */
+.vm-say { color: var(--ch-fg-muted); font-size: var(--ch-fs-sub); padding: 0 2px 6px; line-height: 1.5; }
+.vm-receipt {
+    color: var(--ch-fg-weak); font-size: var(--ch-fs-sub); padding: 2px 2px 0; line-height: 1.5;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vm-receipt.err { color: var(--ch-err); }
+#chatViewAlt[data-view="files"] .md-block,
+#chatViewAlt[data-view="files"] .chat-think .ct-body { display: none; }
+/* Think 代码段（代码 / 代码+工具 / 改动面）——语言标签 + 代码块；<pre> 保持等宽横滚 */
+.vm-code-lang { color: var(--ch-fg-faint); font-size: var(--ch-fs-tag); padding: 2px 0 4px; }
+.chat-think .ct-full pre {
+    margin: 4px 0; padding: 8px 10px; background: var(--ch-bg-sunken); border: 1px solid var(--ch-line);
+    border-radius: 6px; font-size: var(--ch-fs-sub); white-space: pre; word-break: normal; overflow-x: auto;
+}
+/* 完整前文（排查面「完整」）——条目：头行（角色 / 序号 / 字符 / 工具 / 时刻）+ 原文 pre；不改写、不折叠 */
+.vx-note { color: var(--ch-fg-faint); font-size: var(--ch-fs-sub); padding: 4px 0 8px; }
+.vx-ctx-item { border-bottom: 1px solid var(--ch-line-faint); padding: 6px 0 8px; }
+.vx-ctx-head { display: flex; align-items: baseline; gap: 10px; font-size: var(--ch-fs-tag); color: var(--ch-fg-faint); }
+.vx-ctx-role { color: var(--ch-fg-muted); }
+.vx-ctx-role-system { color: var(--ch-structure); }
+.vx-ctx-role-user { color: var(--ch-fg-strong); }
+.vx-ctx-role-assistant { color: var(--ch-ok); }
+.vx-ctx-role-tool { color: var(--ch-fg-weak); }
+.vx-ctx-i, .vx-ctx-size, .vx-ctx-time { font-variant-numeric: tabular-nums; }
+.vx-ctx-tool { color: var(--ch-structure); }
+.vx-ctx-time { margin-left: auto; }
+.vx-ctx-body {
+    margin: 4px 0 0; padding: 6px 8px; background: var(--ch-bg-sunken); border: 1px solid var(--ch-line);
+    border-radius: 6px; font-size: var(--ch-fs-sub); line-height: 1.5; white-space: pre-wrap;
+    word-break: break-word; max-height: 420px; overflow: auto;
+}
+
+/* ── 视图模式 v3（2026-11-15）——终端风格代码档 · 统计嵌底 · 表格档 · 完整前文平铺 ── */
+.vx-sep { height: 1px; background: var(--ch-line); margin: 18px 0 0; }
+/* 终端风格（代码 / 代码+工具）——无气泡、无头行、无标签；等宽直接拼接（用户口径：像传统 cmd 窗口） */
+.vx-cmd { font-family: Consolas, "Cascadia Mono", "Courier New", monospace; font-size: 12.5px; line-height: 1.55; color: var(--ch-fg-strong); }
+.vx-cmd-code {
+    margin: 0 0 10px; padding: 0; background: none; border: 0; border-radius: 0;
+    white-space: pre; overflow-x: auto; font: inherit; color: var(--ch-fg-strong);
+}
+.vx-cmd-line { margin: 4px 0 0; color: var(--ch-structure); white-space: pre-wrap; word-break: break-all; }
+.vx-cmd-line.err { color: var(--ch-err); }
+.vx-cmd-out { color: var(--ch-fg-faint); white-space: pre-wrap; word-break: break-word; }
+.vx-cmd-out.err { color: var(--ch-err); }
+/* 用户输入（2026-11-15 v4）——代码两档留例外：终端里也要看得到「我问了什么」 */
+.vx-cmd-user { margin: 10px 0 8px; color: var(--ch-fg-strong); font-weight: 600; white-space: pre-wrap; word-break: break-word; }
+/* 流式代码（2026-11-15 v4）——代码就地打印，末尾闪烁光标 + 用时（「看起来像流式」） */
+.vx-cmd-live-tail { color: var(--ch-live-color); font-size: var(--ch-fs-tag); padding: 2px 0 8px; }
+.vx-cmd-live-tail::before { content: '▌'; margin-right: 6px; animation: vxLiveBlink 1s step-end infinite; }
+@keyframes vxLiveBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.18; } }
+/* 完整前文——平铺原文（不结块）：单 pre，宽松行距，横向可滚 */
+.vx-raw {
+    margin: 0; padding: 10px 12px; background: var(--ch-bg-sunken); border: 1px solid var(--ch-line);
+    border-radius: 6px; font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+    font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--ch-fg);
+}
+/* 替代视图实时尾块（2026-11-15 v3）——live 段逐帧更新（只写这块文本，不重建整屏） */
+.vm-live { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--ch-line-strong); }
+.vm-live-tag { color: var(--ch-live-color); font-size: var(--ch-fs-tag); padding-bottom: 4px; }
+.vm-live-body { margin: 0; font-size: var(--ch-fs-sub); line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--ch-fg); }
+/* ── 视图模式 v6（2026-11-15）——终端输入条 · 回复叙述 · 目标列全路径 ──
+   终端输入条（代码 / 代码+工具档）——用户口径「隐藏大输入框，直接在屏幕里打，像 cmd」：
+   body.vm-cmd 时整块输入区让位，只留底部一行 prompt；列几何与对话列同宽同左缘（与 #chatMsgs 一致） */
+.ch-cmdbar { display: none; }
+body.vm-cmd #chatinput { display: none; }
+body.vm-cmd .ch-cmdbar {
+    display: block;
+    width: var(--ch-col-w);
+    margin-left: var(--ch-col-left);
+    padding: 6px 0 8px;
+    border-top: 1px solid var(--ch-line);
+    box-sizing: border-box;
+}
+.ch-cmdbar-row { display: flex; align-items: flex-start; gap: 6px; }
+.ch-cmdbar-prompt {
+    flex: none; padding-top: 3px;
+    color: var(--ch-bg-accent);
+    font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+    font-size: 13px; line-height: 1.5; user-select: none;
+}
+#chatCmdInput {
+    flex: 1; min-height: 24px; max-height: 168px;
+    padding: 3px 0;
+    background: transparent; border: 0; outline: none; resize: none;
+    color: var(--ch-fg-strong);
+    font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+    font-size: 12.5px; line-height: 1.5;
+    overflow-y: auto; scrollbar-width: thin;
+}
+#chatCmdInput::placeholder { color: var(--ch-fg-faint); }
+.ch-cmdbar-btn {
+    flex: none; width: 30px; height: 26px; padding: 0;
+    border: 1px solid var(--ch-line); border-radius: 6px;
+    background: var(--ch-bg-panel); color: var(--ch-fg-muted);
+    font-family: inherit; font-size: var(--ch-fs-tag); line-height: 1; cursor: pointer;
+}
+.ch-cmdbar-btn:hover:not(:disabled) { filter: brightness(1.15); }
+.ch-cmdbar-btn:disabled { opacity: 0.45; cursor: default; }
+.ch-cmdbar-stop { color: var(--ch-err); }
+.ch-cmdbar-send { color: var(--ch-bg-accent); }
+/* 回复叙述（代码档白名单扩展，2026-11-15 v6 用户要求「猫的 reply 也要能在代码两档显示」）——
+   终端里的输出行：非代码部分原样平铺（保留换行），与代码段同为等宽；前缀 ⏺ 由 JS 写入 */
+.vx-cmd-say { margin: 2px 0 8px; white-space: pre-wrap; word-break: break-word; color: var(--ch-fg-strong); }
+.vx-cmd-say.dim { color: var(--ch-fg-muted); }
+/* 节点操作条锚点（2026-11-15 v9）——终端档每条 item 一个块级容器（操作条按它定位浮出） */
+.vx-cmd-item { display: block; }
+/* 装饰前缀由 CSS 出（编辑文本不含前缀）——用户输入 ❯ · 回复叙述 ⏺ */
+.vx-cmd-user::before { content: '❯ '; }
+.vx-cmd-reply::before { content: '⏺ '; }
+/* 格式化猫回复档（2026-11-15 v8）——终端容器里的回复块：沿用全部视图的气泡 / Markdown 排版，
+   只关掉重绘动画（替代视图每次重建都会重新插入节点，动画会闪） */
+.vx-cmd .vx-cmd-md { margin: 4px 0 10px; animation: none; }
+.vx-cmd .vx-cmd-md .chat-bubble { animation: none; }
+/* 目标列（改动统计 / 文件统计 / 改动清单）——全路径不截断：允许折行，字号略降（精确到具体文件） */
+.vx-table td.vx-path { word-break: break-all; font-size: var(--ch-fs-tag); line-height: 1.45; }
+.vx-table td.vx-path .vx-kind { color: var(--ch-fg-faint); margin-left: 6px; white-space: nowrap; }

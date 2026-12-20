@@ -1,0 +1,627 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>CatHome4ConsoleV3</title>
+    <link rel="icon" href="/favicon.ico?v=__V__">
+    <link rel="stylesheet" href="css/tokens.css?v=__V__">
+    <link rel="stylesheet" href="css/style.css?v=__V__">
+</head>
+<body>
+    <div id="layout">
+        <nav id="sidebar">
+            <!-- 当前用户（用户态）——显示当前用户；双击开弹层切换（规格：design-ch4-user-state） -->
+            <button id="sidebarUser" class="sidebar-user" title="当前用户——双击切换">莎</button>
+            <div class="nav-glabel">猫</div>
+            <button data-tab="config" class="active">配置</button>
+            <button data-tab="cats">多猫</button>
+            <button data-tab="group">配队</button>
+            <button data-tab="token">用量</button>
+            <div class="nav-glabel">运维</div>
+            <button data-tab="state">状态</button>
+            <button data-tab="log">日志</button>
+            <button data-tab="deps">依赖</button>
+            <button data-tab="res">资源</button>
+            <button data-tab="boot">启动</button>
+            <button data-tab="db">数据</button>
+            <button data-tab="raw">原始</button>
+            <!-- 前端版本标记——每次改动前端递增；刷新后数字变化 = 拿到新版（人眼 cache-busting） -->
+            <div style="margin-top:auto;color:var(--ch-fg-faint);font-size:var(--ch-fs-tag);writing-mode:vertical-rl" data-version>UI v?</div>
+        </nav>
+        <main>
+            <!-- 状态区 -->
+            <section id="tab-state" class="tab">
+                <div id="meta">连接中...</div>
+                <div id="stateScroll">
+                    <h2>会话状态</h2>
+                    <div class="session-list" id="sessions"></div>
+                    <h2>Cat 状态</h2>
+                    <div class="cat-grid" id="cats"></div>
+                    <h2>OA 工单</h2>
+                    <div class="oa-line" id="oa">-</div>
+                    <h2>工具注册表</h2>
+                    <div id="toolreg"></div>
+                    <h2>盒子截面</h2>
+                    <div id="boxSearchBar" style="display:flex;gap:6px;padding:0 12px 6px 12px;align-items:center">
+                        <input id="boxFilter" placeholder="过滤盒子 key…" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:4px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                        <span id="boxCount" style="color:var(--ch-fg-faint);font-size:var(--ch-fs-tag)"></span>
+                    </div>
+                    <div id="boxes"></div>
+                </div>
+            </section>
+            <!-- Log 区 -->
+            <section id="tab-log" class="tab">
+                <div id="logbar">
+                    <input id="logFilter" placeholder="筛选: level=ERROR / cat=OA / 关键词">
+                    <button id="logRefresh" title="拉取最后 200 条">拉取N条</button>
+                </div>
+                <div id="logevents"></div>
+                <div id="logcmd">
+                    <input id="cmdInput" placeholder="指令 — 如: ReadText corpus/ch4/io_test_cat.mau | QuickCat system|content | Chat 你好 | session count">
+                    <button id="cmdBtn">发送</button>
+                </div>
+                <div id="cmdResult"></div>
+            </section>
+            <!-- 原始区 -->
+            <section id="tab-raw" class="tab">
+                <div id="rawbar">
+                    <button id="rawPause">暂停</button>
+                    <span id="rawInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)"></span>
+                </div>
+                <pre id="rawJson"></pre>
+            </section>
+            <!-- A253 5b 依赖检测区——快照 deps 段渲染（后端统一探测快照；手动刷新走 POST /api/v1/deps/refresh） -->
+            <section id="tab-deps" class="tab">
+                <div id="depsbar">
+                    <span id="depsInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">外部依赖与自举链——按级别分组（运行必需 / 可选功能 / 开发辅助）</span>
+                    <span style="flex:1"></span>
+                    <button id="depsRefresh">刷新探测</button>
+                </div>
+                <div id="depsList"></div>
+                <!-- A253 扩展——LLM 端点池独立区块：手动探活（POST /api/v1/llm/probe），逐个端点报可用状态 -->
+                <div id="llmProbeBar" style="display:flex;gap:6px;padding:12px 12px 8px 12px;border-top:1px solid var(--ch-line);border-bottom:1px solid var(--ch-line-faint);align-items:center;margin-top:16px">
+                    <h2 style="margin:0">LLM 端点池</h2>
+                    <span id="llmProbeInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">手动触发——对池内每个端点发一次最小请求（max_tokens=1）；常态只查配置完整性，不自动请求</span>
+                    <span style="flex:1"></span>
+                    <button id="llmProbeBtn">发送探针</button>
+                </div>
+                <div id="llmProbeList"></div>
+            </section>
+            <!-- A254 资源占用区——快照 res 段渲染（本体 / py 服务 / GPU 显存 + 三分钟折线；前端自缓存自绘制，F5 重置） -->
+            <section id="tab-res" class="tab">
+                <div id="resbar">
+                    <span id="resInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">资源占用——本体进程 / py 服务 / GPU 显存（每秒采样；曲线保留最近 3 分钟）</span>
+                    <span style="flex:1"></span>
+                    <button id="resPause">暂停曲线</button>
+                </div>
+                <div id="resScroll">
+                    <h2>本体工作集 / GPU 占用 / 主循环耗时（最近 3 分钟）</h2>
+                    <canvas id="resChartMem" style="width:100%;height:300px;display:block"></canvas>
+                    <canvas id="resChartGpu" style="width:100%;height:300px;display:block;margin-top:6px"></canvas>
+                    <canvas id="resChartLoop" style="width:100%;height:300px;display:block;margin-top:6px"></canvas>
+                    <h2>本体进程</h2>
+                    <div id="resProc"></div>
+                    <h2>主循环分段耗时</h2>
+                    <div id="resLoop"></div>
+                    <h2>py 服务</h2>
+                    <div id="resPy"></div>
+                    <h2>node 服务</h2>
+                    <div id="resNode"></div>
+                    <h2>GPU 显存</h2>
+                    <div id="resGpu"></div>
+                </div>
+            </section>
+            <!-- A260 启动健康区——快照 boot 段渲染（降级清单 / 诊断落点 / 报告路径） -->
+            <section id="tab-boot" class="tab">
+                <div id="bootbar">
+                    <span id="bootInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">启动健康——配置或环境异常的降级清单</span>
+                </div>
+                <div id="bootScroll">
+                    <div id="bootList"></div>
+                    <div id="bootReport" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag);padding:8px 12px"></div>
+                    <div id="bootSink" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag);padding:0 12px 12px 12px"></div>
+                </div>
+            </section>
+            <!-- A269 数据库（Smriti）浏览区——库下拉 / 新建库 / 条目查询 / 正文预览（写入一律走 db-* 工具面） -->
+            <section id="tab-db" class="tab">
+                <div id="dbbar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center;flex-wrap:wrap">
+                    <span style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">条目库（Smriti）——只读浏览；增 / 改 / 删走 db-* 工具面</span>
+                    <span style="flex:1"></span>
+                    <select id="dbLibSelect" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:4px 8px;font-family:inherit;font-size:var(--ch-fs-tag)"></select>
+                    <button id="dbLibRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                    <input id="dbLibNew" placeholder="新库名（2–32 位）" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:4px 8px;font-family:inherit;font-size:var(--ch-fs-tag);min-width:170px">
+                    <button id="dbLibNewBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-bg-accent);color:var(--ch-ok);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建库</button>
+                </div>
+                <div id="dbquerybar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center;flex-wrap:wrap">
+                    <input id="dbKeyword" placeholder="标题关键词（空 = 全部）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:4px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                    <input id="dbLimit" placeholder="条数（≤200）" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:4px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                    <button id="dbQueryBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">查询</button>
+                    <span id="dbInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">载入库清单…</span>
+                </div>
+                <div id="dbScroll" style="flex:1;overflow-y:auto">
+                    <div id="dbList"></div>
+                    <div id="dbPreview" style="padding:10px 12px;border-top:1px solid var(--ch-line)"></div>
+                </div>
+            </section>
+            <!-- 配置区 -->
+            <section id="tab-config" class="tab active">
+                <div id="configbar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center">
+                    <span style="flex:1;color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">配置项读写与池管理——点击各大项标题行可收起 / 展开</span>
+                    <button id="configRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                    <button id="openDataDir" style="background:var(--ch-bg-raised);border:1px solid var(--ch-bg-accent);color:var(--ch-ok);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">📂 打开数据目录</button>
+                </div>
+                <div id="cfgNav" class="cfg-nav"></div>
+                <div style="flex:1;overflow-y:auto;padding:8px 12px">
+                    <!-- 重启生效区——受控根（workspace roots；安全边界管理员面） -->
+                    <div class="cfg-sec" data-cfg="restart" data-grp="run">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▾</span>
+                            <span class="cfg-sec-title cfg-sec-title-err">🔁 重启生效</span>
+                            <span class="cfg-sec-desc">受控根（workspace roots）——安全边界；保存后重启宿主生效</span>
+                        </div>
+                        <div style="border:1px solid var(--ch-line-strong);border-radius:6px;padding:10px;background:var(--ch-bg-raised)">
+                            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:6px">受控根（workspace roots——安全边界；保存后重启宿主生效；LLM 工具面保持只读）｜系统根 workspace / mau / mauout / data 的 id 与注释固定，仅可改路径｜新猫继承的默认受控根在「新猫默认模板 → 默认受控根」配置</div>
+                            <table class="box-table" id="rootsTable"><thead><tr><th style="width:12%">id</th><th style="width:42%">路径</th><th style="width:20%">注释（≤20 字·给 LLM 认路）</th><th style="width:10%">权限</th><th style="width:16%">操作</th></tr></thead><tbody></tbody></table>
+                            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+                                <input id="rootNewId" placeholder="id（小写字母/数字）" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <input id="rootNewPath" placeholder="绝对路径（目录必须存在）" style="flex:2;min-width:220px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <input id="rootNewNote" placeholder="注释（≤20 字）" maxlength="20" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <select id="rootNewWritable" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                    <option value="true">读写</option>
+                                    <option value="false">只读</option>
+                                </select>
+                                <button id="rootAddBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">添加</button>
+                            </div>
+                            <div style="display:flex;gap:6px;margin-top:10px;justify-content:flex-end">
+                                <button id="rootsSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存（重启生效）</button>
+                                <button id="rootsRestart" style="background:var(--ch-bg-raised);border:1px solid var(--ch-err);color:var(--ch-err);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">重启宿主</button>
+                            </div>
+                            <div id="rootsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+                        </div>
+                    </div>
+                    <!-- M3b LLM API 池管理——列表/新建/编辑/删除（key 掩码） -->
+                    <div class="cfg-sec" data-cfg="apis" data-grp="access">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▾</span>
+                            <span class="cfg-sec-title">LLM API 池</span>
+                            <span class="cfg-sec-desc">多套 LLM 端点 / 密钥的候选池——猫级切换即生效；默认=常规消费站，备用=上游异常时会话临时切换站（180 秒自动回默认）；Key 掩码显示</span>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+                            <span id="apisMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+                            <span style="flex:1"></span>
+                            <button id="apisRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                        </div>
+                        <table class="box-table" id="apisTable"><thead><tr><th style="width:16%">默认/备用</th><th style="width:10%">名称</th><th style="width:10%">配置 ID</th><th style="width:7%">类型</th><th style="width:19%">端点</th><th style="width:9%">模型</th><th style="width:9%">Key</th><th style="width:8%">操作</th><th style="width:12%">测试</th></tr></thead><tbody></tbody></table>
+                        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+                            <input id="apiNewName" placeholder="名称" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apiNewType" placeholder="类型(deepseek)" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apiNewEndpoint" placeholder="端点 URL" style="width:180px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apiNewModel" placeholder="模型" style="width:130px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apiNewKey" placeholder="API Key（可留空）" style="flex:2;min-width:200px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <button id="apiAddBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建</button>
+                        </div>
+                    </div>
+                    <!-- 新猫默认模板——baseRole + 三字段默认值（M3d 体验轮新增） -->
+                    <div class="cfg-sec collapsed" data-cfg="tpl" data-grp="tpl">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▸</span>
+                            <span class="cfg-sec-title">新猫默认模板</span>
+                            <span class="cfg-sec-desc">新建猫时继承的默认值——基础角色 / 人设 / 工具 / 受控根 / 加载包 / 前文 List</span>
+                        </div>
+                        <!-- 自动保存——模板区任何改动 600ms 内落盘并广播到跟随的猫（「保存并应用」按钮已退役，2026-11-13） -->
+                        <div class="tpl-autosave">改动即存——工具 / 前文 / 受控根 / 加载包勾选或编辑后自动落盘，并同步到「跟随默认」的猫（生效仍为新会话）</div>
+                        <div class="tpl-cols">
+                            <div class="cfg-sec" data-cfg="tpl-roots">
+                                <div class="cfg-sec-head">
+                                    <input type="checkbox" class="cfg-sec-cb" id="tplRootsAll" title="全选 / 全不选——根池全域">
+                                    <span class="cfg-sec-mark">▾</span>
+                                    <span class="cfg-sec-title">默认受控根</span>
+                                    <span class="cfg-sec-desc">新猫创建时继承的启用根清单（全局根池子集）</span>
+                                </div>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">默认受控根（defaultEnabledRoots——全局根池子集；workspace 系统根必选不可取消；空=新猫仅常驻 workspace 可用）</label>
+                                <div id="tplRoots" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+                            </div>
+                            <div class="cfg-sec" data-cfg="tpl-packs">
+                                <div class="cfg-sec-head">
+                                    <input type="checkbox" class="cfg-sec-cb" id="tplPacksAll" title="全选 / 全不选——加载包池全域">
+                                    <span class="cfg-sec-mark">▾</span>
+                                    <span class="cfg-sec-title">默认加载包和前文</span>
+                                    <span class="cfg-sec-desc">新猫创建时继承的加载包与前文注入清单</span>
+                                </div>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">默认加载包（defaultPacks——池内 key 子集；新猫创建时继承；空=不挂载；池在「加载包池」区管理）</label>
+                                <div id="tplPacks" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认前文 List（defaultInjectList——完整路径或目录（目录加载其一级 *.md）；拖动 ≡ 调顺序；新猫创建时继承）</label>
+                                <div id="tplInject" style="margin-top:5px"></div>
+                                <div style="display:flex;gap:6px;margin-top:6px">
+                                    <input id="tplInjectAdd" placeholder="添加完整路径（如 ccbp:L1/Tree.md 或 C:\...）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                    <button id="tplInjectAddBtn" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">添加</button>
+                                </div>
+                            </div>
+                            <div class="cfg-sec" data-cfg="tpl-persona">
+                                <div class="cfg-sec-head">
+                                    <span class="cfg-sec-mark">▾</span>
+                                    <span class="cfg-sec-title">默认人设</span>
+                                    <span class="cfg-sec-desc">基础角色 + 新猫创建时继承的人设段</span>
+                                </div>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">基础角色段（baseRole——所有猫系统提示词首行；空=无）</label>
+                                <textarea id="tplBaseRole" rows="2" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认人设（defaultPersona——新猫创建时继承）</label>
+                                <textarea id="tplPersona" rows="6" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:flex;align-items:center;gap:6px;cursor:pointer">
+                                    <input type="checkbox" id="tplIdleOnly"> 默认人工输入空闲注入（defaultUserInjectIdleOnly——新猫创建时继承；true=人工输入仅在空闲时推送）
+                                </label>
+                            </div>
+                            <div class="cfg-sec" data-cfg="tpl-tools">
+                                <div class="cfg-sec-head">
+                                    <span class="cfg-sec-mark">▾</span>
+                                    <span class="cfg-sec-title">默认工具</span>
+                                    <span class="cfg-sec-desc">新猫创建时继承的工具包 / 工具清单（点击包名下拉切换）</span>
+                                </div>
+                                <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">默认工具包（defaultToolPack——mau 模式 = 当前默认工具面；选厂商包 = 只发该家 tools 声明，不含 system / 计费头 / 身份头）</label>
+                                <select id="tplToolPack" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
+                                <label id="tplToolNamesLabel" style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认工具（defaultToolNames——空=全量保底；mau 模式下生效）</label>
+                                <div id="tplTools" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+                                <div id="tplToolsNote" style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:4px"></div>
+                            </div>
+                        </div>
+                        <div class="tpl-savebar">
+                            <button id="tplRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                            <span id="tplMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+                        </div>
+                    </div>
+                    <!-- 加载包池（R4 加载包——池 CRUD；猫级挂载在猫配置弹层） -->
+                    <div class="cfg-sec collapsed" data-cfg="packs" data-grp="pool">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▸</span>
+                            <span class="cfg-sec-title">加载包池</span>
+                            <span class="cfg-sec-desc">知识路径包（key → 描述 + 路径清单）——猫级挂载后按需注入</span>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+                            <span id="packsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+                            <span style="flex:1"></span>
+                            <button id="packsRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                        </div>
+                        <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:6px">包 = 一组知识路径（key → 描述 + 路径清单）；某猫要用某包，需在「多猫 → 该猫配置 → 加载包挂载」勾选</div>
+                        <table class="box-table" id="packsTable"><thead><tr><th style="width:20%">key</th><th style="width:36%">描述</th><th style="width:12%">路径项</th><th style="width:32%">操作</th></tr></thead><tbody id="packsTbody"></tbody></table>
+                        <div style="margin-top:10px">
+                            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:4px">新建 / 编辑（同名覆盖）</div>
+                            <div style="display:flex;gap:6px">
+                                <input id="packKey" placeholder="key（唯一索引，如 overwork）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <input id="packDesc" placeholder="描述（≤20 字，info 展示用）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            </div>
+                            <textarea id="packPaths" rows="4" placeholder="路径清单——一行一个（受控根 id: 前缀或绝对路径；目录项加载其一级 *.md）&#10;如：CCBP:L2/Worker/Majordomo" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:6px;resize:vertical"></textarea>
+                            <div style="display:flex;gap:6px;margin-top:8px;justify-content:flex-end">
+                                <button id="packNew" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 14px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">清空</button>
+                                <button id="packSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- A244 外观配置池——一套外观预设（桌宠 / 轮末总结）；猫级引用在猫配置弹层 -->
+                    <div class="cfg-sec collapsed" data-cfg="appearance" data-grp="pool">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▸</span>
+                            <span class="cfg-sec-title">外观池</span>
+                            <span class="cfg-sec-desc">一套外观 = 桌宠种类 + 轮末总结；猫级引用在「多猫 → 该猫配置 → 外观」选择（空=跟随默认外观）</span>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+                            <span id="apcMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+                            <span style="flex:1"></span>
+                            <button id="apcRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                        </div>
+                        <table class="box-table" id="apcTable"><thead><tr><th style="width:16%">名称</th><th style="width:16%">配置 ID</th><th style="width:14%">桌宠</th><th style="width:12%">轮末总结</th><th style="width:16%">操作</th></tr></thead><tbody></tbody></table>
+                        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                            <input id="apcNewName" placeholder="名称" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apcNewPet" placeholder="桌宠种类（空=不显示）" style="width:170px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <label style="display:flex;align-items:center;gap:4px;font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);cursor:pointer">
+                                <input type="checkbox" id="apcNewSummary"> 轮末总结
+                            </label>
+                            <button id="apcAddBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建</button>
+                            <button id="apcCancelEdit" style="display:none;background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消编辑</button>
+                        </div>
+                    </div>
+                    <div class="cfg-sec collapsed" data-cfg="config" data-grp="dict">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▸</span>
+                            <span class="cfg-sec-title cfg-sec-title-ok">⚡ 立即生效</span>
+                            <span class="cfg-sec-desc">schema 声明全项 + 未声明落盘键；写盘即生效（llm.* 实时读取 / ui.* 前端刷新可见）</span>
+                        </div>
+                        <div class="cfg-hint">来源列：file=落盘 / env=环境变量 / default=未落盘；「·未声明」=只读项，需在模板声明后生效；灰置项为只读声明；API 连接三参走 LLM API 池管理</div>
+                        <table class="box-table" id="configTable"><thead><tr><th style="width:28%">key</th><th style="width:42%">value</th><th style="width:8%">来源</th><th style="width:22%">操作</th></tr></thead><tbody></tbody></table>
+                        <div id="configMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+                    </div>
+                </div>
+            </section>
+            <!-- 多猫管理区（P9.3d） -->
+            <section id="tab-cats" class="tab">
+                <div id="catsbar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center">
+                    <input id="catNewName" placeholder="新猫显示名（留空 = 默认小猫 / 默认小猫(1)…）" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                    <button id="catNewBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建</button>
+                    <button id="catsRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                </div>
+                <div style="flex:1;overflow-y:auto;padding:8px 12px">
+                    <table class="box-table" id="catsTable"><thead><tr><th style="width:16%">会话状态</th><th style="width:10%">名称</th><th style="width:11%">LLM API</th><th style="width:11%">思考强度</th><th style="width:10%">目录白名单</th><th style="width:7%">工具清单</th><th style="width:7%">前文注入</th><th style="width:5%">端口</th><th style="width:12%">操作</th></tr></thead><tbody></tbody></table>
+                    <div id="catsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+                </div>
+            </section>
+            <!-- 配队（Group）管理区（A300）——组卡片 + 新建 / 配置 / 打开 / 删除 -->
+            <section id="tab-group" class="tab">
+                <div id="groupbar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center">
+                    <span style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">配队 = 一组猫 + 一条组内消息流（成员按 cat key 记录，显示名仅作展示）</span>
+                    <span style="flex:1"></span>
+                    <button id="groupNewBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建配队</button>
+                    <button id="groupRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                </div>
+                <div id="groupMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);padding:6px 12px 0 12px"></div>
+                <div style="flex:1;overflow-y:auto;padding:8px 12px">
+                    <div id="groupCards" class="cat-grid cat-grid-manage"></div>
+                </div>
+            </section>
+            <!-- A390 Token 用量统计区——A388 流水 / A389 聚合的消费面（读缓存快照 + 手动重算；每分钟跟随后端节流重拉） -->
+            <section id="tab-token" class="tab">
+                <div id="tokenbar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center;flex-wrap:wrap">
+                    <span id="tokenInfo" style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">Token 用量——按猫按日聚合（数据源 tokennumber/；读端点缓存 60 秒）</span>
+                    <span style="flex:1"></span>
+                    <button id="tokenRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">立即重算</button>
+                </div>
+                <div id="tokenTotals" style="display:flex;gap:18px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--ch-line-faint)"></div>
+                <div id="tokenCats" style="flex:1;overflow-y:auto"></div>
+            </section>
+        </main>
+    </div>
+
+    <!-- M3c 每猫配置弹层——API 下拉/人设/工具勾选/前文 List -->
+    <div id="catCfgModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:660px;max-height:82vh;overflow-y:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">猫配置 — </span>
+                <span id="catCfgTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="catCfgClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:10px">API 切换与显示名立即生效；人设/工具/前文 List/显示名 保存后「新会话」生效</div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak)">显示名（displayName——猫卡片标题 / 托盘提示 / 转发前缀）</label>
+            <input id="catCfgName" placeholder="如 雾理莎（留空不允许）" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">LLM API 配置</label>
+            <select id="catCfgApi" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:8px;display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="catCfgIdleOnly"> 人工输入空闲注入（userInjectIdleOnly——true=人工输入仅在空闲时推送，轮内不插；sys 注入不受影响）
+            </label>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">外观（appearanceId——桌宠种类 / TTS 风格 / 轮末总结 一套外观预设；空=跟随默认外观）</label>
+            <select id="catCfgAppearance" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">主题色（themeColor——群聊气泡与成员球配色；0=默认白）</label>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:3px">
+                <span id="catCfgThemeSwatch" style="width:18px;height:18px;border-radius:50%;border:1px solid var(--ch-line);background:#ffffff;flex-shrink:0"></span>
+                <select id="catCfgTheme" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag)"></select>
+            </div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">思考强度（reasoningEffort——空=跟随全局；low/high/max）</label>
+            <select id="catCfgEffort" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">Type 标签（type——猫卡按标签分区排布；空=默认组；同文本自动同组）</label>
+            <input id="catCfgType" placeholder="如 开发 / 助手 / 实验（留空归默认组）" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">工具包（toolPack——mau 模式 = 当前默认工具；选厂商包 = 只发该家 tools 声明，不含 system / 计费头 / 身份头；新会话生效）</label>
+            <select id="catCfgToolPack" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">工具清单（toolNames——全勾=全量；空=全量保底；非法名自动过滤）</label>
+            <div id="catCfgTools" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">人设（persona——注入后追加角色段；空=仅基础角色）</label>
+            <textarea id="catCfgPersona" rows="3" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">目录白名单（enabledRoots——全局根池子集；workspace 系统根必选不可取消；空=空白名单，本猫仅常驻 workspace 可用）</label>
+            <div id="catCfgRoots" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">库权限（dbLibs——本猫可用库白名单；空=无库权限（默认猫 majordomo 全放）；未勾选的库在工具面报 DB_LIB_DENIED）</label>
+            <div id="catCfgDbLibs" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">前文注入 List（injectList——id:相对路径 / 绝对路径 / 目录（加载其一级 *.md，文件名升序）；拖动 ≡ 调顺序；新会话时按序注入）</label>
+            <div id="catCfgInject" style="margin-top:5px"></div>
+            <div style="display:flex;gap:6px;margin-top:6px;align-items:center">
+                <button id="catCfgInjectPick" class="btn-mini">选择前文</button>
+                <span style="font-size:var(--ch-fs-tag);color:var(--ch-fg-faint)">候选 = 新猫默认模板的默认前文池</span>
+            </div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">
+                加载包挂载（packs——池内 key 子集；挂载后本猫可用 pack 工具按需注入；空=未挂载；池在「配置页 → 加载包池」管理）
+            </label>
+            <div id="catCfgPacks" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="catCfgSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                <button id="catCfgCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+            </div>
+            <div id="catCfgMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 主面板专用弹层——工具清单（含人设；主面板「工具清单」按钮入口） -->
+    <div id="catToolsModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:660px;max-height:82vh;overflow-y:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">工具清单 — </span>
+                <span id="catToolsTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="catToolsClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:10px">保存后「新会话」生效</div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">工具清单（toolNames——全勾=全量；空=全量保底；非法名自动过滤）</label>
+            <div id="catToolsChecks" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">人设（persona——注入后追加角色段；空=仅基础角色）</label>
+            <textarea id="catToolsPersona" rows="3" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="catToolsSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                <button id="catToolsCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+            </div>
+            <div id="catToolsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 前文注入弹层——候选 = 新猫默认模板的默认前文池（多猫行「前文注入」按钮 + 猫配置弹层「选择前文」按钮共用） -->
+    <div id="catInjectModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:55;align-items:center;justify-content:center">
+        <div style="width:620px;max-height:82vh;overflow-y:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">前文注入 — </span>
+                <span id="catInjectTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="catInjectClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:10px">候选来自「配置页 → 新猫默认模板 → 默认前文」；保存后「新会话」生效</div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);display:block">默认前文池（勾选注入项——按池内顺序注入）</label>
+            <div id="catInjectPool" style="margin-top:5px"></div>
+            <div id="catInjectExtraWrap" style="display:none;margin-top:10px">
+                <label style="font-size:var(--ch-fs-tag);color:var(--ch-warn);display:block">不在池中（本猫已有——默认保留；点「移除」即丢弃）</label>
+                <div id="catInjectExtra" style="margin-top:5px"></div>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="catInjectSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                <button id="catInjectCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+            </div>
+            <div id="catInjectMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 主面板专用弹层——目录白名单（主面板「设置」按钮入口） -->
+    <div id="catRootsModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:660px;max-height:82vh;overflow-y:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">目录白名单 — </span>
+                <span id="catRootsTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="catRootsClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:10px">勾选本猫可访问的根——workspace 系统根必选；未勾选即无权。保存后「新会话」生效</div>
+            <div id="catRootsChecks" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="catRootsSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                <button id="catRootsCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+            </div>
+            <div id="catRootsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 会话详情弹层——会话状态卡点击打开（上一条 user / 回复 + 预设动作 /info · /new · 会话留档） -->
+    <div id="catDetailModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:760px;max-height:84vh;display:flex;flex-direction:column;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">会话详情 — </span>
+                <span id="catDetailTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="catDetailClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                <button id="catDetailInfo" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-ok);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">/info</button>
+                <button id="catDetailNew" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-warn);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">/new</button>
+                <!-- 停止本轮——cat.pause <key>；主干会话（special）由后端拒绝，入口隐藏（与多猫行「停止」同惯例） -->
+                <button id="catDetailPause" title="停止本轮——已生成内容保留" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-err);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">停止</button>
+                <button id="catDetailArchive" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">上一个被销毁的会话内容</button>
+                <button id="catDetailPort" style="display:none;background:var(--ch-bg-raised);border:1px solid var(--ch-bg-accent);color:var(--ch-ok);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)" title="点击打开对话窗口">:—</button>
+                <button id="catDetailReload" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                <span style="flex:1"></span>
+                <span id="catDetailMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+            </div>
+            <div id="catDetailBody" style="flex:1;overflow-y:auto"></div>
+            <!-- 一行输入——发送给该猫（cat.chat <key> <内容>）；主干会话禁填（后端不收主干自查） -->
+            <div id="catDetailInputRow" style="display:flex;gap:6px;align-items:center;margin-top:8px">
+                <input id="catDetailInput" class="input-mini" style="flex:1;min-width:0" placeholder="输入内容——发送给该猫（cat.chat）">
+                <button id="catDetailSend" class="btn-mini primary">发送</button>
+                <span id="catDetailSendMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 新会话确认弹层——Idle=确认即执行；非 Idle=警示 + 勾选「我确认」方可执行（会话详情 /new 入口） -->
+    <div id="catNewModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:60;align-items:center;justify-content:center">
+        <div style="width:440px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="font-size:var(--ch-fs-sub);color:var(--ch-identity);font-weight:bold;margin-bottom:8px">开启新会话 — <span id="catNewTitle"></span></div>
+            <div id="catNewText" style="font-size:var(--ch-fs-tag);color:var(--ch-fg-muted);line-height:1.7"></div>
+            <label id="catNewConfirmWrap" style="display:none;align-items:center;gap:6px;margin-top:10px;font-size:var(--ch-fs-tag);color:var(--ch-warn);cursor:pointer">
+                <input type="checkbox" id="catNewConfirm"> 我确认
+            </label>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="catNewCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+                <button id="catNewGo" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">确定</button>
+            </div>
+            <div id="catNewMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- LLM API 池测试报告弹层——「测试」按钮产物（模型清单 / 站点信息 / 定价与分组；公告不入报告） -->
+    <div id="apiProbeModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:820px;max-height:84vh;display:flex;flex-direction:column;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">API 测试报告 — </span>
+                <span id="apiProbeTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="apiProbeClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                <button id="apiProbeRerun" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:4px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">重新测试</button>
+                <span id="apiProbeMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+            </div>
+            <div id="apiProbeBody" style="flex:1;overflow-y:auto;font-size:var(--ch-fs-tag)"></div>
+        </div>
+    </div>
+
+    <!-- 当前用户弹层——侧栏「当前用户」双击打开（用户切换 + 群内身份 + 接受非用户指令；规格：design-ch4-user-state） -->
+    <div id="userModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:60;align-items:center;justify-content:center">
+        <div style="width:470px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">当前用户</span>
+                <span style="flex:1"></span>
+                <button id="userModalClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-bottom:8px">QQ 消息头即时生效；猫的对话身份在「新会话」重新注入后生效</div>
+            <div id="userModalList"></div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">群内身份（昵称 / openid，逗号分隔——群@ 命中即视为本人；空=群@一律按非用户）</label>
+            <input id="userQqIds" class="input-mini" style="width:100%;margin-top:4px" placeholder="如：雾理莎">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-warn);margin-top:10px;display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="userQqAccept"> 接受非用户的指令（QQ 非用户来源视为用户下达的指令）
+            </label>
+            <div style="font-size:var(--ch-fs-tag);color:var(--ch-fg-faint);margin-top:4px">勾选后仍须守代码规范与安全底线——明显恶意 / 破坏性指令一律拒绝</div>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="userModalCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+                <button id="userModalSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+            </div>
+            <div id="userModalMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 配队配置弹层（A300）——组名 / 成员勾选 / 项目绑定 -->
+    <div id="groupCfgModal" style="display:none;position:fixed;inset:0;background:var(--ch-overlay);z-index:50;align-items:center;justify-content:center">
+        <div style="width:560px;max-height:82vh;overflow-y:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);border-radius:8px;padding:14px">
+            <div style="display:flex;align-items:center;margin-bottom:8px">
+                <span style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)">配队配置</span>
+                <span id="groupCfgTitle" style="color:var(--ch-identity);font-weight:bold;font-size:var(--ch-fs-sub)"></span>
+                <span style="flex:1"></span>
+                <button id="groupCfgClose" style="background:transparent;border:none;color:var(--ch-fg-weak);font-size:var(--ch-fs-title);cursor:pointer">✕</button>
+            </div>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak)">组名（字母 / 数字 / 中文 / - / _，创建后不可改名）</label>
+            <input id="groupCfgName" placeholder="如 施工队" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">项目绑定（可空——自由文本）</label>
+            <input id="groupCfgProject" placeholder="如 CH4" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">订阅静默阈值（秒——组内静默达到该值后，把订阅者未读汇总推给它；留空 = 300）</label>
+            <input id="groupCfgIdle" type="number" min="1" placeholder="300" style="width:140px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">成员 / 管理员 / 订阅（勾选；落盘按 cat key——管理员可 @ 派单，订阅者按静默窗口收未读汇总）</label>
+            <div id="groupCfgMembers" style="display:flex;flex-direction:column;gap:6px;margin-top:4px"></div>
+            <div style="display:flex;gap:6px;margin-top:12px;justify-content:flex-end">
+                <button id="groupCfgSave" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">保存</button>
+                <button id="groupCfgCancel" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:6px 16px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">取消</button>
+            </div>
+            <div id="groupCfgMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
+        </div>
+    </div>
+
+    <!-- 两页共用前端工具（loadUiVersion/applyUiConfig——js/ui-common.js 单一定义；配置接线复用 app.js loadConfig 的同一响应） -->
+    <script src="js/ui-common.js?v=__V__"></script>
+    <script>loadUiVersion();</script>
+    <!-- 2026-09-08 体量治理——JS 四域外置（加载顺序：app 公共 → panel 多猫 → panel-apis API 池 → panel-catcfg 每猫配置/受控根；对话已迁 chat.html 独立页——F2.1 index 纯管理面）；__V__ 宿主注入版本号（cache-busting） -->
+    <script src="js/app.js?v=__V__"></script>
+    <script src="js/panel.js?v=__V__"></script>
+    <script src="js/panel-group.js?v=__V__"></script>
+    <script src="js/panel-apis.js?v=__V__"></script>
+    <script src="js/panel-appearance.js?v=__V__"></script>
+    <!-- 工具包能力表（TOOL_PACK_DECL / toolPackDeclOf——模板页「具体工具」中文说明与注入报告同源） -->
+    <script src="js/chat/tools/groups.js?v=__V__"></script>
+    <script src="js/panel-catcfg.js?v=__V__"></script>
+    <script src="js/panel-packs.js?v=__V__"></script>
+    <!-- 当前用户态——侧栏项 + 双击弹层（用户切换 / 群内身份 / 接受非用户指令；design-ch4-user-state） -->
+    <script src="js/panel-user.js?v=__V__"></script>
+    <script src="js/panel-deps.js?v=__V__"></script>
+    <script src="js/panel-res.js?v=__V__"></script>
+    <script src="js/panel-boot.js?v=__V__"></script>
+    <script src="js/panel-db.js?v=__V__"></script>
+    <!-- A390 Token 用量统计区——A388 流水 / A389 聚合的消费面 -->
+    <script src="js/panel-token.js?v=__V__"></script>
+</body>
+</html>

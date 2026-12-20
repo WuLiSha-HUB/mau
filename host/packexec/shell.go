@@ -260,6 +260,23 @@ func (j *procJob) finish(code int) {
 	j.mu.Unlock()
 }
 
+// setCmd 绑定后台任务的进程句柄（workflow 异步起进程后回填）。
+func (j *procJob) setCmd(cmd *exec.Cmd) {
+	j.mu.Lock()
+	j.cmd = cmd
+	j.mu.Unlock()
+}
+
+// kill 终止后台任务（有句柄杀进程树；无句柄时由调用方标记完成）。
+func (j *procJob) kill() {
+	j.mu.Lock()
+	cmd := j.cmd
+	j.mu.Unlock()
+	if cmd != nil {
+		killTree(cmd)
+	}
+}
+
 // startJob 起一个后台进程会话——返回 job id（"1" 起的数字串）与错误文本。
 func (c *core) startJob(kind shellKind, command, cwd, desc string) (string, string) {
 	cmd, err := buildShellCmd(kind, c.cfg, command)
@@ -328,6 +345,17 @@ func (c *core) startJob(kind shellKind, command, cwd, desc string) (string, stri
 	return id, ""
 }
 
+// registerJob 给非壳启动的后台任务（workflow）分配 job id 并登记本包 job 簿。
+func (c *core) registerJob(desc string, cmd *exec.Cmd) *procJob {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.jobSeq++
+	id := itoa(c.jobSeq)
+	job := &procJob{id: id, desc: desc, cmd: cmd, startedAt: time.Now()}
+	c.jobs[id] = job
+	return job
+}
+
 // getJob 取后台簿里的任务。
 func (c *core) getJob(id string) *procJob {
 	c.mu.Lock()
@@ -379,7 +407,7 @@ func (c *core) jobKillText(id string) string {
 	if job == nil {
 		return errText("JOB_NOT_FOUND", "没有这个后台任务: "+id)
 	}
-	killTree(job.cmd)
+	job.kill()
 	job.finish(-1)
 	return "已终止 job " + job.id
 }

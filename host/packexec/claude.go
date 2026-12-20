@@ -75,7 +75,7 @@ func (p *claudePack) exec(name, argsJSON string) (string, bool) {
 	case "Skill":
 		return "（本会话未注册 skill 库）——skill=" + a.str("skill"), true
 	case "Workflow":
-		return runWorkflowText("claude-code", a, p.cfg.Subagent, p.getCwd()), true
+		return p.startWorkflowAsync("claude-code", a, p.cfg.Subagent), true
 	case "DeferredToolPlaceholder":
 		return unsupported("claude-code", "DeferredToolPlaceholder", "占位工具，无执行语义"), true
 	}
