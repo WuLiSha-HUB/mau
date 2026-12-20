@@ -25,7 +25,8 @@ import (
 // Mau 原生实现：Node 子进程跑脚本，钩子经 stdin/stdout JSON 行协议回到 Go；
 // agent() 走本包已有的本地子代理执行面（Config.Subagent：同一 LLM 端点的独立子会话）。
 // 边界：claude-code 恒后台（返回 task id + 完成后系统消息）；dsh run_in_background=true 后台（本包 job 簿）；
-// 其余同步。不支持 name / scriptPath / resumeFromRunId。
+// 其余同步。claude-code 脚本来源 scriptPath（读文件）> script（内联，落盘副本）> name（查预置库
+// workspace:tools/workflows/<name>.js）；resumeFromRunId 未接（后置排期）。
 
 const workflowRunnerJS = `'use strict';
 const fs = require('fs');
@@ -295,54 +296,220 @@ type wfLine struct {
 	Meta          json.RawMessage `json:"meta"`
 }
 
-// runWorkflowText 执行 workflow / Workflow 的脚本编排（同步等待）——Node 子进程 + 钩子回宿主。
-//
-// 返回工具结果文本（成功 / Error: …）；未接面（name / scriptPath / resumeFromRunId）给具名 ERR。
-func runWorkflowText(pack string, a argsObj, sub func(prompt string) string, base string) string {
-	return runWorkflow(pack, a, sub, base, nil)
+// workflowLibAddr 是预置工作流库的受控根地址（claude-code Workflow 的 name 参数查这里 <name>.js）。
+const workflowLibAddr = "workspace:tools/workflows"
+
+// workflowRunAddr 是 claude-code Workflow 每次调用落盘脚本副本的目录（结果文本报路径 · 供 scriptPath 迭代）。
+const workflowRunAddr = "workspace:tools/workflows/.runs"
+
+// workflowPlan 是 workflow 调用的执行计划——参数校验 + 脚本来源解析的产物。
+type workflowPlan struct {
+	script   string // 最终脚本文本
+	scriptAt string // claude-code：脚本落盘路径（结果文本报出，供 scriptPath 迭代）；空 = 无
 }
 
-// validateWorkflow 参数前置校验（同步路径与后台路径同口径）——返回错误文本或 ""。
-func validateWorkflow(pack string, a argsObj) string {
-	isClaude := pack == "claude-code"
-	script := a.str("script")
-	if isClaude {
-		if strings.TrimSpace(script) == "" {
-			if a.has("name") || a.has("scriptPath") {
-				return unsupported(pack, "Workflow", "name / scriptPath 预置工作流未接（只接内联 script）")
-			}
-			if a.has("resumeFromRunId") {
-				return unsupported(pack, "Workflow", "resumeFromRunId 未接")
-			}
-			return "Error: workflow script is required"
+// runWorkflowText 执行 workflow 的脚本编排（同步等待）——Node 子进程 + 钩子回宿主。
+//
+// 返回工具结果文本（成功 / Error: …）。
+func (c *core) runWorkflowText(pack string, a argsObj, sub func(prompt string) string, base string) string {
+	plan, etext := c.planWorkflow(pack, a)
+	if etext != "" {
+		return etext
+	}
+	return runWorkflow(pack, a, plan, sub, base, nil)
+}
+
+// planWorkflow 校验参数并解析脚本来源：
+//   - claude-code：scriptPath（读文件，优先）> script（内联，落盘副本）> name（查预置库 <name>.js）；
+//     resumeFromRunId 未接（后置排期）
+//   - dsh：script + meta（name / description 必填）
+func (c *core) planWorkflow(pack string, a argsObj) (*workflowPlan, string) {
+	if pack != "claude-code" {
+		meta := a.obj("meta")
+		if meta == nil {
+			return nil, "Error: workflow meta is required (name, description)"
 		}
-		return ""
+		if strings.TrimSpace(meta.str("name")) == "" || strings.TrimSpace(meta.str("description")) == "" {
+			return nil, `Error: workflow meta requires non-empty "name" and "description"`
+		}
+		script := a.str("script")
+		if strings.TrimSpace(script) == "" {
+			return nil, "Error: workflow script is required"
+		}
+		return &workflowPlan{script: script}, ""
 	}
-	meta := a.obj("meta")
-	if meta == nil {
-		return "Error: workflow meta is required (name, description)"
+	if a.has("resumeFromRunId") {
+		return nil, unsupported(pack, "Workflow", "resumeFromRunId 未接（后置排期：journal 重放机制）")
 	}
-	if strings.TrimSpace(meta.str("name")) == "" || strings.TrimSpace(meta.str("description")) == "" {
-		return `Error: workflow meta requires non-empty "name" and "description"`
+	if sp := strings.TrimSpace(a.str("scriptPath")); sp != "" {
+		abs, etext := c.workflowScriptPath(sp)
+		if etext != "" {
+			return nil, etext
+		}
+		script, etext := readWorkflowScriptFile(abs, "scriptPath")
+		if etext != "" {
+			return nil, etext
+		}
+		return &workflowPlan{script: script, scriptAt: abs}, ""
 	}
+	if script := a.str("script"); strings.TrimSpace(script) != "" {
+		saved, etext := c.saveWorkflowScript(script)
+		if etext != "" {
+			return nil, etext
+		}
+		return &workflowPlan{script: script, scriptAt: saved}, ""
+	}
+	if name := strings.TrimSpace(a.str("name")); name != "" {
+		abs, etext := c.lookupWorkflowByName(name)
+		if etext != "" {
+			return nil, etext
+		}
+		script, etext := readWorkflowScriptFile(abs, "name")
+		if etext != "" {
+			return nil, etext
+		}
+		return &workflowPlan{script: script, scriptAt: abs}, ""
+	}
+	return nil, "Error: workflow script is required"
+}
+
+// workflowScriptPath 把 scriptPath 参数解析为可读文件路径（受控根地址 / 绝对 / 相对 cwd）。
+func (c *core) workflowScriptPath(p string) (string, string) {
+	if c.cfg.FS != nil {
+		abs, err := c.cfg.FS.Resolve(p, false)
+		if err != nil {
+			return "", errText("WORKFLOW_SCRIPT_PATH", "scriptPath 解析失败："+p+"（"+err.Error()+"）")
+		}
+		return abs, ""
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(c.getCwd(), p)
+	}
+	return filepath.Clean(p), ""
+}
+
+// readWorkflowScriptFile 读脚本文件（scriptPath / name 两条来源共用）。
+func readWorkflowScriptFile(abs, via string) (string, string) {
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return "", errText("WORKFLOW_SCRIPT_READ", via+" 读取失败："+abs+"（"+err.Error()+"）")
+	}
+	script := string(data)
 	if strings.TrimSpace(script) == "" {
-		return "Error: workflow script is required"
+		return "", errText("WORKFLOW_SCRIPT_EMPTY", via+" 指向的脚本文件为空："+abs)
 	}
-	return ""
+	return script, ""
+}
+
+// workflowLibDir 返回预置工作流库目录（workspace:tools/workflows）。
+// 无 fs.Service（单测）时按 cwd 下的 tools/workflows 对齐同一相对路径。
+func (c *core) workflowLibDir() (string, string) {
+	if c.cfg.FS != nil {
+		abs, err := c.cfg.FS.Resolve(workflowLibAddr, false)
+		if err != nil {
+			return "", errText("WORKFLOW_LIB", "解析工作流库目录失败（"+workflowLibAddr+"）："+err.Error())
+		}
+		return abs, ""
+	}
+	return filepath.Join(c.getCwd(), "tools", "workflows"), ""
+}
+
+// workflowRunDir 返回脚本副本落盘目录（workspace:tools/workflows/.runs）。
+func (c *core) workflowRunDir() (string, string) {
+	if c.cfg.FS != nil {
+		abs, err := c.cfg.FS.Resolve(workflowRunAddr, true)
+		if err != nil {
+			return "", errText("WORKFLOW_RUNDIR", "解析脚本落盘目录失败（"+workflowRunAddr+"）："+err.Error())
+		}
+		return abs, ""
+	}
+	return filepath.Join(c.getCwd(), "tools", "workflows", ".runs"), ""
+}
+
+// saveWorkflowScript 把内联 script 落一份副本（会话持久位），返回路径——供 scriptPath 反复迭代。
+func (c *core) saveWorkflowScript(script string) (string, string) {
+	dir, etext := c.workflowRunDir()
+	if etext != "" {
+		return "", etext
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", errText("WORKFLOW_SCRIPT_SAVE", "建脚本落盘目录失败："+dir+"（"+err.Error()+"）")
+	}
+	abs := filepath.Join(dir, "wf_"+strconv.FormatInt(time.Now().UnixNano(), 36)+".js")
+	if err := os.WriteFile(abs, []byte(script), 0o644); err != nil {
+		return "", errText("WORKFLOW_SCRIPT_SAVE", "写脚本副本失败："+abs+"（"+err.Error()+"）")
+	}
+	return abs, ""
+}
+
+// lookupWorkflowByName 在预置库（workspace:tools/workflows）按 name 找 <name>.js。
+func (c *core) lookupWorkflowByName(name string) (string, string) {
+	stem := strings.TrimSuffix(strings.TrimSpace(name), ".js")
+	if !safeWorkflowName(stem) {
+		return "", errText("WORKFLOW_NAME_INVALID", "name 只允许字母数字与 _ - .（不含路径分隔符）："+name)
+	}
+	dir, etext := c.workflowLibDir()
+	if etext != "" {
+		return "", etext
+	}
+	abs := filepath.Join(dir, stem+".js")
+	if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+		return abs, ""
+	}
+	names := listWorkflowNames(dir)
+	if len(names) == 0 {
+		return "", errText("WORKFLOW_NOT_FOUND", `预置工作流 "`+name+`" 不存在：库 `+workflowLibAddr+` 里没有 .js 文件（放 `+stem+`.js 后重试）`)
+	}
+	return "", errText("WORKFLOW_NOT_FOUND", `预置工作流 "`+name+`" 不存在（库 `+workflowLibAddr+` 现有：`+strings.Join(names, "、")+`）`)
+}
+
+// safeWorkflowName 校验工作流名——不许路径分隔符 / 上跳。
+func safeWorkflowName(name string) bool {
+	if name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	for _, r := range name {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// listWorkflowNames 列出库目录里的 .js 文件名（去后缀 · 跳过点开头 / 子目录）。
+func listWorkflowNames(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if strings.HasPrefix(n, ".") || !strings.HasSuffix(n, ".js") {
+			continue
+		}
+		names = append(names, strings.TrimSuffix(n, ".js"))
+	}
+	return names
 }
 
 // startWorkflowAsync 把 workflow 起成后台任务（按客户端语义：claude-code 恒后台；dsh run_in_background=true）。
 //
 // 立即返回任务号；结果落本包 job 簿输出（job_output / job_list / job_kill），完成时经 Config.Notify 发系统消息。
 func (c *core) startWorkflowAsync(pack string, a argsObj, sub func(prompt string) string) string {
-	if etext := validateWorkflow(pack, a); etext != "" {
+	plan, etext := c.planWorkflow(pack, a)
+	if etext != "" {
 		return etext
 	}
 	job := c.registerJob("workflow ("+pack+")", nil)
 	jobID := job.id
 	taskID := "wf_" + jobID + "-" + strconv.FormatInt(time.Now().Unix(), 36)
 	go func() {
-		res := runWorkflow(pack, a, sub, c.getCwd(), func(cmd *exec.Cmd) { job.setCmd(cmd) })
+		res := runWorkflow(pack, a, plan, sub, c.getCwd(), func(cmd *exec.Cmd) { job.setCmd(cmd) })
 		job.writeOut([]byte(res))
 		job.finish(0)
 		if c.cfg.Notify != nil {
@@ -350,7 +517,11 @@ func (c *core) startWorkflowAsync(pack string, a argsObj, sub func(prompt string
 		}
 	}()
 	if pack == "claude-code" {
-		return "Workflow started in background (task id: " + taskID + "). A <task-notification> will arrive when it completes."
+		msg := "Workflow started in background (task id: " + taskID + "). A <task-notification> will arrive when it completes."
+		if plan.scriptAt != "" {
+			msg += "\nScript path: " + plan.scriptAt + "（编辑后用 scriptPath 重跑即可迭代）"
+		}
+		return msg
 	}
 	return "job " + jobID + " started in background（用 job_output 取结果 / job_kill 终止）"
 }
@@ -364,34 +535,12 @@ func workflowNotice(pack, jobID, taskID, result string) string {
 }
 
 // runWorkflow 执行 workflow 的脚本编排——Node 子进程 + 钩子回宿主（onReady 在进程起来后回填句柄）。
-func runWorkflow(pack string, a argsObj, sub func(prompt string) string, base string, onReady func(cmd *exec.Cmd)) string {
+func runWorkflow(pack string, a argsObj, plan *workflowPlan, sub func(prompt string) string, base string, onReady func(cmd *exec.Cmd)) string {
 	isClaude := pack == "claude-code"
-	script := a.str("script")
+	script := plan.script
 	argsRaw := "null"
 	if a.has("args") {
 		argsRaw = string(a["args"])
-	}
-	if isClaude {
-		if strings.TrimSpace(script) == "" {
-			if a.has("name") || a.has("scriptPath") {
-				return unsupported(pack, "Workflow", "name / scriptPath 预置工作流未接（只接内联 script）")
-			}
-			if a.has("resumeFromRunId") {
-				return unsupported(pack, "Workflow", "resumeFromRunId 未接")
-			}
-			return "Error: workflow script is required"
-		}
-	} else {
-		meta := a.obj("meta")
-		if meta == nil {
-			return "Error: workflow meta is required (name, description)"
-		}
-		if strings.TrimSpace(meta.str("name")) == "" || strings.TrimSpace(meta.str("description")) == "" {
-			return `Error: workflow meta requires non-empty "name" and "description"`
-		}
-		if strings.TrimSpace(script) == "" {
-			return "Error: workflow script is required"
-		}
 	}
 	node := nodeExe()
 	if node == "" {

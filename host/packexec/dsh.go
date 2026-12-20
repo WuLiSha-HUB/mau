@@ -107,7 +107,7 @@ func (p *dshPack) exec(name, argsJSON string) (string, bool) {
 		if bg, _ := a.boolv("run_in_background"); bg {
 			return p.startWorkflowAsync("dsh", a, p.cfg.Subagent), true
 		}
-		return runWorkflowText("dsh", a, p.cfg.Subagent, p.getCwd()), true
+		return p.runWorkflowText("dsh", a, p.cfg.Subagent, p.getCwd()), true
 	}
 	return "", false
 }

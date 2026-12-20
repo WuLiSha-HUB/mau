@@ -1,9 +1,14 @@
 package packexec
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"cathome5/mau/fs"
 )
 
 // workflowTestExecutor 建一个 workflow 测试执行器（无 node 时跳过）。
@@ -124,7 +129,7 @@ func TestWorkflowDSHBackground(t *testing.T) {
 	}
 }
 
-// TestWorkflowErrors 验证脚本解析失败 / 预置工作流未接的具名回执。
+// TestWorkflowErrors 验证脚本解析失败 / 预置库未命中 / resumeFromRunId 未接的具名回执。
 func TestWorkflowErrors(t *testing.T) {
 	ex := workflowTestExecutor(t, "dsh", func(prompt string) string { return "ok" })
 	out, _ := ex.Exec("workflow", `{"meta":{"name":"t","description":"d"},"script":"return ("}`)
@@ -133,7 +138,178 @@ func TestWorkflowErrors(t *testing.T) {
 	}
 	cc := workflowTestExecutor(t, "claude-code", func(prompt string) string { return "ok" })
 	out, _ = cc.Exec("Workflow", `{"name":"preset"}`)
-	if !strings.Contains(out, "TOOLPACK_UNSUPPORTED") {
-		t.Fatalf("name 预置工作流应给具名 unsupported: %s", out)
+	if !strings.Contains(out, "WORKFLOW_NOT_FOUND") {
+		t.Fatalf("name 未命中应报 WORKFLOW_NOT_FOUND: %s", out)
 	}
+	out, _ = cc.Exec("Workflow", `{"name":"preset","resumeFromRunId":"wf_abc-123"}`)
+	if !strings.Contains(out, "TOOLPACK_UNSUPPORTED") {
+		t.Fatalf("resumeFromRunId 未接应给具名 unsupported: %s", out)
+	}
+}
+
+// waitNote 从 Notify 通道收一条完成通知并断言包含的子串。
+func waitNote(t *testing.T, notes chan string, wants []string) string {
+	t.Helper()
+	select {
+	case note := <-notes:
+		for _, want := range wants {
+			if !strings.Contains(note, want) {
+				t.Fatalf("完成通知缺少 %q\n%s", want, note)
+			}
+		}
+		return note
+	case <-time.After(60 * time.Second):
+		t.Fatal("未收到后台 workflow 完成通知")
+	}
+	return ""
+}
+
+// scriptPathFromResult 从 Workflow 启动回执里取 「Script path: <路径>」 的路径。
+func scriptPathFromResult(out string) string {
+	const mark = "Script path: "
+	i := strings.Index(out, mark)
+	if i < 0 {
+		return ""
+	}
+	rest := out[i+len(mark):]
+	if j := strings.Index(rest, "（"); j >= 0 {
+		rest = rest[:j]
+	}
+	return strings.TrimSpace(rest)
+}
+
+// TestWorkflowScriptPath 验证 claude-code Workflow 的 scriptPath（读文件 · 优先于 script）。
+func TestWorkflowScriptPath(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	base := t.TempDir()
+	scriptFile := filepath.Join(base, "flow-from-file.js")
+	if err := os.WriteFile(scriptFile, []byte("export const meta = { name: 'from-file', description: 'd' };\nconst a = await agent('file');\nreturn [a];"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	notes := make(chan string, 4)
+	ex := New(Config{
+		Pack:     "claude-code",
+		Base:     base,
+		Subagent: func(prompt string) string { return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
+	args := map[string]string{
+		"scriptPath": scriptFile,
+		"script":     "export const meta = { name: 'inline', description: 'd' }; return 'inline';",
+	}
+	raw, _ := json.Marshal(args)
+	out, ok := ex.Exec("Workflow", string(raw))
+	if !ok {
+		t.Fatalf("Workflow 未被识别")
+	}
+	if !strings.Contains(out, "started in background") || !strings.Contains(out, "Script path: "+scriptFile) {
+		t.Fatalf("应按 scriptPath 文件路径返回: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "from-file" completed (1 agent).`, `"sub:file"`})
+}
+
+// TestWorkflowInlineScriptPersist 验证内联 script 落盘副本并在结果报路径（scriptPath 回代可迭代）。
+func TestWorkflowInlineScriptPersist(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	base := t.TempDir()
+	notes := make(chan string, 4)
+	ex := New(Config{
+		Pack:     "claude-code",
+		Base:     base,
+		Subagent: func(prompt string) string { return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
+	script := "export const meta = { name: 'persist', description: 'd' };\nconst a = await agent('p');\nreturn { a };"
+	raw, _ := json.Marshal(map[string]string{"script": script})
+	out, _ := ex.Exec("Workflow", string(raw))
+	saved := scriptPathFromResult(out)
+	if saved == "" {
+		t.Fatalf("内联 script 应落盘副本并报路径: %s", out)
+	}
+	if !strings.Contains(saved, filepath.Join("tools", "workflows", ".runs")) {
+		t.Fatalf("脚本副本应落 workspace:tools/workflows/.runs: %s", saved)
+	}
+	data, err := os.ReadFile(saved)
+	if err != nil {
+		t.Fatalf("脚本副本不存在: %v", err)
+	}
+	if string(data) != script {
+		t.Fatalf("脚本副本内容不一致:\n%s", string(data))
+	}
+	waitNote(t, notes, []string{`Workflow "persist" completed (1 agent).`, `"sub:p"`})
+	// scriptPath 回代同一条路径可再跑
+	raw, _ = json.Marshal(map[string]string{"scriptPath": saved})
+	out, _ = ex.Exec("Workflow", string(raw))
+	if !strings.Contains(out, "Script path: "+saved) {
+		t.Fatalf("scriptPath 回代应使用同一路径: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "persist" completed (1 agent).`})
+}
+
+// TestWorkflowNameLibrary 验证 name 查预置库（workspace:tools/workflows/<name>.js）与未命中 / 非法名具名错误。
+func TestWorkflowNameLibrary(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	base := t.TempDir()
+	lib := filepath.Join(base, "tools", "workflows")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "demo.js"), []byte("export const meta = { name: 'lib-demo', description: 'd' };\nconst a = await agent('lib');\nreturn [a];"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	notes := make(chan string, 4)
+	ex := New(Config{
+		Pack:     "claude-code",
+		Base:     base,
+		Subagent: func(prompt string) string { return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
+	out, _ := ex.Exec("Workflow", `{"name":"demo"}`)
+	if !strings.Contains(out, "Script path: "+filepath.Join(lib, "demo.js")) {
+		t.Fatalf("name 应查库文件并报路径: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "lib-demo" completed (1 agent).`, `"sub:lib"`})
+	out, _ = ex.Exec("Workflow", `{"name":"missing"}`)
+	if !strings.Contains(out, "WORKFLOW_NOT_FOUND") || !strings.Contains(out, "demo") {
+		t.Fatalf("未命中应报 WORKFLOW_NOT_FOUND 并列出现有工作流: %s", out)
+	}
+	out, _ = ex.Exec("Workflow", `{"name":"../evil"}`)
+	if !strings.Contains(out, "WORKFLOW_NAME_INVALID") {
+		t.Fatalf("非法名应报 WORKFLOW_NAME_INVALID: %s", out)
+	}
+}
+
+// TestWorkflowNameLibraryViaFS 验证受控根地址 workspace:tools/workflows 经 fs.Service 解析（生产路径）。
+func TestWorkflowNameLibraryViaFS(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 workflow 测试")
+	}
+	base := t.TempDir()
+	lib := filepath.Join(base, "tools", "workflows")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "fsdemo.js"), []byte("export const meta = { name: 'fs-demo', description: 'd' };\nreturn 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := &fs.Service{Roots: []fs.Root{{ID: "workspace", Path: base, Writable: true}}}
+	notes := make(chan string, 4)
+	ex := New(Config{
+		Pack:     "claude-code",
+		FS:       svc,
+		Base:     base,
+		Subagent: func(prompt string) string { return "sub:" + prompt },
+		Notify:   func(text string) { notes <- text },
+	})
+	out, _ := ex.Exec("Workflow", `{"name":"fsdemo"}`)
+	if !strings.Contains(out, "Script path: "+filepath.Join(lib, "fsdemo.js")) {
+		t.Fatalf("经 fs.Service 的 name 查库应命中: %s", out)
+	}
+	waitNote(t, notes, []string{`Workflow "fs-demo" completed (0 agents).`})
 }
