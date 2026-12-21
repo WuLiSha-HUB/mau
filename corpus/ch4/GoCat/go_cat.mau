@@ -1,0 +1,49 @@
+﻿// go_cat.mau —— GoCat 语料（Go 语言工具组——go-* 四件独立 Flow）
+// 角色：工具组 Flow——认领 TOOL 域 go-* 4 工具（build / test / vet / fmt）
+// 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 4 线认领执行 → complete_str 回执
+// 载荷协议：officeName = 工具名；载荷 key "args" = 整包工具参数 JSON（宿主发单落盒）
+// 线程模型：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行
+//   —— go build / test 可达数十秒，超时口径取 1200 帧（120s）与工具执行层同限
+//   —— 回投由主线程 Drain 应用（代际守卫：超时作废后迟到结果按代际丢弃）
+// 服务面：积木经 DataBox.TryResolve<IGoService>（Go 服务本体 = gotools-service.exe，配置段 go.*）
+// 说明：Go 工具链版本硬编码（GoService.ExpectedGoVersion = 1.27.4——不一致即 GO_VERSION_MISMATCH）
+
+// ── 状态机（4 线——每线独立生命周期）──
+§ 'S_Build' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Test' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Vet' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Fmt' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+
+// ── 主动传感器壳——4 线各自探测（纯只读判断积木 → bool 落盒）──
+§ 'P_BuildOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-build"] > @bdOpen
+§ 'P_TestOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-test"] > @teOpen
+§ 'P_VetOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-vet"] > @vtOpen
+§ 'P_FmtOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-fmt"] > @fmOpen
+
+// ══════════════ go-build 线 ══════════════
+§ 'T_BuildClaim' : @bdOpen & 'S_Build' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-build"] > @bdOffice | 'S_Build' = 'Claimed' | 'S_Build' = 'Idle'
+§ 'T_BuildArgs' : 'S_Build' = 'Claimed' → 'oa.get_str'[@bdOffice, "args"] > @bdArgs | 'self.desc'["go-build 执行中", "", ""] | 'S_Build' = 'Ready' | 'S_Build' = 'Failed'
+§ 'T_BuildExec' [t=1200, par] : 'S_Build' = 'Ready' → 'go.build'[@bdArgs] > @bdRes | 'S_Build' = 'Done' | 'S_Build' = 'Failed'
+§ 'T_BuildReply' : 'S_Build' = 'Done' → 'oa.complete_str'[@bdOffice, @bdRes] | 'self.desc'["空闲待命", "", ""] | 'S_Build' = 'Idle' | 'S_Build' = 'Idle'
+§ 'T_BuildAbort' : 'S_Build' = 'Failed' → 'oa.complete_str'[@bdOffice, @bdRes] | 'S_Build' = 'Idle' | 'S_Build' = 'Idle'
+
+// ══════════════ go-test 线 ══════════════
+§ 'T_TestClaim' : @teOpen & 'S_Test' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-test"] > @teOffice | 'S_Test' = 'Claimed' | 'S_Test' = 'Idle'
+§ 'T_TestArgs' : 'S_Test' = 'Claimed' → 'oa.get_str'[@teOffice, "args"] > @teArgs | 'self.desc'["go-test 跑测中", "", ""] | 'S_Test' = 'Ready' | 'S_Test' = 'Failed'
+§ 'T_TestExec' [t=1200, par] : 'S_Test' = 'Ready' → 'go.test'[@teArgs] > @teRes | 'S_Test' = 'Done' | 'S_Test' = 'Failed'
+§ 'T_TestReply' : 'S_Test' = 'Done' → 'oa.complete_str'[@teOffice, @teRes] | 'self.desc'["空闲待命", "", ""] | 'S_Test' = 'Idle' | 'S_Test' = 'Idle'
+§ 'T_TestAbort' : 'S_Test' = 'Failed' → 'oa.complete_str'[@teOffice, @teRes] | 'S_Test' = 'Idle' | 'S_Test' = 'Idle'
+
+// ══════════════ go-vet 线 ══════════════
+§ 'T_VetClaim' : @vtOpen & 'S_Vet' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-vet"] > @vtOffice | 'S_Vet' = 'Claimed' | 'S_Vet' = 'Idle'
+§ 'T_VetArgs' : 'S_Vet' = 'Claimed' → 'oa.get_str'[@vtOffice, "args"] > @vtArgs | 'self.desc'["go-vet 检查中", "", ""] | 'S_Vet' = 'Ready' | 'S_Vet' = 'Failed'
+§ 'T_VetExec' [t=1200, par] : 'S_Vet' = 'Ready' → 'go.vet'[@vtArgs] > @vtRes | 'S_Vet' = 'Done' | 'S_Vet' = 'Failed'
+§ 'T_VetReply' : 'S_Vet' = 'Done' → 'oa.complete_str'[@vtOffice, @vtRes] | 'self.desc'["空闲待命", "", ""] | 'S_Vet' = 'Idle' | 'S_Vet' = 'Idle'
+§ 'T_VetAbort' : 'S_Vet' = 'Failed' → 'oa.complete_str'[@vtOffice, @vtRes] | 'S_Vet' = 'Idle' | 'S_Vet' = 'Idle'
+
+// ══════════════ go-fmt 线 ══════════════
+§ 'T_FmtClaim' : @fmOpen & 'S_Fmt' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-fmt"] > @fmOffice | 'S_Fmt' = 'Claimed' | 'S_Fmt' = 'Idle'
+§ 'T_FmtArgs' : 'S_Fmt' = 'Claimed' → 'oa.get_str'[@fmOffice, "args"] > @fmArgs | 'self.desc'["go-fmt 规整中", "", ""] | 'S_Fmt' = 'Ready' | 'S_Fmt' = 'Failed'
+§ 'T_FmtExec' [t=1200, par] : 'S_Fmt' = 'Ready' → 'go.fmt'[@fmArgs] > @fmRes | 'S_Fmt' = 'Done' | 'S_Fmt' = 'Failed'
+§ 'T_FmtReply' : 'S_Fmt' = 'Done' → 'oa.complete_str'[@fmOffice, @fmRes] | 'self.desc'["空闲待命", "", ""] | 'S_Fmt' = 'Idle' | 'S_Fmt' = 'Idle'
+§ 'T_FmtAbort' : 'S_Fmt' = 'Failed' → 'oa.complete_str'[@fmOffice, @fmRes] | 'S_Fmt' = 'Idle' | 'S_Fmt' = 'Idle'

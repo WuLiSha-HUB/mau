@@ -357,7 +357,13 @@ namespace Mau.Runtime
             {
                 argsSuffix = argsSuffix + " --home \"" + _home + "\"";
             }
-            psi.Arguments = _argPrefix + "\"" + _script + "\"" + argsSuffix;
+            // 无脚本模式（单 exe 服务——如 Go 服务）：script 为空时不拼脚本段
+            string scriptPart = "";
+            if (_script.Length > 0)
+            {
+                scriptPart = _argPrefix + "\"" + _script + "\"";
+            }
+            psi.Arguments = scriptPart + argsSuffix;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardInput = true;

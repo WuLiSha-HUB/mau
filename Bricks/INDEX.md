@@ -1,6 +1,6 @@
 ﻿# Mau 积木索引 — INDEX
 
-> 版本：v3.3 | 更新：2026-12-17（mau bricks index --update 源码驱动重建）
+> 版本：v3.3 | 更新：2026-12-21（mau bricks index --update 源码驱动重建）
 > 全量积木登记——一行一条。ID 永不重用。
 
 ## 全部积木
@@ -29,6 +29,10 @@
 | BRIK-FILE-004 | file.delete | FILE | FILE/BRIK-FILE-004_file.delete.cs | 无 | active |  |
 | BRIK-FILE-005 | file.copy | FILE | FILE/BRIK-FILE-005_file.copy.cs | 无 | active |  |
 | BRIK-FILE-006 | file.version | FILE | FILE/BRIK-FILE-006_file.version.cs | 无 | active |  |
+| BRIK-GO-001 | go.build | GO | GO/BRIK-GO-001_go.build.cs | 无 | active |  |
+| BRIK-GO-002 | go.test | GO | GO/BRIK-GO-002_go.test.cs | 无 | active |  |
+| BRIK-GO-003 | go.vet | GO | GO/BRIK-GO-003_go.vet.cs | 无 | active |  |
+| BRIK-GO-004 | go.fmt | GO | GO/BRIK-GO-004_go.fmt.cs | 无 | active |  |
 | BRIK-GROUP-001 | group.info | GROUP | GROUP/BRIK-GROUP-001_group.info.cs | 无 | active |  |
 | BRIK-GROUP-002 | group.inbox | GROUP | GROUP/BRIK-GROUP-002_group.inbox.cs | 无 | active |  |
 | BRIK-GROUP-003 | group.say | GROUP | GROUP/BRIK-GROUP-003_group.say.cs | 无 | active |  |
@@ -118,6 +122,7 @@
 | BRIK-TOOLS-021 | tools.shcat | TOOLS | TOOLS/BRIK-TOOLS-021_tools.shcat.cs | 无 | active |  |
 | BRIK-TOOLS-022 | tools.qqbotcat | TOOLS | TOOLS/BRIK-TOOLS-022_tools.qqbotcat.cs | 无 | active |  |
 | BRIK-TOOLS-023 | tools.wwcat | TOOLS | TOOLS/BRIK-TOOLS-023_tools.wwcat.cs | 无 | active |  |
+| BRIK-TOOLS-024 | tools.gocat | TOOLS | TOOLS/BRIK-TOOLS-024_tools.gocat.cs | 无 | active |  |
 | BRIK-TS-001 | ts.check | TS | TS/BRIK-TS-001_ts.check.cs | 无 | active |  |
 | BRIK-TS-002 | ts.list | TS | TS/BRIK-TS-002_ts.list.cs | 无 | active |  |
 | BRIK-TS-003 | ts.read | TS | TS/BRIK-TS-003_ts.read.cs | 无 | active |  |
@@ -140,4 +145,4 @@
 
 ---
 
-_版本：v3.3 | 2026-12-17 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_
+_版本：v3.3 | 2026-12-21 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_

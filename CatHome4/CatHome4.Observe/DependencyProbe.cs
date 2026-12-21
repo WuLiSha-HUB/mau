@@ -237,6 +237,7 @@ namespace CatHome4.Observe
             AddPathCommandProbe(cfg, direct, jobs, "ps.pwsh_path", LevelRequired, "PowerShell 7", "--version", TtlStaticMs, now);
             AddPathCommandProbe(cfg, direct, jobs, "py.python_path", LevelRequired, "Python", "--version", TtlStaticMs, now);
             AddPathCommandProbe(cfg, direct, jobs, "node.node_path", LevelRequired, "Node.js", "--version", TtlStaticMs, now);
+            AddPathCommandProbe(cfg, direct, jobs, "go.path", LevelOptional, "Go 工具链", "version", TtlStaticMs, now);
             AddPathFileVersionProbe(cfg, direct, jobs, "browser.kernel_path", LevelRequired, "浏览器内核", TtlStaticMs, now);
             // [段3] 语音合成（云端 TTS）——配置完整性（不探活：真合成计费且耗时，可用性归调用期报错）
             CollectTts(cfg, direct, now);
@@ -244,6 +245,8 @@ namespace CatHome4.Observe
             CollectNodeService(cfg, ws, direct, jobs, now);
             // [段3c] py 常驻服务——同档判据（A441 起 py 服务面走 node 同一路径；两侧降级码分开）
             CollectPyService(cfg, ws, direct, jobs, now);
+            // [段3d] go 常驻服务——单一 exe（无脚本）；配置完整性（不探活：拉起常驻进程副作用不可接受）
+            CollectGoService(cfg, ws, direct, jobs, now);
             // [段4] LLM 端点池——**已移出 deps 段**（A253 扩展）：改为管理面板独立区块 + 手动探活
             //       （LlmEndpointProbe.ProbeAsync——常态只做配置完整性，真探活按需触发，见 design-ch4-pytools §七 D3）
             // [段5] 可选功能——配置完整性（未配置属正常态，不报红）
@@ -391,6 +394,47 @@ namespace CatHome4.Observe
         private static void CollectPyService(ConfigStore cfg, WorkspaceConfig ws, List<ProbeResult> direct, List<ProbeJob> jobs, long now)
         {
             CollectStdioService(cfg, ws, direct, jobs, now, "py", "pytools", "", "py.python_path", "Python 服务（pytools）");
+        }
+
+        /// <summary>
+        /// go 常驻服务探测——单一 exe（无脚本）路径存在即可用（服务型档；不探活——拉起常驻进程副作用不可接受）。
+        /// </summary>
+        /// <param name="cfg">配置读面（可 null）</param>
+        /// <param name="ws">工作区配置（受控根寻址基准；可 null）</param>
+        /// <param name="direct">配置类直接结果</param>
+        /// <param name="jobs">IO 待探任务</param>
+        /// <param name="now">当前时刻</param>
+        private static void CollectGoService(ConfigStore cfg, WorkspaceConfig ws, List<ProbeResult> direct, List<ProbeJob> jobs, long now)
+        {
+            string displayName = "Go 服务（gotools）";
+            string exe = "";
+            if (cfg != null)
+            {
+                exe = cfg.Get("go.service.exe", "");
+            }
+            if (exe.Length == 0)
+            {
+                direct.Add(MakeResultAt(LevelOptional, displayName, StateUnconfigured, "未配置（go.service.exe 空）", TtlStaticMs, now));
+                return;
+            }
+            if (ws == null)
+            {
+                direct.Add(MakeResultAt(LevelOptional, displayName, StateUnusable, "受控根表不可用——服务 exe 寻址无法解析", TtlStaticMs, now));
+                return;
+            }
+            RootResolveResult rr = RootPathResolver.Expand(exe, ws.Roots, Environment.CurrentDirectory);
+            if (!rr.Ok)
+            {
+                direct.Add(MakeResultAt(LevelOptional, displayName, StateUnusable, "服务 exe 寻址非法：" + rr.ErrorCode, TtlStaticMs, now));
+                return;
+            }
+            ProbeJob job = new ProbeJob();
+            job.Level = LevelOptional;
+            job.Name = displayName;
+            job.Kind = "paths";
+            job.TtlMs = TtlStaticMs;
+            job.Paths.Add(rr.FullPath);
+            jobs.Add(job);
         }
 
         /// <summary>

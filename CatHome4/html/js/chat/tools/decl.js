@@ -182,7 +182,12 @@ var TOOL_SKELETONS = {
     'ts-info': 'json',
     'ts-lint': 'diagnostics',
     'ts-test': 'diagnostics',
-    'ts-format': 'diagnostics'
+    'ts-format': 'diagnostics',
+    // go——Go 语言工具面（GoCat）
+    'go-build': 'diagnostics',
+    'go-test': 'diagnostics',
+    'go-vet': 'diagnostics',
+    'go-fmt': 'diagnostics'
 };
 
 // ── 骨架图标 / 中文名（与骨架一一对应）──────────────────────

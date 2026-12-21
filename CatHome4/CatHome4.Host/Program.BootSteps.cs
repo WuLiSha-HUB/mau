@@ -332,6 +332,11 @@ namespace CH4
             Mau.Runtime.NodeService nodeSvc = new Mau.Runtime.NodeService(WritableRootPaths(workspace));
             nodeSvc.Configure(System.IO.Path.Combine(dataRoot, "Data", "runtime"));
             DataBox.Bind<INodeService>(nodeSvc);
+            // Go 工具链服务——单 exe 常驻 stdio 服务（无脚本）；工具链版本硬编码校验（不一致即 GO_VERSION_MISMATCH）
+            // 服务 exe 读配置 go.service.exe · 工具链读 go.path · 锚文件 go_gotools.pid
+            Mau.Runtime.GoService goSvc = new Mau.Runtime.GoService(WritableRootPaths(workspace));
+            goSvc.Configure(System.IO.Path.Combine(dataRoot, "Data", "runtime"));
+            DataBox.Bind<IGoService>(goSvc);
             // A110 浏览器服务——系统 Edge headless + 裸 CDP（零第三方依赖 · 每猫独立 profile · timeback 域限定）
             CdpBrowserService browserSvc = new CdpBrowserService(dataRoot);
             DataBox.Bind<IBrowserService>(browserSvc);
@@ -957,6 +962,15 @@ namespace CH4
                     ReportPyAutostartDegrade(pyResult);
                 }
             }
+            {
+                IGoService goAutostart;
+                if (DataBox.TryResolve<IGoService>(out goAutostart) && goAutostart != null)
+                {
+                    string goResult = goAutostart.Autostart();
+                    LogStore.Add("CatHome4", 1, "go.boot | " + goResult, "CONFIG");
+                    ReportGoAutostartDegrade(goResult);
+                }
+            }
             // 非交互模式到此为止——外观层与常驻附属（多猫 / QQ）不启动（A74：端口零占用）
             if (ctx.Headless)
             {
@@ -1114,6 +1128,53 @@ namespace CH4
                     StartupDegradation.Report("PY_AUTOSTART_FAILED", StartupDegradation.KindExternal, "py 服务",
                         StartupDegradation.StateUnavailable, "服务自启失败：" + name,
                         "面板「资源」页签查看该服务错误并手动启动", "S7");
+                }
+            }
+        }
+
+        /// <summary>
+        /// go 自启结果解析——`errors` 数组非空时登记降级（与 node / py 分开编码，失败面按面归因）。
+        /// </summary>
+        /// <param name="result">IGoService.Autostart 返回体（JSON 或 ERR| 前缀）</param>
+        internal static void ReportGoAutostartDegrade(string result)
+        {
+            if (result == null || result.Length == 0)
+            {
+                return;
+            }
+            if (result.StartsWith("ERR|", StringComparison.Ordinal))
+            {
+                StartupDegradation.Report("GO_AUTOSTART_FAILED", StartupDegradation.KindExternal, "Go 服务",
+                    StartupDegradation.StateUnavailable, "go 自启未执行：" + result,
+                    "检查 go.path / go.service.exe 配置与外部 Go 工具链版本（期望 go" + Mau.Runtime.GoService.ExpectedGoVersion + "）", "S7");
+                return;
+            }
+            System.Text.Json.JsonDocument doc = JsonUtil.Parse(result, "go.autostart");
+            if (doc == null)
+            {
+                StartupDegradation.Report("GO_AUTOSTART_UNPARSED", StartupDegradation.KindInternal, "Go 服务",
+                    StartupDegradation.StateUnavailable, "go 自启返回体无法解析：" + TruncateForLog(result, 120),
+                    "内部一致性缺陷（需上报）——附启动报告与日志反馈", "S7");
+                return;
+            }
+            using (doc)
+            {
+                System.Text.Json.JsonElement root = doc.RootElement;
+                System.Text.Json.JsonElement errors;
+                if (!root.TryGetProperty("errors", out errors) || errors.ValueKind != System.Text.Json.JsonValueKind.Array)
+                {
+                    return;
+                }
+                for (int i = 0; i < errors.GetArrayLength(); i = i + 1)
+                {
+                    string name = errors[i].GetString();
+                    if (name == null || name.Length == 0)
+                    {
+                        continue;
+                    }
+                    StartupDegradation.Report("GO_AUTOSTART_FAILED", StartupDegradation.KindExternal, "Go 服务",
+                        StartupDegradation.StateUnavailable, "服务自启失败：" + name,
+                        "查看 err_all.txt 的 GoService 日志行并修正 go.path / go.service.exe 配置", "S7");
                 }
             }
         }

@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-// 工具池基准——115 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
+// 工具池基准——119 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
 const POOL = [
     // TextCat 7
     'text-read', 'text-read_lines', 'text-read_between', 'text-write', 'text-append', 'text-replace', 'text-grep',
@@ -57,6 +57,8 @@ const POOL = [
     'qqbot-send', 'qqbot-info', 'qqbot-botinfo', 'qqbot-groups',
     // WwCat 3（A422——狼人杀：牌面 / 我是谁 / 动作提交）
     'ww-state', 'ww-whoami', 'ww-act',
+    // GoCat 4（Go 语言工具面——编译裁决 / 跑测 / 静态检查 / 格式门禁）
+    'go-build', 'go-test', 'go-vet', 'go-fmt',
     // 内置 11
     'info', 'Note', 'time', 'random', 'pack', 'host-reload', 'host-flows', 'sleep', 'timer', 'timeback-start', 'timeback-back'
 ].sort();
@@ -80,9 +82,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 115 件', () => {
+    it('落位表 = 工具池 119 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(115);
+        expect(POOL.length).toBe(119);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {
