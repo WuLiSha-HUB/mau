@@ -139,9 +139,18 @@ function renderEffortOptions(current, globalValue) {
     }
 }
 
-function parseToolChecked(toolNames) {
+function parseToolChecked(toolNames, allTools) {
     var checked = {};
-    if (toolNames && toolNames.length > 0 && toolNames !== '*') {
+    // "*" = 全量授予（空串 = 零工具——不再兜底全量）
+    if (toolNames === '*') {
+        for (var k = 0; k < allTools.length; k++) {
+            var item = allTools[k];
+            var fullName = typeof item === 'string' ? item : (item && item.name) || '';
+            if (fullName.length > 0) { checked[fullName] = true; }
+        }
+        return checked;
+    }
+    if (toolNames && toolNames.length > 0) {
         var parts = toolNames.split(',');
         for (var j = 0; j < parts.length; j++) {
             var n = parts[j].trim();
@@ -293,7 +302,7 @@ function renderToolDefectNote(defects, stale) {
 
 // 每猫工具勾选——默认猫（majordomo）面：特权项已选 + 禁用；其他猫面：未选 + 禁用（后端白名单兜底剔除）
 function renderToolChecks(toolNames) {
-    renderGroupedChecks('catCfgTools', catCfgAllTools, parseToolChecked(toolNames), catCfgTarget === 'majordomo' ? 'on' : 'off');
+    renderGroupedChecks('catCfgTools', catCfgAllTools, parseToolChecked(toolNames, catCfgAllTools), catCfgTarget === 'majordomo' ? 'on' : 'off');
 }
 
 // 拖拽排序（最简原生实现——容器级事件委托；行设 draggable=true 即可拖；onReorder(from, to) 自行搬移数组并重渲染）
@@ -817,7 +826,7 @@ function loadTpl() {
             document.getElementById('tplPersona').value = d.defaultPersona || '';
             document.getElementById('tplIdleOnly').checked = !!d.defaultUserInjectIdleOnly;
             catCfgDefectGroups = d.defectGroups || [];
-            renderGroupedChecks('tplTools', d.allTools || d.allToolNames || [], parseToolChecked(d.defaultToolNames || ''), 'off');
+            renderGroupedChecks('tplTools', d.allTools || d.allToolNames || [], parseToolChecked(d.defaultToolNames || '', d.allTools || d.allToolNames || []), 'off');
             tplInjectList = (d.defaultInjectList || []).slice();
             renderTplInject();
             tplInsertList = (d.defaultInsertList || []).slice();

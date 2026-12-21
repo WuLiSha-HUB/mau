@@ -305,7 +305,7 @@
                         <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:flex;align-items:center;gap:6px;cursor:pointer">
                             <input type="checkbox" id="tplIdleOnly"> 默认人工输入空闲注入（defaultUserInjectIdleOnly——新猫创建时继承；true=人工输入仅在空闲时推送）
                         </label>
-                        <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认工具（defaultToolNames——空=全量保底）</label>
+                        <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认工具（defaultToolNames——空=零工具；*=全量）</label>
                         <div id="tplTools" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
                         <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">默认加载包（defaultPacks——池内 key 子集；新猫创建时继承；空=不挂载；池在「加载包池」区管理）</label>
                         <div id="tplPacks" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
@@ -408,7 +408,7 @@
             <input id="catCfgType" placeholder="如 开发 / 助手 / 实验（留空归默认组）" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">
             <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">人设（persona——注入后追加角色段；空=仅基础角色）</label>
             <textarea id="catCfgPersona" rows="3" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px;resize:vertical"></textarea>
-            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">工具清单（toolNames——全勾=全量；空=全量保底；非法名自动过滤）</label>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">工具清单（toolNames——空=零工具（请求体不带 tools 字段）；*=全量；非法名自动过滤）</label>
             <div id="catCfgTools" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>
             <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">目录白名单（enabledRoots——全局根池子集；workspace 系统根必选；空=全量）</label>
             <div id="catCfgRoots" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px"></div>

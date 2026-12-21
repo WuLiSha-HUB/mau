@@ -692,8 +692,8 @@ namespace CatHome4.Admin
             return raw.Split(new char[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
         }
         /// <summary>
-        /// 全量保底面——受限名单工具不参与「全量」授予（只可经显式持有保留）。
-        /// 消费面：ResolveConfigurableNames 的三处全量保底（raw 空 / "*" / 过滤后全空）。
+        /// 全量授予面——受限名单工具不参与「全量」授予（只可经显式持有保留）。
+        /// 消费面：ResolveConfigurableNames 的通配（"*"）与 ValidateToolNames 的通配授予。
         /// </summary>
         /// <returns>可配置工具名数组（已剔除受限名）</returns>
         internal static string[] FallbackConfigurableNames()
@@ -717,7 +717,7 @@ namespace CatHome4.Admin
         /// <param name="existingNames">该猫现值工具名（null=严格模式——受限工具一律剔除）</param>
         /// <param name="removed">池外被剔名字（输出）</param>
         /// <param name="blocked">受限被剔名字（输出）</param>
-        /// <returns>过滤后逗号清单（空串=全量语义）</returns>
+        /// <returns>过滤后逗号清单（空串=零工具——空选语义）</returns>
         internal static string ValidateToolNames(string raw, string[] existingNames, out string[] removed, out string[] blocked)
         {
             removed = new string[0];
@@ -736,7 +736,7 @@ namespace CatHome4.Admin
                 string name = parts[i].Trim();
                 if (name == "*")
                 {
-                    // 通配 = 全量授予——受限工具不参与（与全量保底同口径）
+                    // 通配 = 全量授予——受限工具不参与（与全量授予同口径）
                     string[] wide = FallbackConfigurableNames();
                     names.Clear();
                     for (int j = 0; j < wide.Length; j = j + 1)

@@ -36,7 +36,7 @@ namespace CH4
         /// <summary>默认猫工具声明面——Bootstrap 按 toolNames 裁剪（M2c；session.new 重注入复用）</summary>
         private ToolSpec[] _defaultToolSpecs;
 
-        /// <summary>默认猫工具名单原始串——授权面实时解析入口（design-ch4-tools §三·十一；逗号 / 空白分隔，空 = 全量保底语义）</summary>
+        /// <summary>默认猫工具名单原始串——授权面实时解析入口（design-ch4-tools §三·十一；逗号 / 空白分隔，空 = 零工具，"*" = 全量）</summary>
         private string _defaultToolNames = "";
 
         // [段2] 会话注册表与泵
@@ -108,7 +108,7 @@ namespace CH4
             set { _defaultToolSpecs = value; }
         }
 
-        /// <summary>默认猫工具名单原始串——授权面实时解析（design-ch4-tools §三·十一；空 = 全量保底语义）</summary>
+        /// <summary>默认猫工具名单原始串——授权面实时解析（design-ch4-tools §三·十一；空 = 零工具，"*" = 全量）</summary>
         public string DefaultToolNames
         {
             get { return _defaultToolNames; }

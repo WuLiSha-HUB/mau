@@ -691,7 +691,7 @@ namespace CH4
                     defaultToolNames = defaultCfg.ToolNames;
                 }
             }
-            // M2c 声明面裁剪——读时比对（非法名过滤/全空全量保底）；session.new 重注入复用
+            // M2c 声明面裁剪——读时比对（非法名过滤；空名单 = 零工具）；session.new 重注入复用
             _chatBridge.DefaultToolSpecs = AdminService.FilterToolSpecs(AdminService.ResolveToolNames(defaultToolNames, true), true);
             // 授权面原始串——实时解析输入（design-ch4-tools §三·十一）
             _chatBridge.DefaultToolNames = defaultToolNames;

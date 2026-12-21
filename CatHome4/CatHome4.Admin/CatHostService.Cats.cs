@@ -1152,7 +1152,7 @@ namespace CatHome4.Admin
                         userInjectIdleOnly = tpl.DefaultUserInjectIdleOnly;
                     }
                 }
-                // M2c 声明面裁剪——读时比对（非法名过滤/全空全量保底）
+                // M2c 声明面裁剪——读时比对（非法名过滤；空名单 = 零工具）
                 ToolSpec[] catSpecs = FilterToolSpecs(ResolveToolNames(toolNames, false), false);
                 // [段3] 条目装配——配置字段全量（不含会话）；停机猫只到这一步
                 CatEntry meta = new CatEntry();
@@ -1184,10 +1184,14 @@ namespace CatHome4.Admin
                 meta.QqBotGroups = qqBotGroups;
                 meta.QqBotCanSend = qqBotCanSend;
                 meta.ToolSpecs = catSpecs;
-                // §4.3 空值语义可观测——toolNames 空=全量保底（反直觉默认）：解析结果落审计行
+                // §4.3 空值语义可观测——toolNames 空=零工具 / "*"=全量：解析结果落审计行
                 string toolSource = "子集";
                 int toolDeclared = 0;
-                if (toolNames == null || toolNames.Length == 0)
+                if (toolNames == null || toolNames.Trim().Length == 0)
+                {
+                    toolSource = "零工具";
+                }
+                else if (toolNames.Trim() == "*")
                 {
                     toolSource = "全量";
                 }
@@ -1488,7 +1492,7 @@ namespace CatHome4.Admin
 
         /// <summary>
         /// 当前授权工具名——工具判定授权面的实时查询入口（design-ch4-tools §三·十一）。
-        /// 实时解析当前 cat.cfg 名单（空 / 全非法 → 全量保底；随注册表变化即时反映）；默认猫读静态面原始串，多猫读 CatEntry。
+        /// 实时解析当前 cat.cfg 名单（空 / 全非法 → 零工具；"*" → 全量；随注册表变化即时反映）；默认猫读静态面原始串，多猫读 CatEntry。
         /// </summary>
         /// <param name="catKey">猫键（null / 空 / majordomo = 默认猫）</param>
         /// <returns>授权工具名数组（非 null）</returns>

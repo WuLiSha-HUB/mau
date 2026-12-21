@@ -53,7 +53,7 @@ namespace CatHome4.Admin
             /// <summary>角色段——cat.cfg 持久化（M2b；空=无角色段）</summary>
             public string Persona;
 
-            /// <summary>工具名单原始串——cat.cfg 持久化（M2c；空=全量保底）</summary>
+            /// <summary>工具名单原始串——cat.cfg 持久化（M2c；空=零工具；"*"=全量）</summary>
             public string ToolNames;
 
             /// <summary>前文注入清单——cat.cfg 持久化（M2d；空=不注入）</summary>
@@ -128,7 +128,7 @@ namespace CatHome4.Admin
             /// <summary>角色段——system prompt 注入后追加（M2b；空=无角色段）</summary>
             public string Persona { get; set; }
 
-            /// <summary>工具名单——逗号清单（*=全部/空=全量保底；读时比对内置清单过滤非法名）</summary>
+            /// <summary>工具名单——逗号清单（*=全量/空=零工具；读时比对内置清单过滤非法名）</summary>
             public string ToolNames { get; set; }
 
             /// <summary>前文注入清单——文件寻址数组（id:相对路径；空=不注入）</summary>
@@ -188,7 +188,7 @@ namespace CatHome4.Admin
             /// <summary>新猫默认 persona（空=无角色段）</summary>
             public string DefaultPersona { get; set; }
 
-            /// <summary>新猫默认工具名单（空=全量保底）</summary>
+            /// <summary>新猫默认工具名单（空=零工具；"*"=全量）</summary>
             public string DefaultToolNames { get; set; }
 
             /// <summary>新猫默认加载包挂载清单——packs.json 池内 key 子集（空=不挂载）</summary>

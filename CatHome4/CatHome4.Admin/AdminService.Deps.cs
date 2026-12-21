@@ -222,16 +222,14 @@ namespace CatHome4.Admin
             }
             return list.ToArray();
         }
-        /// <summary>
-        /// 名单解析（可配置口径）——白名单 = 可配置清单；空 / "*" / 过滤后全空 → 全量保底（去特权）。
-        /// </summary>
+        /// <summary>名单解析（可配置口径）——白名单 = 可配置清单；空 / 过滤后全空 → 零工具；"*" → 全量（去特权）。</summary>
         /// <param name="raw">cat.cfg toolNames 原始串（逗号/空白分隔）</param>
-        /// <returns>可配置工具名数组（保底去特权）</returns>
+        /// <returns>可配置工具名数组（空=零工具；"*" = 全量去特权）</returns>
         internal static string[] ResolveConfigurableNames(string raw)
         {
             if (raw == null || raw.Trim().Length == 0)
             {
-                return FallbackConfigurableNames();
+                return new string[0];
             }
             string[] all = GetConfigurableToolNames();
             string[] parts = raw.Split(new char[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
@@ -248,10 +246,6 @@ namespace CatHome4.Admin
                     names.Add(name);
                 }
             }
-            if (names.Count == 0)
-            {
-                return FallbackConfigurableNames();
-            }
             return names.ToArray();
         }
         /// <summary>
@@ -260,7 +254,7 @@ namespace CatHome4.Admin
         /// </summary>
         /// <param name="raw">cat.cfg toolNames 原始串</param>
         /// <param name="includePrivileged">是否并入特权工具（默认会话 true）</param>
-        /// <returns>工具名数组（空 / "*" / 全非法 → 全量保底，按同口径含或去特权）</returns>
+        /// <returns>工具名数组（空名单 → 零工具，按同口径含或去特权；"*" → 全量）</returns>
         internal static string[] ResolveToolNames(string raw, bool includePrivileged)
         {
             return AppendPrivilegedNames(ResolveConfigurableNames(raw), includePrivileged);
@@ -290,7 +284,7 @@ namespace CatHome4.Admin
         /// </summary>
         /// <param name="raw">待写入工具名单原始串</param>
         /// <param name="removed">被剔除名字清单（工具池中不存在；空 = 无剔除）</param>
-        /// <returns>过滤后逗号清单（空串=全量语义）</returns>
+        /// <returns>过滤后逗号清单（空串=零工具——空选语义）</returns>
         internal static string ValidateToolNames(string raw, out string[] removed)
         {
             removed = new string[0];
@@ -326,7 +320,7 @@ namespace CatHome4.Admin
         /// 工具名单写时校验（无报告面）——内部落盘兜底路径调用；剔除仍记日志（出声不静默）。
         /// </summary>
         /// <param name="raw">待写入工具名单原始串</param>
-        /// <returns>过滤后逗号清单（空串=全量语义）</returns>
+        /// <returns>过滤后逗号清单（空串=零工具——空选语义）</returns>
         internal static string ValidateToolNames(string raw)
         {
             string[] removed;
@@ -338,7 +332,7 @@ namespace CatHome4.Admin
         /// </summary>
         /// <param name="names">合法工具名数组（ResolveToolNames 产物）</param>
         /// <param name="includePrivileged">是否并入特权工具（默认会话 true）</param>
-        /// <returns>裁剪后工具数组；名单全非法 → 全量保底（按同口径含或去特权）</returns>
+        /// <returns>裁剪后工具数组（空名单 → 空数组，仅按口径并入特权工具）</returns>
         internal static ToolSpec[] FilterToolSpecs(string[] names, bool includePrivileged)
         {
             ToolSpec[] all = ToolRegistry.BuildSpecs();
@@ -359,19 +353,6 @@ namespace CatHome4.Admin
                 {
                     list.Add(spec);
                 }
-            }
-            if (list.Count == 0)
-            {
-                // 全空保底——全量（默认会话含特权，其他会话去特权）
-                List<ToolSpec> fallback = new List<ToolSpec>();
-                for (int i = 0; i < all.Length; i = i + 1)
-                {
-                    if (includePrivileged || !IsPrivilegedName(all[i].Name))
-                    {
-                        fallback.Add(all[i]);
-                    }
-                }
-                return fallback.ToArray();
             }
             return list.ToArray();
         }

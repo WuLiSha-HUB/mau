@@ -946,7 +946,7 @@ namespace CH4
                 return _catKey.Length == 0 && _displayName == "majordomo";
             }
         }
-        /// <summary>特权面可见性过滤——非默认会话剔除全部特权工具（判据 = 注册面组级标记，见 IsPrivilegedTool；默认会话判定见 IsDefaultSession）。设计依据：声明面（cat.cfg toolNames）的全量保底语义是「防外部损坏」，不构成授权通道（design-ch4-host-restart §二）——故特权工具在会话内单点剔除，与 IsToolAllowed 拦截构成双面。</summary>
+        /// <summary>特权面可见性过滤——非默认会话剔除全部特权工具（判据 = 注册面组级标记，见 IsPrivilegedTool；默认会话判定见 IsDefaultSession）。设计依据：声明面（cat.cfg toolNames）只表达本猫勾选，不构成授权通道（design-ch4-host-restart §二）——故特权工具在会话内单点剔除，与 IsToolAllowed 拦截构成双面。</summary>
         /// <param name="specs">原始工具面</param>
         /// <returns>过滤后的工具面（默认会话原样返回）</returns>
         private ToolSpec[] FilterPrivilegedSpecs(ToolSpec[] specs)
