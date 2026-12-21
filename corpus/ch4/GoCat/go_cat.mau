@@ -1,6 +1,6 @@
-﻿// go_cat.mau —— GoCat 语料（Go 语言工具组——go-* 四件独立 Flow）
-// 角色：工具组 Flow——认领 TOOL 域 go-* 4 工具（build / test / vet / fmt）
-// 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 4 线认领执行 → complete_str 回执
+﻿// go_cat.mau —— GoCat 语料（Go 语言工具组——go-* 十件独立 Flow）
+// 角色：工具组 Flow——认领 TOOL 域 go-* 10 工具（判定面 build / test / vet / fmt + 读写面 info / list / read / findRef / patch / check）
+// 单级 OA 单：Dog（宿主 ToolOrderDog 实体）Post → 本 Flow 10 线认领执行 → complete_str 回执
 // 载荷协议：officeName = 工具名；载荷 key "args" = 整包工具参数 JSON（宿主发单落盒）
 // 线程模型：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行
 //   —— go build / test 可达数十秒，超时口径取 1200 帧（120s）与工具执行层同限
@@ -8,17 +8,29 @@
 // 服务面：积木经 DataBox.TryResolve<IGoService>（Go 服务本体 = gotools-service.exe，配置段 go.*）
 // 说明：Go 工具链版本硬编码（GoService.ExpectedGoVersion = 1.27.4——不一致即 GO_VERSION_MISMATCH）
 
-// ── 状态机（4 线——每线独立生命周期）──
+// ── 状态机（10 线——每线独立生命周期）──
 § 'S_Build' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Test' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Vet' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Fmt' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Info' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_List' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Read' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_FindRef' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Patch' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Check' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 
-// ── 主动传感器壳——4 线各自探测（纯只读判断积木 → bool 落盒）──
+// ── 主动传感器壳——10 线各自探测（纯只读判断积木 → bool 落盒）──
 § 'P_BuildOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-build"] > @bdOpen
 § 'P_TestOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-test"] > @teOpen
 § 'P_VetOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-vet"] > @vtOpen
 § 'P_FmtOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-fmt"] > @fmOpen
+§ 'P_InfoOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-info"] > @giOpen
+§ 'P_ListOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-list"] > @glOpen
+§ 'P_ReadOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-read"] > @grOpen
+§ 'P_FindRefOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-find-ref"] > @gfOpen
+§ 'P_PatchOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-patch"] > @gpOpen
+§ 'P_CheckOpen' ↻ [1]: 'oa.is_open'["TOOL", "go-check"] > @gcOpen
 
 // ══════════════ go-build 线 ══════════════
 § 'T_BuildClaim' : @bdOpen & 'S_Build' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-build"] > @bdOffice | 'S_Build' = 'Claimed' | 'S_Build' = 'Idle'
@@ -47,3 +59,45 @@
 § 'T_FmtExec' [t=1200, par] : 'S_Fmt' = 'Ready' → 'go.fmt'[@fmArgs] > @fmRes | 'S_Fmt' = 'Done' | 'S_Fmt' = 'Failed'
 § 'T_FmtReply' : 'S_Fmt' = 'Done' → 'oa.complete_str'[@fmOffice, @fmRes] | 'self.desc'["空闲待命", "", ""] | 'S_Fmt' = 'Idle' | 'S_Fmt' = 'Idle'
 § 'T_FmtAbort' : 'S_Fmt' = 'Failed' → 'oa.complete_str'[@fmOffice, @fmRes] | 'S_Fmt' = 'Idle' | 'S_Fmt' = 'Idle'
+
+// ══════════════ go-info 线 ══════════════
+§ 'T_InfoClaim' : @giOpen & 'S_Info' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-info"] > @giOffice | 'S_Info' = 'Claimed' | 'S_Info' = 'Idle'
+§ 'T_InfoArgs' : 'S_Info' = 'Claimed' → 'oa.get_str'[@giOffice, "args"] > @giArgs | 'self.desc'["go-info 读取中", "", ""] | 'S_Info' = 'Ready' | 'S_Info' = 'Failed'
+§ 'T_InfoExec' [t=1200, par] : 'S_Info' = 'Ready' → 'go.info'[@giArgs] > @giRes | 'S_Info' = 'Done' | 'S_Info' = 'Failed'
+§ 'T_InfoReply' : 'S_Info' = 'Done' → 'oa.complete_str'[@giOffice, @giRes] | 'self.desc'["空闲待命", "", ""] | 'S_Info' = 'Idle' | 'S_Info' = 'Idle'
+§ 'T_InfoAbort' : 'S_Info' = 'Failed' → 'oa.complete_str'[@giOffice, @giRes] | 'S_Info' = 'Idle' | 'S_Info' = 'Idle'
+
+// ══════════════ go-list 线 ══════════════
+§ 'T_ListClaim' : @glOpen & 'S_List' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-list"] > @glOffice | 'S_List' = 'Claimed' | 'S_List' = 'Idle'
+§ 'T_ListArgs' : 'S_List' = 'Claimed' → 'oa.get_str'[@glOffice, "args"] > @glArgs | 'self.desc'["go-list 列举中", "", ""] | 'S_List' = 'Ready' | 'S_List' = 'Failed'
+§ 'T_ListExec' [t=1200, par] : 'S_List' = 'Ready' → 'go.list'[@glArgs] > @glRes | 'S_List' = 'Done' | 'S_List' = 'Failed'
+§ 'T_ListReply' : 'S_List' = 'Done' → 'oa.complete_str'[@glOffice, @glRes] | 'self.desc'["空闲待命", "", ""] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
+§ 'T_ListAbort' : 'S_List' = 'Failed' → 'oa.complete_str'[@glOffice, @glRes] | 'S_List' = 'Idle' | 'S_List' = 'Idle'
+
+// ══════════════ go-read 线 ══════════════
+§ 'T_ReadClaim' : @grOpen & 'S_Read' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-read"] > @grOffice | 'S_Read' = 'Claimed' | 'S_Read' = 'Idle'
+§ 'T_ReadArgs' : 'S_Read' = 'Claimed' → 'oa.get_str'[@grOffice, "args"] > @grArgs | 'self.desc'["go-read 读取中", "", ""] | 'S_Read' = 'Ready' | 'S_Read' = 'Failed'
+§ 'T_ReadExec' [t=1200, par] : 'S_Read' = 'Ready' → 'go.read'[@grArgs] > @grRes | 'S_Read' = 'Done' | 'S_Read' = 'Failed'
+§ 'T_ReadReply' : 'S_Read' = 'Done' → 'oa.complete_str'[@grOffice, @grRes] | 'self.desc'["空闲待命", "", ""] | 'S_Read' = 'Idle' | 'S_Read' = 'Idle'
+§ 'T_ReadAbort' : 'S_Read' = 'Failed' → 'oa.complete_str'[@grOffice, @grRes] | 'S_Read' = 'Idle' | 'S_Read' = 'Idle'
+
+// ══════════════ go-find-ref 线 ══════════════
+§ 'T_FindRefClaim' : @gfOpen & 'S_FindRef' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-find-ref"] > @gfOffice | 'S_FindRef' = 'Claimed' | 'S_FindRef' = 'Idle'
+§ 'T_FindRefArgs' : 'S_FindRef' = 'Claimed' → 'oa.get_str'[@gfOffice, "args"] > @gfArgs | 'self.desc'["go-find-ref 查找中", "", ""] | 'S_FindRef' = 'Ready' | 'S_FindRef' = 'Failed'
+§ 'T_FindRefExec' [t=1200, par] : 'S_FindRef' = 'Ready' → 'go.findRef'[@gfArgs] > @gfRes | 'S_FindRef' = 'Done' | 'S_FindRef' = 'Failed'
+§ 'T_FindRefReply' : 'S_FindRef' = 'Done' → 'oa.complete_str'[@gfOffice, @gfRes] | 'self.desc'["空闲待命", "", ""] | 'S_FindRef' = 'Idle' | 'S_FindRef' = 'Idle'
+§ 'T_FindRefAbort' : 'S_FindRef' = 'Failed' → 'oa.complete_str'[@gfOffice, @gfRes] | 'S_FindRef' = 'Idle' | 'S_FindRef' = 'Idle'
+
+// ══════════════ go-patch 线 ══════════════
+§ 'T_PatchClaim' : @gpOpen & 'S_Patch' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-patch"] > @gpOffice | 'S_Patch' = 'Claimed' | 'S_Patch' = 'Idle'
+§ 'T_PatchArgs' : 'S_Patch' = 'Claimed' → 'oa.get_str'[@gpOffice, "args"] > @gpArgs | 'self.desc'["go-patch 替换中", "", ""] | 'S_Patch' = 'Ready' | 'S_Patch' = 'Failed'
+§ 'T_PatchExec' [t=1200, par] : 'S_Patch' = 'Ready' → 'go.patch'[@gpArgs] > @gpRes | 'S_Patch' = 'Done' | 'S_Patch' = 'Failed'
+§ 'T_PatchReply' : 'S_Patch' = 'Done' → 'oa.complete_str'[@gpOffice, @gpRes] | 'self.desc'["空闲待命", "", ""] | 'S_Patch' = 'Idle' | 'S_Patch' = 'Idle'
+§ 'T_PatchAbort' : 'S_Patch' = 'Failed' → 'oa.complete_str'[@gpOffice, @gpRes] | 'S_Patch' = 'Idle' | 'S_Patch' = 'Idle'
+
+// ══════════════ go-check 线 ══════════════
+§ 'T_CheckClaim' : @gcOpen & 'S_Check' = 'Idle' → 'oa.claim_next_simple'["TOOL", "go-check"] > @gcOffice | 'S_Check' = 'Claimed' | 'S_Check' = 'Idle'
+§ 'T_CheckArgs' : 'S_Check' = 'Claimed' → 'oa.get_str'[@gcOffice, "args"] > @gcArgs | 'self.desc'["go-check 检查中", "", ""] | 'S_Check' = 'Ready' | 'S_Check' = 'Failed'
+§ 'T_CheckExec' [t=1200, par] : 'S_Check' = 'Ready' → 'go.check'[@gcArgs] > @gcRes | 'S_Check' = 'Done' | 'S_Check' = 'Failed'
+§ 'T_CheckReply' : 'S_Check' = 'Done' → 'oa.complete_str'[@gcOffice, @gcRes] | 'self.desc'["空闲待命", "", ""] | 'S_Check' = 'Idle' | 'S_Check' = 'Idle'
+§ 'T_CheckAbort' : 'S_Check' = 'Failed' → 'oa.complete_str'[@gcOffice, @gcRes] | 'S_Check' = 'Idle' | 'S_Check' = 'Idle'

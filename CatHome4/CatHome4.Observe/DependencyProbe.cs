@@ -238,6 +238,7 @@ namespace CatHome4.Observe
             AddPathCommandProbe(cfg, direct, jobs, "py.python_path", LevelRequired, "Python", "--version", TtlStaticMs, now);
             AddPathCommandProbe(cfg, direct, jobs, "node.node_path", LevelRequired, "Node.js", "--version", TtlStaticMs, now);
             AddPathCommandProbe(cfg, direct, jobs, "go.path", LevelOptional, "Go 工具链", "version", TtlStaticMs, now);
+            AddPathCommandProbe(cfg, direct, jobs, "go.cc", LevelOptional, "C 编译器（gcc）", "--version", TtlStaticMs, now);
             AddPathFileVersionProbe(cfg, direct, jobs, "browser.kernel_path", LevelRequired, "浏览器内核", TtlStaticMs, now);
             // [段3] 语音合成（云端 TTS）——配置完整性（不探活：真合成计费且耗时，可用性归调用期报错）
             CollectTts(cfg, direct, now);

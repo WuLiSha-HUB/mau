@@ -187,7 +187,14 @@ var TOOL_SKELETONS = {
     'go-build': 'diagnostics',
     'go-test': 'diagnostics',
     'go-vet': 'diagnostics',
-    'go-fmt': 'diagnostics'
+    'go-fmt': 'diagnostics',
+    // 读写面六件（GoCat·读写面）
+    'go-info': 'json',
+    'go-list': 'listing',
+    'go-read': 'lines',
+    'go-find-ref': 'matches',
+    'go-patch': 'text',
+    'go-check': 'diagnostics'
 };
 
 // ── 骨架图标 / 中文名（与骨架一一对应）──────────────────────

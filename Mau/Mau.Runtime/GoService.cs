@@ -247,6 +247,17 @@ namespace Mau.Runtime
                 workDir = dirRaw;
             }
             string args = "--go \"" + goPath + "\"";
+            ConfigStore? ccCfg;
+            DataBox.TryResolve<ConfigStore>(out ccCfg);
+            string cc = "";
+            if (ccCfg != null)
+            {
+                cc = ccCfg.Get("go.cc", "");
+            }
+            if (cc.Length > 0)
+            {
+                args = args + " --cc \"" + cc + "\"";
+            }
             StdioServiceHost server = new StdioServiceHost(ServiceName, exe, "", workDir, ParseTimeout(), args, "",
                 "", "GO", LogTag, MaxLaunchFailures);
             server.JobHandle = _jobHandle;

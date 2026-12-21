@@ -26,7 +26,7 @@ namespace Mau.Bricks
         public static bool Test(string argsJson, out string result)
         {
             result = "";
-            string badArgs = JsonArgs.Validate(argsJson, "dir filter count1 verbose args", "dir", "", "");
+            string badArgs = JsonArgs.Validate(argsJson, "dir filter count1 verbose race args", "dir", "", "");
             if (badArgs.Length > 0)
             {
                 result = badArgs;
@@ -36,8 +36,9 @@ namespace Mau.Bricks
             string filter = JsonArgs.Get(argsJson, "filter");
             string count1 = JsonArgs.Get(argsJson, "count1");
             string verbose = JsonArgs.Get(argsJson, "verbose");
+            string race = JsonArgs.Get(argsJson, "race");
             string args = JsonArgs.Get(argsJson, "args");
-            if (dir == "§PARSE_FAIL§" || filter == "§PARSE_FAIL§" || count1 == "§PARSE_FAIL§" || verbose == "§PARSE_FAIL§" || args == "§PARSE_FAIL§")
+            if (dir == "§PARSE_FAIL§" || filter == "§PARSE_FAIL§" || count1 == "§PARSE_FAIL§" || verbose == "§PARSE_FAIL§" || race == "§PARSE_FAIL§" || args == "§PARSE_FAIL§")
             {
                 result = "ERR|GO_BAD_ARGS|工具参数 JSON 解析失败";
                 return false;
@@ -51,8 +52,10 @@ namespace Mau.Bricks
             }
             bool count1Flag = string.Equals(count1, "true", StringComparison.OrdinalIgnoreCase);
             bool verboseFlag = string.Equals(verbose, "true", StringComparison.OrdinalIgnoreCase);
+            bool raceFlag = string.Equals(race, "true", StringComparison.OrdinalIgnoreCase);
             string payload = "{\"op\":\"test\",\"dir\":" + JsonUtil.Str(absDir) + ",\"filter\":" + JsonUtil.Str(filter)
                 + ",\"count1\":" + (count1Flag ? "true" : "false") + ",\"verbose\":" + (verboseFlag ? "true" : "false")
+                + ",\"race\":" + (raceFlag ? "true" : "false")
                 + ",\"args\":" + JsonUtil.Str(args) + "}";
             return Invoke(payload, out result);
         }
@@ -139,4 +142,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:F66800BD600ACBB1FA6BEDFE92FE94CAA6AE32DAEAF8107E85DD3C3DA9ED11B8
+// #MAU_CHECKSUM:SHA256:9A0E4AED50CCC94FFFAB8F12358F8185519A98884A5AC22DF4E6E46D6E0D634E

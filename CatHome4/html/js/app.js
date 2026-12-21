@@ -642,6 +642,7 @@ var CONFIG_ITEMS = [
     { k: 'go.service.exe', d: 'Gotools 常驻服务 exe 路径（受控根寻址 mau:tools/go/bin/gotools-service.exe，或全路径）', e: '空=服务未配置 → Go 服务不可用' },
     { k: 'go.service.timeout_ms', d: 'Gotools 服务单次调用超时毫秒（1000..120000，含冷启动）', e: '空=120000' },
     { k: 'go.service.follow', d: 'Gotools 服务随宿主启动拉起（改后需重启宿主）', e: '空=false（首次调用时按需拉起）', c: 'sel', o: [{ v: 'true', t: 'true' }, { v: 'false', t: 'false' }] },
+    { k: 'go.cc', d: 'C 编译器路径（gcc.exe 全路径；-race 需要 cgo 链接，例：C:/Users/ASUS/Desktop/MauTest/WorkSpace/mingw64/bin/gcc.exe）', e: '空=回落 go env CC；解析不到可执行 → ERR|GO_CC_MISSING' },
     { k: 'auth.console_hash', d: 'Console 口令哈希（PBKDF2-SHA256 编码串——仅由登录层写入；手工改坏会登录失败）', e: '空=未设置 → console 免认证' }
 ];
 function loadConfig() {

@@ -58,7 +58,7 @@ namespace CH4
             "host-flows", "info", "time", "random", "pack", "Note",
             "group-info", "group-inbox", "group-catinfo", "group-catcfg-get",
             "ts-check", "ts-list", "ts-read", "ts-find-ref", "ts-info", "ts-lint",
-            "go-vet"
+            "go-vet", "go-info", "go-list", "go-read", "go-find-ref", "go-check"
         };
 
         /// <summary>写入档清单（1）——改文件 / 改配置 / 改仓库产物 / 写组消息流（post / delegate）与组内每猫配置</summary>
@@ -86,7 +86,7 @@ namespace CH4
             "cs-patch", "cs-member", "cs-comment", "cs-format", "cs-build", "cs-test",
             "browser-headful",
             "ts-patch", "ts-test", "ts-format", "group-newsession",
-            "go-build", "go-test", "go-fmt"
+            "go-build", "go-test", "go-fmt", "go-patch"
         };
 
         /// <summary>构建 / 执行 / 部署档清单（3）——外部通道执行、宿主动作</summary>

@@ -45,6 +45,13 @@ type request struct {
 	Verbose   bool   `json:"verbose"`
 	Mode      string `json:"mode"`
 	TimeoutMs int    `json:"timeout_ms"`
+	Race      bool   `json:"race"`
+	File      string `json:"file"`
+	Symbol    string `json:"symbol"`
+	Kind      string `json:"kind"`
+	Body      string `json:"body"`
+	Old       string `json:"old"`
+	New       string `json:"new"`
 }
 
 // reply 回执——成功形态固定键序：ok / tool / dir / exit / timeout / stdout / stderr /
@@ -115,8 +122,12 @@ func writeReply(v interface{}) {
 }
 
 // main 启动自检 → ready 握手 → 协议主循环。
+// ccPath C 编译器路径（启动参数 --cc 注入；空 = 回落 go env CC）。
+var ccPath = ""
+
 func main() {
 	goPath := parseGoFlag(os.Args[1:])
+	ccPath = parseFlagValue(os.Args[1:], "--cc")
 	if goPath == "" {
 		fmt.Fprintln(os.Stderr, "[gotools] 缺少启动参数 --go <go.exe 全路径>")
 		os.Exit(2)
@@ -160,6 +171,16 @@ func parseGoFlag(args []string) string {
 	return ""
 }
 
+// parseFlagValue 解析启动参数指定旗标的值（无则空串）。
+func parseFlagValue(args []string, flag string) string {
+	for i := 0; i < len(args); i++ {
+		if args[i] == flag && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
 // handleLine 处理一行请求——返回 true 表示退出主循环。
 func handleLine(text string, goPath string) bool {
 	var req request
@@ -175,6 +196,10 @@ func handleLine(text string, goPath string) bool {
 		writeReply(reply{ID: req.ID, OK: true, Op: "quit"})
 		return true
 	case "info", "version":
+		if req.Op == "info" && req.Dir != "" {
+			writeReply(goInfoOp(req, goPath))
+			return false
+		}
 		version, _ := readGoVersion(goPath)
 		writeReply(infoReply{
 			ID:             req.ID,
@@ -189,6 +214,21 @@ func handleLine(text string, goPath string) bool {
 		return false
 	case "build", "test", "vet", "fmt":
 		writeReply(runOp(req, goPath))
+		return false
+	case "check":
+		writeReply(goCheckOp(req))
+		return false
+	case "list":
+		writeReply(goListOp(req))
+		return false
+	case "read":
+		writeReply(goReadOp(req))
+		return false
+	case "findRef":
+		writeReply(goFindRefOp(req))
+		return false
+	case "patch":
+		writeReply(goPatchOp(req))
 		return false
 	}
 	writeReply(reply{ID: req.ID, OK: false, Error: "GO_OP_UNKNOWN", Message: "未知操作: " + req.Op})
@@ -242,7 +282,15 @@ func runTest(req request, goPath string, timeoutMs int) reply {
 	if !isDir(req.Dir) {
 		return errReply(req.ID, "GO_BAD_DIR", "dir 不存在或不是目录: "+req.Dir)
 	}
+	if req.Race {
+		if _, ccErr := resolveCC(goPath); ccErr != "" {
+			return errReply(req.ID, "GO_CC_MISSING", ccErr)
+		}
+	}
 	args := []string{"test"}
+	if req.Race {
+		args = append(args, "-race")
+	}
 	if req.Count1 {
 		args = append(args, "-count=1")
 	}
@@ -320,7 +368,11 @@ func runAndReply(req request, toolName string, bin string, args []string, timeou
 	if dir == "" {
 		dir = filepath.Dir(bin)
 	}
-	res := runProcess(bin, args, dir, timeoutMs)
+	raceCc := ""
+	if toolName == "go-test" && req.Race {
+		raceCc, _ = resolveCC(bin)
+	}
+	res := runProcess(bin, args, dir, timeoutMs, raceCc)
 	if res.StartFailed {
 		return errReply(req.ID, "GO_LAUNCH", "子进程启动失败: "+res.RawStderr)
 	}
@@ -353,7 +405,8 @@ func errReply(id string, code string, message string) reply {
 }
 
 // runProcess 起子进程——双流采集 + 超时杀进程树 + 截断。
-func runProcess(bin string, args []string, dir string, timeoutMs int) execResult {
+// raceCc 非空 = race 路径：CGO_ENABLED=1 + CC=<raceCc>（其余调用固定 CGO_ENABLED=0）。
+func runProcess(bin string, args []string, dir string, timeoutMs int, raceCc string) execResult {
 	res := execResult{}
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
@@ -361,7 +414,11 @@ func runProcess(bin string, args []string, dir string, timeoutMs int) execResult
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if raceCc != "" {
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=1", "CC="+raceCc)
+	} else {
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	}
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf

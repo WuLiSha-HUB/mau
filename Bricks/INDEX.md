@@ -33,6 +33,12 @@
 | BRIK-GO-002 | go.test | GO | GO/BRIK-GO-002_go.test.cs | 无 | active |  |
 | BRIK-GO-003 | go.vet | GO | GO/BRIK-GO-003_go.vet.cs | 无 | active |  |
 | BRIK-GO-004 | go.fmt | GO | GO/BRIK-GO-004_go.fmt.cs | 无 | active |  |
+| BRIK-GO-005 | go.info | GO | GO/BRIK-GO-005_go.info.cs | 无 | active |  |
+| BRIK-GO-006 | go.list | GO | GO/BRIK-GO-006_go.list.cs | 无 | active |  |
+| BRIK-GO-007 | go.read | GO | GO/BRIK-GO-007_go.read.cs | 无 | active |  |
+| BRIK-GO-008 | go.findRef | GO | GO/BRIK-GO-008_go.findRef.cs | 无 | active |  |
+| BRIK-GO-009 | go.patch | GO | GO/BRIK-GO-009_go.patch.cs | 无 | active |  |
+| BRIK-GO-010 | go.check | GO | GO/BRIK-GO-010_go.check.cs | 无 | active |  |
 | BRIK-GROUP-001 | group.info | GROUP | GROUP/BRIK-GROUP-001_group.info.cs | 无 | active |  |
 | BRIK-GROUP-002 | group.inbox | GROUP | GROUP/BRIK-GROUP-002_group.inbox.cs | 无 | active |  |
 | BRIK-GROUP-003 | group.say | GROUP | GROUP/BRIK-GROUP-003_group.say.cs | 无 | active |  |
