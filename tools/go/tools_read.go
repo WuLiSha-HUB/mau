@@ -448,6 +448,9 @@ func goFindRefOp(req request) readReply {
 			return true
 		})
 	}
+	if total == 0 {
+		return readErr(req.ID, "go-find-ref", "GO_SYMBOL_NOT_FOUND", "符号不存在: "+req.Symbol)
+	}
 	return readReply{ID: req.ID, OK: true, Tool: "go-find-ref", Path: dir, Text: strings.Join(out, "\n"), Count: total}
 }
 
