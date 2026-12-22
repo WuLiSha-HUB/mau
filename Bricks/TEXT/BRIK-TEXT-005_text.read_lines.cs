@@ -87,8 +87,13 @@ namespace Mau.Bricks
                     }
                 }
                 // 结构化返回体（design-ch4-tools 附录 · A214）——首行 JSON 头（target/items）+ 正文摘要行
-                result = MetaHead("text-read_lines", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + body;
+                result = MetaHead("text-read_lines", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + TrimResult(body, 20000, start);
                 return true;
+            }
+            catch (BinaryFileException ex)
+            {
+                result = "ERR|BINARY_FILE|" + ex.Message;
+                return false;
             }
             catch (Exception ex)
             {
@@ -119,6 +124,35 @@ namespace Mau.Bricks
             }
             return JsonSerializer.Serialize(head);
         }
+        /// <summary>
+        /// 结果截断——超长文本保留头部 + 截断提示（含截断所在行号——上下文防爆）
+        /// </summary>
+        /// <param name="text">原文（带行号文本）</param>
+        /// <param name="max">上限字符数</param>
+        /// <param name="firstLine">原文首行对应的文件行号（start）</param>
+        /// <returns>截断文本</returns>
+        private static string TrimResult(string text, int max, int firstLine)
+        {
+            if (text == null || text.Length <= max)
+            {
+                return text ?? "";
+            }
+            string head = text.Substring(0, max);
+            int nl = 0;
+            for (int i = 0; i < head.Length; i = i + 1)
+            {
+                if (head[i] == '\n')
+                {
+                    nl = nl + 1;
+                }
+            }
+            string note = "截断于 line " + firstLine.ToString();
+            if (nl > 0)
+            {
+                note = "已完整读取 line " + firstLine.ToString() + "-" + (firstLine + nl - 1).ToString() + "，截断于 line " + (firstLine + nl).ToString();
+            }
+            return head + "\n…[截断: 共 " + text.Length.ToString() + " 字符，仅保留前 " + max.ToString() + " 字符——" + note + "；缩小 start/end 区间续读]";
+        }
     }
 }
-// #MAU_CHECKSUM:SHA256:6AB7A0E91B435C543564B7301CF4570EEE7CAE6904615C8F5AEA1A81D60B5BAC
+// #MAU_CHECKSUM:SHA256:62DF7B5D2FEA0C5F95F1F657D939A1D56096CF387B612AB31B2DC2CB36CF8F48

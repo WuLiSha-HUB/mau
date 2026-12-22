@@ -108,6 +108,15 @@ namespace Mau.Bricks
                     return false;
                 }
                 string body = unified.Substring(start, end - start);
+                // [段0] 截断提示行号基准——body 起始处对应的文件行号（1 起）
+                int firstLine = 1;
+                for (int i = 0; i < start; i = i + 1)
+                {
+                    if (unified[i] == '\n')
+                    {
+                        firstLine = firstLine + 1;
+                    }
+                }
                 // [段1] 实际行数——以换行结尾不额外算空行（与 text-read_lines 同口径）
                 int lines = 0;
                 for (int i = 0; i < body.Length; i = i + 1)
@@ -122,8 +131,13 @@ namespace Mau.Bricks
                     lines = lines + 1;
                 }
                 // 结构化返回体（design-ch4-tools 附录 · A214）——首行 JSON 头（target/items）+ 正文摘要行
-                result = MetaHead("text-read_between", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + body;
+                result = MetaHead("text-read_between", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + TrimResult(body, 20000, firstLine);
                 return true;
+            }
+            catch (BinaryFileException ex)
+            {
+                result = "ERR|BINARY_FILE|" + ex.Message;
+                return false;
             }
             catch (Exception ex)
             {
@@ -155,6 +169,36 @@ namespace Mau.Bricks
             }
             return JsonSerializer.Serialize(head);
         }
+
+        /// <summary>
+        /// 结果截断——超长文本保留头部 + 截断提示（含截断所在行号——上下文防爆）
+        /// </summary>
+        /// <param name="text">原文（区间内容）</param>
+        /// <param name="max">上限字符数</param>
+        /// <param name="firstLine">原文首行对应的文件行号（1 起）</param>
+        /// <returns>截断文本</returns>
+        private static string TrimResult(string text, int max, int firstLine)
+        {
+            if (text == null || text.Length <= max)
+            {
+                return text ?? "";
+            }
+            string head = text.Substring(0, max);
+            int nl = 0;
+            for (int i = 0; i < head.Length; i = i + 1)
+            {
+                if (head[i] == '\n')
+                {
+                    nl = nl + 1;
+                }
+            }
+            string note = "截断于 line " + firstLine.ToString();
+            if (nl > 0)
+            {
+                note = "已完整读取 line " + firstLine.ToString() + "-" + (firstLine + nl - 1).ToString() + "，截断于 line " + (firstLine + nl).ToString();
+            }
+            return head + "\n…[截断: 共 " + text.Length.ToString() + " 字符，仅保留前 " + max.ToString() + " 字符——" + note + "；缩窄锚点区间续读]";
+        }
     }
 }
-// #MAU_CHECKSUM:SHA256:500FD10F9662B502F35B66F194C40E329725B8B11BD31A9054705A082587DC3E
+// #MAU_CHECKSUM:SHA256:AC6D8B9962F8CD00784447E0479F9D29D45E492424BF9B8D93C3043E6336D13C

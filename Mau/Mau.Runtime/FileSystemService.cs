@@ -167,6 +167,7 @@ namespace Mau.Runtime
             string resolved = Resolve(path, false);
             byte[] raw = ReadAllBytesShared(resolved);
             System.Text.Encoding enc = TextFileCodec.DetectReadEncoding(path, raw);
+            EnsureNotBinary(raw, enc, path);
             // 去掉 BOM 头避免首字符 \uFEFF 混入（UTF8Encoding(true) 解码会吞掉 BOM 自身）
             int offset = (enc is UTF8Encoding utf8 && utf8.GetPreamble().Length > 0 && raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) ? 3 : 0;
             return enc.GetString(raw, offset, raw.Length - offset);
@@ -336,6 +337,7 @@ namespace Mau.Runtime
             string resolved = Resolve(path, false);
             byte[] raw = ReadAllBytesShared(resolved);
             System.Text.Encoding enc = TextFileCodec.DetectReadEncoding(path, raw);
+            EnsureNotBinary(raw, enc, path);
             int bom = (enc is UTF8Encoding u && u.GetPreamble().Length > 0 && raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) ? 3 : 0;
             string content = enc.GetString(raw, bom, raw.Length - bom);
             string[] lines = content.Replace("\r\n", "\n").Split('\n');
@@ -378,6 +380,32 @@ namespace Mau.Runtime
             }
 
             return builder.ToString();
+        }
+        /// <summary>
+        /// 二进制门——文本解码前按 NUL 字节判定：文本编码（UTF-8 / GBK）不含 0x00；UTF-16 / UTF-32 的 ASCII 字符天然带 NUL，按编码豁免。
+        /// </summary>
+        /// <param name="raw">文件原始字节</param>
+        /// <param name="enc">探测出的读取编码</param>
+        /// <param name="path">用户路径（错误消息用）</param>
+        private static void EnsureNotBinary(byte[] raw, System.Text.Encoding enc, string path)
+        {
+            if (enc is UnicodeEncoding || enc is UTF32Encoding)
+            {
+                return;
+            }
+            int nul = 0;
+            for (int i = 0; i < raw.Length; i = i + 1)
+            {
+                if (raw[i] == 0)
+                {
+                    nul = nul + 1;
+                }
+            }
+            if (nul > 0)
+            {
+                long percent = raw.Length == 0 ? 0 : ((long)nul * 100) / raw.Length;
+                throw new BinaryFileException("文件疑似二进制，拒绝按文本读取（NUL 字节 " + nul.ToString() + " / " + raw.Length.ToString() + "，占 " + percent.ToString() + "%）: " + path);
+            }
         }
         /// <summary>
         /// <summary>忽略目录名单——递归遍历时跳过（.git/bin/obj 等版本控制/编译产物；精确匹配目录名忽略大小写；显式以忽略名为根的查询不受影响——Q4 2026-09-08）</summary>

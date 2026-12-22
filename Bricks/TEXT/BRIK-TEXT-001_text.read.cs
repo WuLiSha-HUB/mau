@@ -76,6 +76,11 @@ namespace Mau.Bricks
                 result = MetaHead("text-read", true, path, lines) + "\n" + path + " | " + lines.ToString() + " 行" + "\n" + TrimResult(content, 20000);
                 return true;
             }
+            catch (BinaryFileException ex)
+            {
+                result = "ERR|BINARY_FILE|" + ex.Message;
+                return false;
+            }
             catch (Exception ex)
             {
                 result = "ERR|" + ex.GetType().Name + "|" + ex.Message;
@@ -106,7 +111,7 @@ namespace Mau.Bricks
             return JsonSerializer.Serialize(head);
         }
         /// <summary>
-        /// 结果截断——超长文本保留头部 + 截断提示（上下文防爆）
+        /// 结果截断——超长文本保留头部 + 截断提示（含截断所在行号——上下文防爆）
         /// </summary>
         /// <param name="text">原文</param>
         /// <param name="max">上限字符数</param>
@@ -117,8 +122,22 @@ namespace Mau.Bricks
             {
                 return text ?? "";
             }
-            return text.Substring(0, max) + "\n…[截断: 共 " + text.Length.ToString() + " 字符，仅保留前 " + max.ToString() + "]";
+            string head = text.Substring(0, max);
+            int nl = 0;
+            for (int i = 0; i < head.Length; i = i + 1)
+            {
+                if (head[i] == '\n')
+                {
+                    nl = nl + 1;
+                }
+            }
+            string note = "截断于 line 1";
+            if (nl > 0)
+            {
+                note = "已完整读取 line 1-" + nl.ToString() + "，截断于 line " + (nl + 1).ToString();
+            }
+            return head + "\n…[截断: 共 " + text.Length.ToString() + " 字符，仅保留前 " + max.ToString() + " 字符——" + note + "；续读用 text-read_lines]";
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:63F2074B0E1674C113C4019C1DAC8C83BC80F04BF644A503FE2372DD8BD398F9
+// #MAU_CHECKSUM:SHA256:A0F5FC94B0AE2CFED63D97C1FCDF67D18ED2D4032CDF8AA70C9A33A260270B3A

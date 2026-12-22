@@ -66,18 +66,21 @@ namespace Mau.Providers
         private const int MaxRetries = 3;
 
         /// <summary>
-        /// 重试退避延迟——递增（500ms × (attempt+1)，上限 2s）——限流场景留喘息
+        /// 重试退避延迟——固定三档（A471）：第 1 次 1s / 第 2 次 10s / 第 3 次 60s
         /// </summary>
         /// <param name="attempt">已尝试次数（0 起）</param>
         /// <returns>延迟毫秒数</returns>
-        private static int RetryDelayMs(int attempt)
+        internal static int RetryDelayMs(int attempt)
         {
-            int ms = 500 * (attempt + 1);
-            if (ms > 2000)
+            if (attempt <= 0)
             {
-                ms = 2000;
+                return 1000;
             }
-            return ms;
+            if (attempt == 1)
+            {
+                return 10000;
+            }
+            return 60000;
         }
 
         /// <summary>
