@@ -402,6 +402,56 @@ namespace Mau.Runtime.Tests
             }
         }
 
+        /// <summary>端点单次输出上限 maxOutputToken 落盘往返——Save 后新 Store 读回同值。</summary>
+        [Fact]
+        public void Store_MaxOutputToken_RoundTrips()
+        {
+            string settingsRoot;
+            string secretsRoot;
+            CH_LlmApiConfigStore store = NewStore(out settingsRoot, out secretsRoot);
+            try
+            {
+                CH_LlmApiConfig config = MakeConfig(Guid.NewGuid(), "OutputCap",
+                    "https://output.example/v1");
+                config.MaxOutputToken = 32768;
+                store.Save(config, "");
+                CH_LlmApiConfigStore reopened = new CH_LlmApiConfigStore(
+                    settingsRoot, secretsRoot);
+                CH_LlmApiConfig[] all = reopened.GetAll();
+                Assert.Single(all);
+                Assert.Equal(32768, all[0].MaxOutputToken);
+            }
+            finally
+            {
+                CleanDir(settingsRoot);
+                CleanDir(secretsRoot);
+            }
+        }
+        /// <summary>端点单次输出上限为负——Save 拒绝（不静默归零）。</summary>
+        [Fact]
+        public void Store_MaxOutputToken_NegativeRejected()
+        {
+            string settingsRoot;
+            string secretsRoot;
+            CH_LlmApiConfigStore store = NewStore(out settingsRoot, out secretsRoot);
+            try
+            {
+                CH_LlmApiConfig config = MakeConfig(Guid.NewGuid(), "BadOutputCap",
+                    "https://bad-output.example/v1");
+                config.MaxOutputToken = -1;
+                Assert.Throws<InvalidDataException>(delegate
+                {
+                    store.Save(config, "");
+                });
+                Assert.Empty(store.GetAll());
+            }
+            finally
+            {
+                CleanDir(settingsRoot);
+                CleanDir(secretsRoot);
+            }
+        }
+
         /// <summary>建立字段完整的测试配置。</summary>
         /// <param name="id">稳定身份</param>
         /// <param name="name">显示名</param>

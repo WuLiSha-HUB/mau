@@ -54,6 +54,8 @@ namespace Mau.Runtime
 
             // [段1a] 任务登记——并发上限前置校验（超限拒绝，进不了表）
             PyJob job = new PyJob();
+            List<string> sameCwdJobs = new List<string>();
+            string sameCwdWarn = "";
             lock (_gate)
             {
                 if (_disposed)
@@ -66,6 +68,10 @@ namespace Mau.Runtime
                     if (!_jobs[i].Finished)
                     {
                         running = running + 1;
+                        if (workDir.Length > 0 && string.Equals(_jobs[i].Cwd, workDir, StringComparison.OrdinalIgnoreCase))
+                        {
+                            sameCwdJobs.Add(_jobs[i].Id);
+                        }
                     }
                 }
                 if (running >= MaxRunningJobs)
@@ -80,6 +86,12 @@ namespace Mau.Runtime
                 job.StartedAtMs = Environment.TickCount64;
                 _jobs.Add(job);
                 TrimFinishedLocked();
+            }
+
+            if (sameCwdJobs.Count > 0)
+            {
+                sameCwdWarn = "同 cwd 已有运行中任务 " + string.Join("、", sameCwdJobs) + "——脚本自有缓存或产物可能撞，建议分 cwd 或串行该批";
+                LogStore.Add("PyService", 2, sameCwdWarn, "SYS");
             }
 
             // [段1b] 命令行组装——脚本路径加引号（含空格路径）；args 原样追加（调用方负责自洽）
@@ -101,6 +113,15 @@ namespace Mau.Runtime
             if (workDir.Length > 0 && Directory.Exists(workDir))
             {
                 psi.WorkingDirectory = workDir;
+            }
+
+            // [段1b-2] 缓存隔离（A477）——pycache 与 tmp 落服务级缓存根，同内容 hash 任务不撞
+            if (_cacheRoot.Length > 0)
+            {
+                psi.Environment["PYTHONPYCACHEPREFIX"] = _cacheRoot;
+                psi.Environment["TMP"] = _cacheRoot;
+                psi.Environment["TEMP"] = _cacheRoot;
+                psi.Environment["XDG_CACHE_HOME"] = _cacheRoot;
             }
 
             // [段1c] 启动——失败回退任务登记（不留在表里）
@@ -146,6 +167,11 @@ namespace Mau.Runtime
             payload["state"] = "running";
             payload["startedAt"] = job.StartedAtMs;
             payload["timeoutMs"] = DefaultTimeoutMs;
+            payload["cacheDir"] = _cacheRoot;
+            if (sameCwdWarn.Length > 0)
+            {
+                payload["warn"] = sameCwdWarn;
+            }
             return JsonUtil.Serialize(payload);
         }
 

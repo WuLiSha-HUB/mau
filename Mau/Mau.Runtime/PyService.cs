@@ -54,6 +54,9 @@ namespace Mau.Runtime
         /// <summary>释放标志</summary>
         private bool _disposed;
 
+        /// <summary>执行缓存根（A477）——py 服务脚本同目录的 pyrun_cache；空=隔离未启用（构造时出声）</summary>
+        private readonly string _cacheRoot;
+
         /// <summary>
         /// 异步任务实体——进程句柄归本表持有（Dispose 时统一终止）。
         /// </summary>
@@ -145,6 +148,7 @@ namespace Mau.Runtime
             }
             _roots = writable.ToArray();
             _entries = writableEntries.ToArray();
+            _cacheRoot = InitCacheRoot();
             AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
             _jobHandle = EnsureJob();
         }
@@ -248,6 +252,7 @@ namespace Mau.Runtime
                     LogStore.Add("PyService", 2, "任务终止异常（" + toKill[i].Id + "）: " + ex.Message, "SYS");
                 }
             }
+            RemoveCacheRoot();
         }
 
         /// <summary>
@@ -264,6 +269,91 @@ namespace Mau.Runtime
             catch (Exception ex)
             {
                 LogStore.Add("PyService", 3, "退出清理异常: " + ex.Message, "SYS");
+            }
+        }
+
+        // [段6] 执行缓存根（A477）——py-run-async 子进程的 pycache / tmp 落在服务脚本同目录的 pyrun_cache
+        /// <summary>
+        /// 初始化执行缓存根——服务启动时建：残留目录先删后建（异常退出残留一并清掉）；失败出声并降级为不启用。
+        /// </summary>
+        /// <returns>缓存根全路径；空串=未启用</returns>
+        private string InitCacheRoot()
+        {
+            string root = ResolveCacheRoot();
+            if (root.Length == 0)
+            {
+                return "";
+            }
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    LogStore.Add("PyService", 1, "执行缓存目录残留已清理重建：" + root, "SYS");
+                    Directory.Delete(root, true);
+                }
+                Directory.CreateDirectory(root);
+                return root;
+            }
+            catch (Exception ex)
+            {
+                LogStore.Add("PyService", 2, "执行缓存目录初始化失败（隔离未启用）：" + root + " —— " + ex.Message, "SYS");
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// 解析执行缓存根——py 服务脚本（py.service.pytools.script）同目录 → 回落 mau 根 tools/py → 全无则出声。
+        /// </summary>
+        /// <returns>缓存根全路径；空串=未启用</returns>
+        private string ResolveCacheRoot()
+        {
+            string scriptDir = "";
+            ConfigStore? cfg;
+            DataBox.TryResolve<ConfigStore>(out cfg);
+            string script = cfg == null ? "" : cfg.Get("py.service.pytools.script", "");
+            if (script.Length > 0)
+            {
+                RootResolveResult rr = RootPathResolver.Expand(script, _entries, Environment.CurrentDirectory);
+                if (rr.Ok)
+                {
+                    scriptDir = Path.GetDirectoryName(rr.FullPath) ?? "";
+                }
+            }
+            if (scriptDir.Length == 0 || !Directory.Exists(scriptDir))
+            {
+                string? mauRoot;
+                if (_rootIndex.TryGetValue("mau", out mauRoot))
+                {
+                    scriptDir = Path.Combine(mauRoot, "tools", "py");
+                }
+            }
+            if (scriptDir.Length == 0 || !Directory.Exists(scriptDir))
+            {
+                LogStore.Add("PyService", 2, "未找到 py 服务脚本目录——执行缓存隔离未启用（py-run-async 回执 cacheDir 为空）", "SYS");
+                return "";
+            }
+            return Path.Combine(scriptDir, "pyrun_cache");
+        }
+
+        /// <summary>
+        /// 销毁执行缓存根——服务结束（Dispose）时删除；失败出声（下次启动的残留清理兜底）。
+        /// </summary>
+        private void RemoveCacheRoot()
+        {
+            if (_cacheRoot.Length == 0)
+            {
+                return;
+            }
+            try
+            {
+                if (Directory.Exists(_cacheRoot))
+                {
+                    Directory.Delete(_cacheRoot, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogStore.Add("PyService", 2, "执行缓存目录删除失败（下次启动清理）：" + _cacheRoot + " —— " + ex.Message, "SYS");
             }
         }
 

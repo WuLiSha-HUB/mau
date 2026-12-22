@@ -56,11 +56,6 @@ namespace Mau.Providers
         private const int DefaultMaxTokens = 131072;
 
         /// <summary>
-        /// 输出上限合法上界——取本端点实测可接受上限 131072；超界回落默认
-        /// </summary>
-        private const int MaxMaxTokens = 131072;
-
-        /// <summary>
         /// 非法 max_tokens 已告警标记——避免每请求刷屏（静态：配置非法时进程内只告警一次）
         /// </summary>
         private static bool _maxTokensWarned;
@@ -424,25 +419,23 @@ namespace Mau.Providers
             return "high";
         }
 
-        /// <summary>
-        /// 实时读取单次输出上限——全局配置 llm.max_tokens → MAU_LLM_MAX_TOKENS → 默认 131072。
-        /// 显式传入动机：不带 max_tokens 时上游按自家默认截断（实测 Foldin 默认 1024，回复正文与工具参数被切断）。
-        /// </summary>
-        /// <returns>max_tokens（有效区间 1..131072；空/非法回落默认，非法值进程内告警一次）</returns>
+        /// <summary>实时读取单次输出上限——端点池 MaxOutputToken → 全局配置 llm.max_tokens → 默认 131072。
+        /// 显式传入动机：不带 max_tokens 时上游按自家默认截断（实测 Foldin 默认 1024，回复正文与工具参数被切断）。</summary>
+        /// <returns>max_tokens（正整数；端点未设置=0 → 逐级回落；非法值进程内告警一次并回落默认）</returns>
         private int GetMaxTokens()
         {
+            if (_apiStore != null)
+            {
+                CH_LlmApiConfig? config = ResolveTarget();
+                if (config != null && config.MaxOutputToken > 0)
+                {
+                    return config.MaxOutputToken;
+                }
+            }
             string value = "";
             if (_globalConfig != null)
             {
                 value = _globalConfig.Get("llm.max_tokens", "");
-            }
-            if (value.Length == 0)
-            {
-                string? env = Environment.GetEnvironmentVariable("MAU_LLM_MAX_TOKENS");
-                if (!string.IsNullOrEmpty(env))
-                {
-                    value = env;
-                }
             }
             string norm = value.Trim();
             if (norm.Length == 0)
@@ -450,7 +443,7 @@ namespace Mau.Providers
                 return DefaultMaxTokens;
             }
             int parsed;
-            if (int.TryParse(norm, out parsed) && parsed > 0 && parsed <= MaxMaxTokens)
+            if (int.TryParse(norm, out parsed) && parsed > 0)
             {
                 return parsed;
             }

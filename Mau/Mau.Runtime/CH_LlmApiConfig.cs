@@ -27,6 +27,10 @@ namespace Mau.Runtime
         /// </summary>
         public int MaxToken;
         /// <summary>
+        /// 单次输出上限（请求体 max_tokens）——0=未设置（消费侧回落全局 llm.max_tokens → 默认 131072）。
+        /// </summary>
+        public int MaxOutputToken;
+        /// <summary>
         /// 默认端点标记——true=未显式指定 API 的消费面（QuickCat 语料面）固定走此配置。
         /// </summary>
         public bool IsDefault;
@@ -40,6 +44,7 @@ namespace Mau.Runtime
             Endpoint = "";
             DefaultModel = "";
             MaxToken = 0;
+            MaxOutputToken = 0;
         }
     }
 }

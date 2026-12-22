@@ -283,6 +283,10 @@ namespace Mau.Runtime
             {
                 throw new InvalidDataException("LLM API maxToken is invalid.");
             }
+            if (config.MaxOutputToken < 0)
+            {
+                throw new InvalidDataException("LLM API maxOutputToken is invalid.");
+            }
         }
 
         /// <summary>读取秘密 cfg 并过滤全部键值。</summary>
@@ -411,6 +415,7 @@ namespace Mau.Runtime
             result.Endpoint = source.Endpoint;
             result.DefaultModel = source.DefaultModel;
             result.MaxToken = source.MaxToken;
+            result.MaxOutputToken = source.MaxOutputToken;
             result.IsDefault = source.IsDefault;
             return result;
         }

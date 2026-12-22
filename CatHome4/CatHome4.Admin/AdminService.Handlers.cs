@@ -134,6 +134,7 @@ namespace CatHome4.Admin
                         endpoint = c.Endpoint,
                         defaultModel = c.DefaultModel,
                         maxToken = c.MaxToken,
+                        maxOutputToken = c.MaxOutputToken,
                         isDefault = c.IsDefault,
                         apiKey = keyShown,
                         hasKey = key.Length > 0
@@ -148,7 +149,7 @@ namespace CatHome4.Admin
             return Results.Json(resp);
         }
 
-        /// <summary>LLM API 池新建——POST /api/v1/llm-apis（body: displayName/apiType/endpoint/defaultModel/maxToken/apiKey；maxToken = 前文最大长度，0 或留空 = 未设置）。</summary>
+        /// <summary>LLM API 池新建——POST /api/v1/llm-apis（body: displayName/apiType/endpoint/defaultModel/maxToken/maxOutputToken/apiKey；maxToken = 前文最大长度，maxOutputToken = 单次输出上限，0 或留空 = 未设置）。</summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <returns>回执 JSON</returns>
         internal static async Task<IResult> HandleLlmApisPost(HttpContext ctx)
@@ -161,6 +162,8 @@ namespace CatHome4.Admin
             string apiKey = "";
             int maxToken = 0;
             string maxTokenError = "";
+            int maxOutputToken = 0;
+            string maxOutputTokenError = "";
             try
             {
                 using (JsonDocument doc = JsonUtil.ParseStrict(body))
@@ -174,6 +177,10 @@ namespace CatHome4.Admin
                     if (!TryReadMaxToken(root, out maxToken, out maxTokenError))
                     {
                         return Results.Json(new { ok = false, error = maxTokenError });
+                    }
+                    if (!TryReadMaxOutputToken(root, out maxOutputToken, out maxOutputTokenError))
+                    {
+                        return Results.Json(new { ok = false, error = maxOutputTokenError });
                     }
                 }
             }
@@ -206,8 +213,9 @@ namespace CatHome4.Admin
             config.Endpoint = endpoint;
             config.DefaultModel = defaultModel;
             config.MaxToken = maxToken;
+            config.MaxOutputToken = maxOutputToken;
             store.Save(config, apiKey);
-            LogStore.Add("CatHome4", 1, "LLM API 池新增配置「" + displayName + "」（" + config.ApiConfigId.ToString("D") + "），前文上限 " + maxToken.ToString(), "CONFIG");
+            LogStore.Add("CatHome4", 1, "LLM API 池新增配置「" + displayName + "」（" + config.ApiConfigId.ToString("D") + "），前文上限 " + maxToken.ToString() + "，单次输出上限 " + maxOutputToken.ToString(), "CONFIG");
             return Results.Json(new { ok = true, apiConfigId = config.ApiConfigId.ToString("D") });
         }
 
@@ -252,7 +260,7 @@ namespace CatHome4.Admin
             return Results.Json(new { ok = true });
         }
 
-        /// <summary>LLM API 池编辑——POST /api/v1/llm-apis/edit（body: apiConfigId + 字段；apiKey 空=保留原 key；maxToken = 前文最大长度，0 或留空 = 未设置）。</summary>
+        /// <summary>LLM API 池编辑——POST /api/v1/llm-apis/edit（body: apiConfigId + 字段；apiKey 空=保留原 key；maxToken = 前文最大长度，maxOutputToken = 单次输出上限，0 或留空 = 未设置）。</summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <returns>回执 JSON</returns>
         internal static async Task<IResult> HandleLlmApisEdit(HttpContext ctx)
@@ -266,6 +274,8 @@ namespace CatHome4.Admin
             string apiKey = "";
             int maxToken = 0;
             string maxTokenError = "";
+            int maxOutputToken = 0;
+            string maxOutputTokenError = "";
             try
             {
                 using (JsonDocument doc = JsonUtil.ParseStrict(body))
@@ -280,6 +290,10 @@ namespace CatHome4.Admin
                     if (!TryReadMaxToken(root, out maxToken, out maxTokenError))
                     {
                         return Results.Json(new { ok = false, error = maxTokenError });
+                    }
+                    if (!TryReadMaxOutputToken(root, out maxOutputToken, out maxOutputTokenError))
+                    {
+                        return Results.Json(new { ok = false, error = maxOutputTokenError });
                     }
                 }
             }
@@ -313,8 +327,9 @@ namespace CatHome4.Admin
             config.Endpoint = endpoint;
             config.DefaultModel = defaultModel;
             config.MaxToken = maxToken;
+            config.MaxOutputToken = maxOutputToken;
             store.Save(config, apiKey);
-            LogStore.Add("CatHome4", 1, "LLM API 池「" + displayName + "」已更新（" + id.ToString("D") + "），密钥" + (apiKey.Length > 0 ? "已更换" : "保持原值") + "，前文上限 " + maxToken.ToString(), "CONFIG");
+            LogStore.Add("CatHome4", 1, "LLM API 池「" + displayName + "」已更新（" + id.ToString("D") + "），密钥" + (apiKey.Length > 0 ? "已更换" : "保持原值") + "，前文上限 " + maxToken.ToString() + "，单次输出上限 " + maxOutputToken.ToString(), "CONFIG");
             return Results.Json(new { ok = true, apiConfigId = id.ToString("D") });
         }
 
@@ -1454,36 +1469,61 @@ namespace CatHome4.Admin
         /// <returns>true=形态合法；false=形态非法（调用方按 error 回执）</returns>
         internal static bool TryReadMaxToken(JsonElement obj, out int maxToken, out string error)
         {
-            maxToken = 0;
+            return TryReadNonNegativeIntField(obj, "maxToken", out maxToken, out error);
+        }
+        /// <summary>
+        /// 读取端点单次输出上限 maxOutputToken——接受数字与数字字符串，缺字段 / null / 空串 = 未设置（0）。
+        /// 非法形态出声：返回 false 并给出错误文案（不静默回落 0）。
+        /// </summary>
+        /// <param name="obj">请求体根元素</param>
+        /// <param name="maxOutputToken">单次输出上限（缺字段 / 空串为 0=未设置）</param>
+        /// <param name="error">形态非法时的错误文案（合法为空串）</param>
+        /// <returns>true=形态合法；false=形态非法（调用方按 error 回执）</returns>
+        internal static bool TryReadMaxOutputToken(JsonElement obj, out int maxOutputToken, out string error)
+        {
+            return TryReadNonNegativeIntField(obj, "maxOutputToken", out maxOutputToken, out error);
+        }
+        /// <summary>
+        /// 读取非负整数字段——接受数字与数字字符串，缺字段 / null / 空串 = 0（未设置）。
+        /// 非法形态出声：返回 false 并给出错误文案（不静默回落 0）。
+        /// </summary>
+        /// <param name="obj">请求体根元素</param>
+        /// <param name="fieldName">字段名（错误文案前缀）</param>
+        /// <param name="value">读到的值（缺字段 / 空串为 0）</param>
+        /// <param name="error">形态非法时的错误文案（合法为空串）</param>
+        /// <returns>true=形态合法；false=形态非法（调用方按 error 回执）</returns>
+        private static bool TryReadNonNegativeIntField(JsonElement obj, string fieldName, out int value, out string error)
+        {
+            value = 0;
             error = "";
-            JsonElement value;
-            if (!obj.TryGetProperty("maxToken", out value))
+            JsonElement elem;
+            if (!obj.TryGetProperty(fieldName, out elem))
             {
                 return true;
             }
-            if (value.ValueKind == JsonValueKind.Null)
+            if (elem.ValueKind == JsonValueKind.Null)
             {
                 return true;
             }
-            if (value.ValueKind == JsonValueKind.Number)
+            if (elem.ValueKind == JsonValueKind.Number)
             {
                 int number;
-                if (!value.TryGetInt32(out number))
+                if (!elem.TryGetInt32(out number))
                 {
-                    error = "maxToken 超出整数范围";
+                    error = fieldName + " 超出整数范围";
                     return false;
                 }
                 if (number < 0)
                 {
-                    error = "maxToken 不能为负数（0=未设置）";
+                    error = fieldName + " 不能为负数（0=未设置）";
                     return false;
                 }
-                maxToken = number;
+                value = number;
                 return true;
             }
-            if (value.ValueKind == JsonValueKind.String)
+            if (elem.ValueKind == JsonValueKind.String)
             {
-                string text = value.GetString();
+                string text = elem.GetString();
                 if (text == null || text.Trim().Length == 0)
                 {
                     return true;
@@ -1491,18 +1531,18 @@ namespace CatHome4.Admin
                 int parsed;
                 if (!int.TryParse(text.Trim(), out parsed))
                 {
-                    error = "maxToken 非整数：" + text.Trim();
+                    error = fieldName + " 非整数：" + text.Trim();
                     return false;
                 }
                 if (parsed < 0)
                 {
-                    error = "maxToken 不能为负数（0=未设置）";
+                    error = fieldName + " 不能为负数（0=未设置）";
                     return false;
                 }
-                maxToken = parsed;
+                value = parsed;
                 return true;
             }
-            error = "maxToken 类型非法（只接受数字或数字字符串）";
+            error = fieldName + " 类型非法（只接受数字或数字字符串）";
             return false;
         }
         /// <summary>

@@ -24,6 +24,7 @@ build/
 publish/
 CatTemp/
 Data/
+tools/py/pyrun_cache/
 Mau/Mau.Snapshots/generated-run/
 
 # === 部署区（design-ch4-deploy.md——中间产物与发布产物可重建，git 排除） ===

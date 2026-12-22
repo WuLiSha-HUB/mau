@@ -49,6 +49,10 @@ function renderApiRow(api) {
     if (api.maxToken > 0) { tdMaxToken.textContent = String(api.maxToken); }
     else { tdMaxToken.textContent = '—'; tdMaxToken.style.color = 'var(--ch-fg-weak)'; }
     tr.appendChild(tdMaxToken);
+    var tdMaxOutputToken = document.createElement('td');
+    if (api.maxOutputToken > 0) { tdMaxOutputToken.textContent = String(api.maxOutputToken); }
+    else { tdMaxOutputToken.textContent = '—'; tdMaxOutputToken.style.color = 'var(--ch-fg-weak)'; }
+    tr.appendChild(tdMaxOutputToken);
     var tdKey = document.createElement('td');
     tdKey.textContent = api.hasKey ? api.apiKey : '（未配置）';
     tdKey.style.color = api.hasKey ? 'var(--ch-ok-weak)' : 'var(--ch-fg-weak)';
@@ -99,6 +103,8 @@ function startApiEdit(api) {
     document.getElementById('apiNewModel').value = api.defaultModel || '';
     if (api.maxToken > 0) { document.getElementById('apiNewMaxToken').value = String(api.maxToken); }
     else { document.getElementById('apiNewMaxToken').value = ''; }
+    if (api.maxOutputToken > 0) { document.getElementById('apiNewMaxOutputToken').value = String(api.maxOutputToken); }
+    else { document.getElementById('apiNewMaxOutputToken').value = ''; }
     document.getElementById('apiNewKey').value = '';
     document.getElementById('apiAddBtn').textContent = '保存';
     document.getElementById('apiCancelEdit').style.display = '';
@@ -112,6 +118,7 @@ function cancelApiEdit() {
     document.getElementById('apiNewEndpoint').value = '';
     document.getElementById('apiNewModel').value = '';
     document.getElementById('apiNewMaxToken').value = '';
+    document.getElementById('apiNewMaxOutputToken').value = '';
     document.getElementById('apiNewKey').value = '';
     document.getElementById('apiAddBtn').textContent = '新建';
     document.getElementById('apiCancelEdit').style.display = 'none';
@@ -125,6 +132,7 @@ function apiSubmit() {
         endpoint: document.getElementById('apiNewEndpoint').value.trim(),
         defaultModel: document.getElementById('apiNewModel').value.trim(),
         maxToken: document.getElementById('apiNewMaxToken').value.trim(),
+        maxOutputToken: document.getElementById('apiNewMaxOutputToken').value.trim(),
         apiKey: document.getElementById('apiNewKey').value.trim()
     };
     var url = '/api/v1/llm-apis';
