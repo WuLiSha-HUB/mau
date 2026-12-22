@@ -712,6 +712,37 @@ namespace CatHome4.Core.Tests
             string path = store.ArchiveLegacy("cat_d", "");
             Assert.StartsWith("cat_d_", Path.GetFileName(path));
         }
+
+        /// <summary>A483 回归——只有注入报告块的空会话留档不越界，照常出档</summary>
+        [Fact]
+        public void ArchiveLegacy_InjectReportOnly_StillWritesFile()
+        {
+            string sessionDir = Path.Combine(_dir, "sessions", "cat_e");
+            Directory.CreateDirectory(sessionDir);
+            CH4.SessionViewStore store = new CH4.SessionViewStore(Path.Combine(sessionDir, "cat_e.view.jsonl"));
+            store.SetInjectReport("{\"files\":[],\"total\":0,\"ok\":0,\"missing\":0,\"failed\":0}");
+            string path = store.ArchiveLegacy("cat_e", "小E");
+            Assert.True(File.Exists(path));
+            string text = File.ReadAllText(path);
+            Assert.Contains("user 0", text);
+        }
+
+        /// <summary>A483 回归——无轮末结算的工具卡结尾会话留档不越界，用户文本照常进档</summary>
+        [Fact]
+        public void ArchiveLegacy_TailToolCard_StillWritesFile()
+        {
+            string sessionDir = Path.Combine(_dir, "sessions", "cat_f");
+            Directory.CreateDirectory(sessionDir);
+            CH4.SessionViewStore store = new CH4.SessionViewStore(Path.Combine(sessionDir, "cat_f.view.jsonl"));
+            store.OnUserMessage(User("你好", 1000L), 0);
+            store.OnAssistantToolCalls(AssistantWithTools("思考内容", OneToolCall("call_1", "Note", "{}"), 2000L), 1);
+            store.OnToolResult(ToolResult("call_1", "Note", "工具结果", 3000L), 2, -1);
+            string path = store.ArchiveLegacy("cat_f", "小F");
+            Assert.True(File.Exists(path));
+            string text = File.ReadAllText(path);
+            Assert.Contains("你好", text);
+            Assert.DoesNotContain("思考内容", text);
+        }
         /// <summary>
         /// 视图层截断——回滚到轮末锚：五容器统一按时间戳裁掉锚之后者（A387：索引判据退役）。
         /// </summary>

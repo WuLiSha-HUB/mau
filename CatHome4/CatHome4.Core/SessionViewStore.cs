@@ -930,6 +930,11 @@ namespace CH4
                 {
                     blockCursor = blockCursor + 1;
                 }
+                // A483 两源归并守卫——跳过非入职块后两源皆空即收口（否则 _roundSums[sumCursor] 越界）
+                if (blockCursor >= _blocks.Count && sumCursor >= _roundSums.Count)
+                {
+                    break;
+                }
                 bool takeBlock = false;
                 if (blockCursor >= _blocks.Count)
                 {
