@@ -420,8 +420,9 @@ namespace CatHome4.Core.Tests
         /// </summary>
         /// <param name="llm">LLM 运行时</param>
         /// <param name="declared">会话声明面工具（缺省 = 仅 Note；OA 工具测试须显式声明——无消费者时靠 Pause 收尾）</param>
+        /// <param name="services">对外依赖集合（null = 未接线）</param>
         /// <returns>会话实体</returns>
-        private static CH4.ChatSession CreateSession(ILlmRuntime llm, ToolSpec[] declared = null)
+        private static CH4.ChatSession CreateSession(ILlmRuntime llm, ToolSpec[] declared = null, CH4.ChatSessionServices services = null)
         {
             // 工具注册表初始化——内置判定（IsBuiltinTool）+ 池校验（IsToolAllowed：工具须在注册面内）读 ToolRegistry 单一真相源；
             // 测试环境无宿主 Init，须显式灌入（内置表 + 声明面工具——生产环境声明面必为池子集，测试同构；判例 2026-09-16）
@@ -470,26 +471,17 @@ namespace CatHome4.Core.Tests
                 tools = declared;
             }
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4test_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            CH4.ChatSession session = new CH4.ChatSession("test-session", "test", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            CH4.ChatSession session = new CH4.ChatSession("test-session", "test", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, services);
             return session;
         }
 
         /// <summary>
-        /// 泵会话直到 Idle——上限 200 帧（防死循环）。
+        /// 泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。
         /// </summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            // 至少泵 3 帧消费 pending（初始 Idle 但 pending 有内容）；后台 LLM 消费需真实时间片（sleep 5ms）
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>
@@ -735,14 +727,14 @@ namespace CatHome4.Core.Tests
             for (int i = 0; i < 3; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
             }
             Assert.False(session.IsIdle);
             session.PostUserMessage("回来了");
             for (int i = 0; i < 400; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
                 if (session.IsIdle && llm.CallCount >= 2 && i >= 2)
                 {
                     break;
@@ -790,14 +782,14 @@ namespace CatHome4.Core.Tests
             for (int i = 0; i < 3; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
             }
             Assert.False(session.IsIdle);
             session.PostUserMessage("回来了");
             for (int i = 0; i < 400; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
                 if (session.IsIdle && llm.CallCount >= 3 && i >= 2)
                 {
                     break;
@@ -1096,16 +1088,11 @@ namespace CatHome4.Core.Tests
             host.Session = session;
             session.PostUserMessage("调用 sleep 工具");
             // 泵帧直到工具卡出现（工具批已进入）
-            for (int i = 0; i < 200; i = i + 1)
+            TestPump.Until(session, delegate ()
             {
-                session.Pump();
-                Thread.Sleep(5);
                 List<string> cardsNow;
-                if (host.ViewEvents.TryGetValue("toolrun", out cardsNow) && cardsNow.Count > 0)
-                {
-                    break;
-                }
-            }
+                return host.ViewEvents.TryGetValue("toolrun", out cardsNow) && cardsNow.Count > 0;
+            });
             Assert.False(session.IsIdle);
             // 停止续推——在途工具不打断
             session.Pause();
@@ -1139,28 +1126,19 @@ namespace CatHome4.Core.Tests
             session.AttachHost(host);
             host.Session = session;
             session.PostUserMessage("调用 sleep 工具");
-            for (int i = 0; i < 200; i = i + 1)
+            TestPump.Until(session, delegate ()
             {
-                session.Pump();
-                Thread.Sleep(5);
                 List<string> cardsNow;
-                if (host.ViewEvents.TryGetValue("toolrun", out cardsNow) && cardsNow.Count > 0)
-                {
-                    break;
-                }
-            }
+                return host.ViewEvents.TryGetValue("toolrun", out cardsNow) && cardsNow.Count > 0;
+            });
             Assert.False(session.IsIdle);
             // 工具批进行中——点停止 + 系统注入到达
             session.Pause();
             string posted = session.PostSystemMessage("systemauto", "调度注入");
             Assert.Equal("OK", posted);
             PumpUntilIdle(session);
-            // Idle 分支下一帧消费注入轮的 pending——继续泵到注入轮发起（上限 500 帧，防挂死）
-            for (int i = 0; i < 500 && llm.CallCount < 2; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-            }
+            // Idle 分支下一帧消费注入轮的 pending——继续泵到注入轮发起（条件等待：帧数 + 墙钟双上限）
+            TestPump.Until(session, delegate () { return llm.CallCount >= 2; });
             PumpUntilIdle(session);
             // 本轮批末不续推（1 次），注入落下一轮重新唤起（共 2 次）
             Assert.Equal(2, llm.CallCount);
@@ -1199,18 +1177,13 @@ namespace CatHome4.Core.Tests
             session.AttachHost(host);
             host.Session = session;
             session.PostUserMessage("逐条回填验证");
-            // 泵到 text-write 批派发（前批 host-flows 已完成）
-            for (int i = 0; i < 200; i = i + 1)
+            // 泵到 text-write 批派发（前批 host-flows 已完成）——条件等待
+            TestPump.Until(session, delegate ()
             {
-                session.Pump();
-                Thread.Sleep(5);
                 List<string> now;
-                if (host.ViewEvents.TryGetValue("toolrun", out now) && now.Count >= 1
-                    && now[now.Count - 1].Contains("text-write", StringComparison.Ordinal))
-                {
-                    break;
-                }
-            }
+                return host.ViewEvents.TryGetValue("toolrun", out now) && now.Count >= 1
+                    && now[now.Count - 1].Contains("text-write", StringComparison.Ordinal);
+            });
             // 批未收口——后批 OA 工具仍在进行中
             Assert.False(session.IsIdle);
             // 批未收口——持久区尚无工具卡（持久卡按声明序待整批收口落位）
@@ -1237,19 +1210,13 @@ namespace CatHome4.Core.Tests
             {
                         new ToolSpec("text-read", "读取文本", "{}")
             };
-            CH4.ChatSession session = CreateSession(llm, declared);
+            CH4.ChatSessionServices authServices = new CH4.ChatSessionServices();
+            authServices.AuthorizedToolNamesProvider = delegate (string catKey) { return new string[] { "Note" }; };
+            CH4.ChatSession session = CreateSession(llm, declared, authServices);
             session.AttachHost(host);
             host.Session = session;
-            CH4.ChatSession.AuthorizedToolNamesProvider = delegate (string catKey) { return new string[] { "Note" }; };
-            try
-            {
-                session.PostUserMessage("授权面外工具调用");
-                PumpUntilIdle(session);
-            }
-            finally
-            {
-                CH4.ChatSession.AuthorizedToolNamesProvider = null;
-            }
+            session.PostUserMessage("授权面外工具调用");
+            PumpUntilIdle(session);
             List<string> cards;
             Assert.True(host.ViewEvents.TryGetValue("toolcard", out cards));
             Assert.Contains("TOOL_FORBIDDEN", string.Join("|", cards));
@@ -1295,36 +1262,29 @@ namespace CatHome4.Core.Tests
         public void Meta_PersistedOnEveryRequest()
         {
             string metaPath = Path.Combine(Path.GetTempPath(), "cat4a202_" + Guid.NewGuid().ToString("N") + ".session.json");
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return metaPath; };
-                MockLlm llm = new MockLlm();
-                llm.ReplyText = "落盘验证";
-                llm.UsageJson = "{\"prompt\":900,\"completion\":120,\"cacheHit\":700}";
-                CH4.ChatSession session = CreateSession(llm);
-                session.LoadMeta();
-                session.PostUserMessage("落个盘");
-                PumpUntilIdle(session);
-                Assert.True(session.IsIdle);
-                CH4.SessionMeta saved = new CH4.SessionMetaStore(metaPath).Load();
-                Assert.NotNull(saved);
-                // 请求边界态——两级 token + 请求级前文长度 + 本轮计数
-                Assert.Equal(900L, saved.RoundTokens.Prompt);
-                Assert.Equal(120L, saved.RoundTokens.Completion);
-                Assert.Equal(700L, saved.RoundTokens.CacheHit);
-                Assert.Equal(900L, saved.ContextTokens);
-                Assert.Equal(900L, saved.SessionTokens.Prompt);
-                Assert.Equal(1L, saved.RoundRequests);
-                Assert.True(saved.RoundElapsedMs >= 0);
-                // 前文条数——请求边界态：usage 帧先于回复文本到达，此刻上下文仅含本轮 user 一条
-                // （盘值 = 边界快照，不等于轮末终值——轮末终值只进视图层 roundsum 块）
-                Assert.Equal(1L, saved.ContextCount);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices metaServices = new CH4.ChatSessionServices();
+            metaServices.SessionMetaPathProvider = delegate (string key) { return metaPath; };
+            MockLlm llm = new MockLlm();
+            llm.ReplyText = "落盘验证";
+            llm.UsageJson = "{\"prompt\":900,\"completion\":120,\"cacheHit\":700}";
+            CH4.ChatSession session = CreateSession(llm, null, metaServices);
+            session.LoadMeta();
+            session.PostUserMessage("落个盘");
+            PumpUntilIdle(session);
+            Assert.True(session.IsIdle);
+            CH4.SessionMeta saved = new CH4.SessionMetaStore(metaPath).Load();
+            Assert.NotNull(saved);
+            // 请求边界态——两级 token + 请求级前文长度 + 本轮计数
+            Assert.Equal(900L, saved.RoundTokens.Prompt);
+            Assert.Equal(120L, saved.RoundTokens.Completion);
+            Assert.Equal(700L, saved.RoundTokens.CacheHit);
+            Assert.Equal(900L, saved.ContextTokens);
+            Assert.Equal(900L, saved.SessionTokens.Prompt);
+            Assert.Equal(1L, saved.RoundRequests);
+            Assert.True(saved.RoundElapsedMs >= 0);
+            // 前文条数——请求边界态：usage 帧先于回复文本到达，此刻上下文仅含本轮 user 一条
+            // （盘值 = 边界快照，不等于轮末终值——轮末终值只进视图层 roundsum 块）
+            Assert.Equal(1L, saved.ContextCount);
         }
 
         /// <summary>
@@ -1812,11 +1772,7 @@ namespace CatHome4.Core.Tests
             host.Session = session;
             session.PostUserMessage("测试停止续推");
             // 泵帧直到进入活跃相位（后台流挂起在 HoldStream——保证 Pause 时 LlmRunning）
-            for (int i = 0; i < 100 && session.IsIdle; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-            }
+            TestPump.Until(session, delegate () { return !session.IsIdle; });
             Assert.False(session.IsIdle);
             // 停止续推——在途流不打断
             session.Pause();
@@ -1853,17 +1809,12 @@ namespace CatHome4.Core.Tests
             session.PostUserMessage("测试 link 态停止");
             // 泵帧直到进入 link 态（后台请求已发出、挂起在 HoldLink——首个事件未产出）
             string stateName = "";
-            for (int i = 0; i < 200; i = i + 1)
+            TestPump.Until(session, delegate ()
             {
-                session.Pump();
-                Thread.Sleep(5);
                 int reqs;
                 session.GetRunState(out stateName, out reqs);
-                if (stateName == "link")
-                {
-                    break;
-                }
-            }
+                return stateName == "link";
+            });
             Assert.Equal("link", stateName);
             Assert.False(session.IsIdle);
             // link 态点停止——直接中断本次 API 网络请求
@@ -1902,17 +1853,12 @@ namespace CatHome4.Core.Tests
             session.PostUserMessage("测试 wait 态停止");
             // 泵帧直到进入 wait 态（Retrying 已产、退避挂起在 HoldWait）
             string stateName = "";
-            for (int i = 0; i < 200; i = i + 1)
+            TestPump.Until(session, delegate ()
             {
-                session.Pump();
-                Thread.Sleep(5);
                 int reqs;
                 session.GetRunState(out stateName, out reqs);
-                if (stateName == "wait")
-                {
-                    break;
-                }
-            }
+                return stateName == "wait";
+            });
             Assert.Equal("wait", stateName);
             Assert.False(session.IsIdle);
             // wait 态点停止——直接中断本次 API 网络请求
@@ -1935,10 +1881,10 @@ namespace CatHome4.Core.Tests
             ctx.SetSystemPrompt("系统");
             ctx.AddUserMessage("第一轮问题");
             ctx.AddAssistantMessage("第一轮回复");
-            Thread.Sleep(5);
+            TestPump.WaitFrame();
             ctx.AddUserMessage("第二轮问题");
             ctx.AddAssistantMessage("第二轮回复");
-            Thread.Sleep(5);
+            TestPump.WaitFrame();
             ctx.AddUserMessage("第三轮问题");
             ctx.AddAssistantMessage("第三轮回复");
             LlmMessage[] msgs = ctx.GetMessages();
@@ -1991,7 +1937,7 @@ namespace CatHome4.Core.Tests
             session.PostUserMessage("第一轮问题");
             PumpUntilIdle(session);
             // A387——前文锚按毫秒判定，两轮必须落在不同毫秒（否则锚会吞掉下一轮首条消息）
-            System.Threading.Thread.Sleep(5);
+            TestPump.WaitFrame();
             llm.ReplyText = "第二轮回复";
             session.PostUserMessage("第二轮问题");
             PumpUntilIdle(session);
@@ -2076,7 +2022,7 @@ namespace CatHome4.Core.Tests
             CH4.ChatSession session = CreateSession(llm);
             session.PostUserMessage("问题");
             PumpUntilIdle(session);
-            System.Threading.Thread.Sleep(5);
+            TestPump.WaitFrame();
             session.PostUserMessage("再问");
             PumpUntilIdle(session);
             LlmMessage[] msgs = session.Context.GetMessages();
@@ -2165,7 +2111,7 @@ namespace CatHome4.Core.Tests
             for (int i = 0; i < 300 && !pulled; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
                 LlmMessage[] check = session.Context.GetMessages();
                 for (int j = 0; j < check.Length; j = j + 1)
                 {
@@ -2196,7 +2142,7 @@ namespace CatHome4.Core.Tests
             for (int i = 0; i < 120 && !pulled; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
                 LlmMessage[] check = session.Context.GetMessages();
                 for (int j = 0; j < check.Length; j = j + 1)
                 {
@@ -2357,7 +2303,7 @@ namespace CatHome4.Core.Tests
             for (int i = 0; i < 100 && session.IsIdle; i = i + 1)
             {
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
             }
             Assert.False(session.IsIdle);
             Assert.Equal(1, llm.CallCount);
@@ -2369,7 +2315,7 @@ namespace CatHome4.Core.Tests
             {
                 llm.HoldStream.Set();
                 session.Pump();
-                Thread.Sleep(5);
+                TestPump.WaitFrame();
                 if (llm.CallCount >= 2 && session.IsIdle)
                 {
                     break;
@@ -2436,7 +2382,7 @@ namespace CatHome4.Core.Tests
             while (!(session.IsIdle && llm.CallCount >= 2) && guard < 4000)
             {
                 session.Pump();
-                Thread.Sleep(1);
+                TestPump.NextMs();
                 guard = guard + 1;
             }
             Assert.True(session.IsIdle);

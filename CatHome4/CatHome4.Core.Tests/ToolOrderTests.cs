@@ -69,7 +69,6 @@ namespace CatHome4.Core.Tests
                 tools[i] = new ToolSpec(toolNames[i], toolNames[i], "{}");
             }
             CH4.ToolRegistry.Init(tools, null, null);
-            CH4.ChatSession.AuthorizedToolNamesProvider = null;
             ChatContext ctx = new ChatContext();
             string tmp = Path.Combine(Path.GetTempPath(), "cat4ord_" + Guid.NewGuid().ToString("N") + ".jsonl");
             SessionStore store = new SessionStore(tmp);
@@ -83,26 +82,18 @@ namespace CatHome4.Core.Tests
                 }
                 return "OK|stub|" + name;
             };
-            CH4.ChatSession session = new CH4.ChatSession("ord-session", "ord", ctx, store, llm, oa, tools, runner, viewStore);
+            CH4.ChatSession session = new CH4.ChatSession("ord-session", "ord", ctx, store, llm, oa, tools, runner, viewStore, null);
             session.SetCatKey("ord-session");
             return session;
         }
 
         /// <summary>
-        /// 泵会话直到 Idle——上限 500 帧（防死循环）。
+        /// 泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。
         /// </summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>

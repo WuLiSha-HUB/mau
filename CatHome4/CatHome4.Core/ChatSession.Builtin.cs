@@ -14,11 +14,6 @@ namespace CH4
     /// </summary>
     internal sealed partial class ChatSession
     {
-        /// <summary>
-        /// 加载包数据面委托——pack 内置工具（catKey + packKey → 结果 JSON）；宿主启动期由组合根注入。
-        /// 池定义与猫级挂载解析归 Admin 域——Core 不依赖配置面。
-        /// </summary>
-        internal static Func<string, string, string> PackPayloadProvider;
 
         /// <summary>
         /// 内置工具判定——读 ToolRegistry 注册面（内置/OA 双轨的单一真相源）；未注册 = 非内置。
@@ -542,12 +537,12 @@ namespace CH4
             {
                 return "ERR|BAD_ARGS|缺少参数 key（pack 需要包 key）";
             }
-            if (PackPayloadProvider == null)
+            if (_services.PackPayloadProvider == null)
             {
                 return "ERR|PACK_NO_PROVIDER|加载包数据面未注入（宿主未接线）";
             }
             // [段1] 数据面——池定义 + 猫级挂载（Admin 域解析；池外/未挂载在此拦下）
-            string payload = PackPayloadProvider(_catKey, packKey);
+            string payload = _services.PackPayloadProvider(_catKey, packKey);
             bool ok = false;
             string desc = "";
             string error = "";

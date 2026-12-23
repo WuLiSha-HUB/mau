@@ -72,7 +72,7 @@ namespace CatHome4.Core.Tests
         /// <returns>方法信息</returns>
         private static MethodInfo ResolveSpeakOne()
         {
-            MethodInfo method = typeof(CH4.ChatSession).GetMethod("SpeakOne", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo method = typeof(CH4.RoundSummaryService).GetMethod("SpeakOne", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.NotNull(method);
             return method;
         }

@@ -577,17 +577,19 @@ namespace CH4
             AdminService.IsRestartingProvider = IsRestarting;
             AdminService.ReloadHandler = ExecuteReload;
             // 加载包数据面接线——pack 内置工具（池定义与猫挂载解析归 Admin 域；Core 零配置面依赖）
-            ChatSession.PackPayloadProvider = AdminService.BuildPackPayload;
+            // A485 会话对外依赖集合——组合根一次装配、构造注入（取代原 10 个 ChatSession 静态 Provider / Notifier）
+            ChatSessionServices sessionServices = new ChatSessionServices();
+            sessionServices.PackPayloadProvider = AdminService.BuildPackPayload;
             // 授权面实时查询接线——工具调用判定按当前 cat.cfg 名单实时解析（design-ch4-tools §三·十一：注入面=提示，授权面=真相）
-            ChatSession.AuthorizedToolNamesProvider = CatHostService.ResolveCatAuthorizedToolNames;
+            sessionServices.AuthorizedToolNamesProvider = CatHostService.ResolveCatAuthorizedToolNames;
             // 方案丙接线——派单方显式要求回执时投递回派单方（Core 域不依赖 Admin；未接线时回执照写、通知出声）
-            ChatSession.GroupReceiptNotifier = AdminService.DeliverGroupReceipt;
+            sessionServices.GroupReceiptNotifier = AdminService.DeliverGroupReceipt;
             // 轮末总结 LLM 配置接线——catKey → [endpoint, apikey, model]（LLMSimpleRequest 服务工单参数；roundsummary）
-            ChatSession.RoundSummaryLlmProvider = CatHostService.ResolveRoundSummaryLlm;
+            sessionServices.RoundSummaryLlmProvider = CatHostService.ResolveRoundSummaryLlm;
             // 轮末总结播报接线——catKey → [启用标志, 音色槽位值]（A247：总结自动出声）
-            ChatSession.SummaryAudioProvider = AdminService.ResolveSummaryAudio;
+            sessionServices.SummaryAudioProvider = AdminService.ResolveSummaryAudio;
             // A309 轮末重建接线——会话自请求 new（挂起到轮末；Core 不依赖 Admin 域）
-            ChatSession.SessionRebuilder = RebuildSessionForCat;
+            sessionServices.SessionRebuilder = RebuildSessionForCat;
             // 延迟队列落盘接线——Data/runtime/delays.json（跨宿主重启保留；design-ch4-delay §七）
             DelayQueue.Configure(Path.Combine(dataRoot, "Data", "runtime", "delays.json"));
             DelayQueue.Load();
@@ -596,7 +598,7 @@ namespace CH4
             GroupStore.Load();
             // 订阅推送=独立渠道（静默窗口 + 未读游标）——主循环巡检 GroupAutoForward.PumpIdle，不走消息追加钩子
             // 待处理消息队列落盘接线——Data/runtime/pending_<catKey>.json（A232：入队即物化 · 跨宿主重启保留；须先于会话创建）
-            ChatSession.ConfigurePendingStore(Path.Combine(dataRoot, "Data", "runtime"));
+            sessionServices.PendingStoreDir = Path.Combine(dataRoot, "Data", "runtime");
             // 网页资产下载接线——任务表落盘 + 产物目录（workspace 根下 Downloads）+ 完成注入回调（design-ch4-webfetch）
             string downloadsDir = "";
             for (int i = 0; i < workspace.Roots.Length; i = i + 1)
@@ -619,15 +621,17 @@ namespace CH4
                     });
             }
             // timeback 归档落点接线——Data/runtime/timeback（全局计数 + 每次回收一个作用域文件；A104）
-            ChatSession.TimebackArchiveDirProvider = CatHostService.ResolveTimebackArchiveDir;
+            sessionServices.TimebackArchiveDirProvider = CatHostService.ResolveTimebackArchiveDir;
             // A201 会话元数据落点接线——Data/sessions/<id>/<id>.session.json（会话自身参数持久化；design-ch4-protocol §十三）
-            ChatSession.SessionMetaPathProvider = CatHostService.ResolveSessionMetaPath;
+            sessionServices.SessionMetaPathProvider = CatHostService.ResolveSessionMetaPath;
             // A388 Token 用量流水落点接线——Data/tokennumber/<id>/<yyyyMMdd>.jsonl（每次 LLM 请求一行，追加写）
             TokenUsageStore.DirProvider = CatHostService.ResolveTokenUsageDir;
             // A201 显示名解析接线——session.new 时按 cat.cfg 现值刷新（新会话取最新）
-            ChatSession.DisplayNameProvider = CatHostService.ResolveCatDisplayName;
+            sessionServices.DisplayNameProvider = CatHostService.ResolveCatDisplayName;
             // timeback 归档现场记录接线——回收时采集本猫 info 快照（归档文件第二行）
-            ChatSession.TimebackInfoProvider = BuildEnvInfo;
+            sessionServices.TimebackInfoProvider = BuildEnvInfo;
+            // A485 依赖集合注入 Admin 域（每猫会话构造取用）——与默认猫会话共用同一份
+            AdminService.SessionServices = sessionServices;
             AdminService.NotifyBalloon = HostAccess.Shell.NotifyBalloon;
             // S5 Observe 域接线——依赖注入（观测面迁入 CatHome4.Observe）
             ObserveService.Configure(_oa, _chatBridge, _toolFlowHandles, _toolFlowIds, _runner, null);
@@ -729,9 +733,9 @@ namespace CH4
             // P9.1 会话对象化——默认会话注册（工具表就位后构造——ChatSession 状态机承载面；M2c 声明面按猫裁剪）
             SessionViewStore chatViewStore = new SessionViewStore(Path.Combine(dataRoot, "Data", "sessions", "majordomo", "majordomo.view.jsonl"));
             // A221 工具面解析——持久化快照优先（会话工具头与 system prompt 同命；重启不改面）
-            ToolSpec[] defaultTools = ChatSession.ResolveSessionTools(defaultSessionId, _chatBridge.DefaultToolSpecs);
+            ToolSpec[] defaultTools = ChatSession.ResolveSessionTools(defaultSessionId, _chatBridge.DefaultToolSpecs, sessionServices);
             _chatBridge.DefaultSession = new ChatSession(defaultSessionId, "majordomo", chatCtx, chatStore,
-                new DeepSeekLlmRuntime(apiConfigStore, defaultApiConfigId, llmConfig, AdminService._defaultReasoningEffort), _oa, defaultTools, ExecuteTool, chatViewStore);
+                new DeepSeekLlmRuntime(apiConfigStore, defaultApiConfigId, llmConfig, AdminService._defaultReasoningEffort), _oa, defaultTools, ExecuteTool, chatViewStore, sessionServices);
             // M4e 猫级白名单——默认猫启用根（cat.cfg enabledRoots；缺省全量）+ 工具执行猫上下文
             _chatBridge.DefaultSession.SetCatKey("majordomo");
             _chatBridge.DefaultSession.SetUserInjectIdleOnly(defaultCfg != null && defaultCfg.UserInjectIdleOnly);

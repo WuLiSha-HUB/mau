@@ -56,30 +56,33 @@ namespace CatHome4.Core.Tests
         /// <returns>会话实体</returns>
         private static CH4.ChatSession CreateSession(string catKey)
         {
+            return CreateSession(catKey, "");
+        }
+
+        /// <summary>构造测试会话——带 pending 落盘目录（A485：经 ChatSessionServices.PendingStoreDir 注入）。</summary>
+        /// <param name="catKey">猫 key</param>
+        /// <param name="pendingDir">pending 落盘目录（空 = 仅内存）</param>
+        /// <returns>会话实体</returns>
+        private static CH4.ChatSession CreateSession(string catKey, string pendingDir)
+        {
             CH4.ToolRegistry.Init(new ToolSpec[0], null, new Dictionary<string, bool>());
             ChatContext ctx = new ChatContext();
             string tmp = Path.Combine(Path.GetTempPath(), "cat4pending_" + Guid.NewGuid().ToString("N") + ".jsonl");
             SessionStore store = new SessionStore(tmp);
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4pending_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            CH4.ChatSession session = new CH4.ChatSession("sess", "test", ctx, store, new NoopLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.PendingStoreDir = pendingDir == null ? "" : pendingDir;
+            CH4.ChatSession session = new CH4.ChatSession("sess", "test", ctx, store, new NoopLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, services);
             session.SetCatKey(catKey);
             return session;
         }
 
-        /// <summary>泵会话直到 Idle——上限 500 帧（防死循环）。</summary>
+        /// <summary>泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。</summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>入队即物化——PostUserMessage 受理后落盘文件出现且含内容。</summary>
@@ -87,9 +90,8 @@ namespace CatHome4.Core.Tests
         public void PostUserMessage_PersistsToDisk()
         {
             string dir = NewStoreDir();
-            CH4.ChatSession.ConfigurePendingStore(dir);
             string catKey = "pendtest_a";
-            CH4.ChatSession session = CreateSession(catKey);
+            CH4.ChatSession session = CreateSession(catKey, dir);
             bool accepted = session.PostUserMessage("持久化探针");
             Assert.True(accepted);
             string path = PendingPath(dir, catKey);
@@ -104,9 +106,8 @@ namespace CatHome4.Core.Tests
         public void Consumed_PersistsEmpty()
         {
             string dir = NewStoreDir();
-            CH4.ChatSession.ConfigurePendingStore(dir);
             string catKey = "pendtest_b";
-            CH4.ChatSession session = CreateSession(catKey);
+            CH4.ChatSession session = CreateSession(catKey, dir);
             session.PostUserMessage("消费探针");
             PumpUntilIdle(session);
             string json = File.ReadAllText(PendingPath(dir, catKey));
@@ -119,12 +120,11 @@ namespace CatHome4.Core.Tests
         public void Restart_LoadsFromDisk()
         {
             string dir = NewStoreDir();
-            CH4.ChatSession.ConfigurePendingStore(dir);
             string catKey = "pendtest_c";
-            CH4.ChatSession first = CreateSession(catKey);
+            CH4.ChatSession first = CreateSession(catKey, dir);
             first.PostUserMessage("重启后应保留");
             Assert.Contains("重启后应保留", first.BuildPendingFragment());
-            CH4.ChatSession second = CreateSession(catKey);
+            CH4.ChatSession second = CreateSession(catKey, dir);
             Assert.Contains("重启后应保留", second.BuildPendingFragment());
             Directory.Delete(dir, true);
         }
@@ -133,7 +133,6 @@ namespace CatHome4.Core.Tests
         [Fact]
         public void NoStore_WorksInMemory()
         {
-            CH4.ChatSession.ConfigurePendingStore("");
             CH4.ChatSession session = CreateSession("pendtest_d");
             bool accepted = session.PostUserMessage("仅内存");
             Assert.True(accepted);

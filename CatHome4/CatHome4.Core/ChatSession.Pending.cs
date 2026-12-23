@@ -16,24 +16,7 @@ namespace CH4
     /// </summary>
     internal sealed partial class ChatSession
     {
-        /// <summary>pending 落盘目录——宿主启动期注入（空=仅内存）。</summary>
-        private static string _pendingStoreDir = "";
-
-        /// <summary>
-        /// 配置 pending 落盘目录——宿主启动期注入（须先于会话创建；Core 不依赖配置面，路径由入口壳给）。
-        /// </summary>
-        /// <param name="dir">Data/runtime 目录绝对路径（空 = 关闭落盘）</param>
-        public static void ConfigurePendingStore(string dir)
-        {
-            if (dir == null)
-            {
-                _pendingStoreDir = "";
-            }
-            else
-            {
-                _pendingStoreDir = dir;
-            }
-        }
+        // A485——pending 落盘目录迁入 ChatSessionServices.PendingStoreDir（原静态字段 + ConfigurePendingStore 退役）
 
         /// <summary>
         /// 本会话 pending 落盘文件路径——非法文件名字符净化为 `_`（目录为空返回空串）。
@@ -41,7 +24,7 @@ namespace CH4
         /// <returns>落盘文件绝对路径（空 = 不落盘）</returns>
         private string PendingFilePath()
         {
-            if (_pendingStoreDir.Length == 0)
+            if (_services.PendingStoreDir.Length == 0)
             {
                 return "";
             }
@@ -67,7 +50,7 @@ namespace CH4
                     sb.Append(_catKey[i]);
                 }
             }
-            return Path.Combine(_pendingStoreDir, "pending_" + sb.ToString() + ".json");
+            return Path.Combine(_services.PendingStoreDir, "pending_" + sb.ToString() + ".json");
         }
 
         /// <summary>已加载标志——首次加载后置位（防重复入队）。</summary>
@@ -163,7 +146,7 @@ namespace CH4
                         ("seq", list[i].Seq)));
                 }
                 string json = JsonUtil.Object(("entries", JsonUtil.RawArray(items.ToArray())));
-                Directory.CreateDirectory(_pendingStoreDir);
+                Directory.CreateDirectory(_services.PendingStoreDir);
                 string tmp = path + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, path, true);

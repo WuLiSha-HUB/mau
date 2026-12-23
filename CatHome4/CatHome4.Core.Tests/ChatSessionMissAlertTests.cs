@@ -56,24 +56,16 @@ namespace CatHome4.Core.Tests
             SessionStore store = new SessionStore(tmp);
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4miss_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            return new CH4.ChatSession("test-miss", "miss", ctx, store, llm, oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            return new CH4.ChatSession("test-miss", "miss", ctx, store, llm, oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, null);
         }
 
         /// <summary>
-        /// 泵会话直到 Idle——上限 500 帧（防死循环）。
+        /// 泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。
         /// </summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>

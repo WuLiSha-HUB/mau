@@ -23,11 +23,7 @@ namespace CH4
     /// </summary>
     internal sealed partial class ChatSession
     {
-        /// <summary>归档目录提供者——catKey → Data/runtime/timeback 目录（宿主启动期由组合根注入；空=归档不可用）。</summary>
-        internal static Func<string, string> TimebackArchiveDirProvider;
-
-        /// <summary>info 快照提供者——归档文件第二行的现场记录（宿主启动期由组合根注入；空=该行不写）。</summary>
-        internal static Func<string> TimebackInfoProvider;
+        // A485——归档目录 / info 快照两个提供者迁入 ChatSessionServices（_services.TimebackArchiveDirProvider / TimebackInfoProvider）
 
         /// <summary>timeback 作用域——内存单对象（v1 不嵌套；宿主重启即失效，兜底走 session.rollback）。</summary>
         private sealed class TimebackScope
@@ -467,12 +463,12 @@ namespace CH4
             {
                 return _timebackArchive;
             }
-            if (TimebackArchiveDirProvider == null)
+            if (_services.TimebackArchiveDirProvider == null)
             {
                 LogStore.Add("CatHome4", 2, "timeback 归档目录提供者未接线——本次不落档", "TIMEBACK");
                 return null;
             }
-            string dir = TimebackArchiveDirProvider(_catKey);
+            string dir = _services.TimebackArchiveDirProvider(_catKey);
             if (dir == null || dir.Length == 0)
             {
                 LogStore.Add("CatHome4", 2, "timeback 归档目录解析为空——本次不落档", "TIMEBACK");
@@ -526,7 +522,7 @@ namespace CH4
         /// <returns>info JSON（单行；不可用=空串）</returns>
         private string CollectTimebackInfo()
         {
-            if (TimebackInfoProvider == null)
+            if (_services.TimebackInfoProvider == null)
             {
                 return "";
             }
@@ -535,7 +531,7 @@ namespace CH4
             ToolCatContext.SetCat(_catKey);
             try
             {
-                string info = TimebackInfoProvider();
+                string info = _services.TimebackInfoProvider();
                 if (info == null)
                 {
                     return "";

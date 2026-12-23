@@ -58,24 +58,16 @@ namespace CatHome4.Core.Tests
             OA oa = new OA(new ThreadGuard());
             ToolSpec[] tools = new ToolSpec[] { new ToolSpec("Note", "Note 任务追踪", "{}") };
             viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4sysinj_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            return new CH4.ChatSession("test-session", "test", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            return new CH4.ChatSession("test-session", "test", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, null);
         }
 
         /// <summary>
-        /// 泵会话直到 Idle——上限 200 帧（防死循环）。
+        /// 泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。
         /// </summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 200; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>提取前文全部 user 消息内容（写入序）。</summary>
@@ -371,15 +363,7 @@ namespace CatHome4.Core.Tests
             session.Pump();
             Assert.False(session.IsIdle);
             Assert.True(session.PostUserMessage("第二条"));
-            for (int i = 0; i < 200; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && llm.CallCount >= 2 && i >= 4)
-                {
-                    break;
-                }
-            }
+            TestPump.Until(session, delegate () { return session.IsIdle && llm.CallCount >= 2; }, 5);
             List<string> users = UserContents(session);
             Assert.Equal(2, users.Count);
             Assert.Equal("第一条", users[0]);
@@ -401,15 +385,7 @@ namespace CatHome4.Core.Tests
             session.Pump();
             Assert.False(session.IsIdle);
             Assert.Equal("OK", session.PostSystemMessage("systemauto", "轮内系统条"));
-            for (int i = 0; i < 200; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && llm.CallCount >= 2 && i >= 4)
-                {
-                    break;
-                }
-            }
+            TestPump.Until(session, delegate () { return session.IsIdle && llm.CallCount >= 2; }, 5);
             Assert.Single(Payloads(viewStore, "systemautomessage"));
             Assert.Single(Payloads(viewStore, "roundsum"));
         }

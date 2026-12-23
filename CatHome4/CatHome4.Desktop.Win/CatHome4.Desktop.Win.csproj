@@ -20,7 +20,6 @@
     <!-- 出口二：桌面外壳（design-ch4-platform §一）——内核下沉 Host，本工程只承载 GUI / 托盘 / AUMID -->
     <ProjectReference Include="..\CatHome4.Host\CatHome4.Host.csproj" />
     <ProjectReference Include="..\CatHome4.Contracts\CatHome4.Contracts.csproj" />
-    <ProjectReference Include="..\CatHome4.Admin\CatHome4.Admin.csproj" />
     <ProjectReference Include="..\CatHome4.Platform\CatHome4.Platform.csproj" />
     <ProjectReference Include="..\..\Mau\Mau.Runtime\Mau.Runtime.csproj" />
   </ItemGroup>

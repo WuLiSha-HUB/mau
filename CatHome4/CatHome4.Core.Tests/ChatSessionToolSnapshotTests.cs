@@ -59,82 +59,54 @@ namespace CatHome4.Core.Tests
         [Fact]
         public void ResolveSessionTools_NoSnapshot_FallsBackToPool()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return TempPath("miss", ".session.json"); };
-                ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "池面") };
-                ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool);
-                Assert.Same(pool, got);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices missServices = new CH4.ChatSessionServices();
+            missServices.SessionMetaPathProvider = delegate (string catId) { return TempPath("miss", ".session.json"); };
+            ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "池面") };
+            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, missServices);
+            Assert.Same(pool, got);
         }
 
         /// <summary>快照优先——池面描述已变，仍用快照原文（重启不改面）。</summary>
         [Fact]
         public void ResolveSessionTools_SnapshotWins_OverChangedPool()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
             string path = TempPath("hit", ".session.json");
-            try
-            {
-                WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", "旧面"), Item("cs-read", "旧面") });
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return path; };
-                ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面"), Spec("cs-read", "新面"), Spec("cs-build", "新增") };
-                ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool);
-                Assert.Equal(2, got.Length);
-                Assert.Equal("text-read", got[0].Name);
-                Assert.Equal("旧面", got[0].Description);
-                Assert.Equal("cs-read", got[1].Name);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", "旧面"), Item("cs-read", "旧面") });
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string catId) { return path; };
+            ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面"), Spec("cs-read", "新面"), Spec("cs-build", "新增") };
+            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            Assert.Equal(2, got.Length);
+            Assert.Equal("text-read", got[0].Name);
+            Assert.Equal("旧面", got[0].Description);
+            Assert.Equal("cs-read", got[1].Name);
         }
 
         /// <summary>退役剔除——快照含池外工具名时剔除，其余保留。</summary>
         [Fact]
         public void ResolveSessionTools_DropsRetiredTools()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
             string path = TempPath("drop", ".session.json");
-            try
-            {
-                WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", "旧面"), Item("retired-tool", "已退役") });
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return path; };
-                ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
-                ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool);
-                Assert.Single(got);
-                Assert.Equal("text-read", got[0].Name);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", "旧面"), Item("retired-tool", "已退役") });
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string catId) { return path; };
+            ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
+            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            Assert.Single(got);
+            Assert.Equal("text-read", got[0].Name);
         }
 
         /// <summary>快照全退役——回落池面（不空手）。</summary>
         [Fact]
         public void ResolveSessionTools_AllRetired_FallsBackToPool()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
             string path = TempPath("allret", ".session.json");
-            try
-            {
-                WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("gone-a", ""), Item("gone-b", "") });
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return path; };
-                ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
-                ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool);
-                Assert.Same(pool, got);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("gone-a", ""), Item("gone-b", "") });
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string catId) { return path; };
+            ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
+            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            Assert.Same(pool, got);
         }
 
         /// <summary>落盘往返——快照三字段（含 order 注记原文）可原样读回。</summary>
@@ -156,40 +128,26 @@ namespace CatHome4.Core.Tests
         [Fact]
         public void LoadPersistedToolNames_SnapshotHit_ReturnsNames()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
             string path = TempPath("names", ".session.json");
-            try
-            {
-                WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", ""), Item("retired-tool", "") });
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return path; };
-                string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap");
-                Assert.NotNull(names);
-                Assert.Equal(2, names.Length);
-                Assert.Equal("text-read", names[0]);
-                // 退役名照原样返回——漂移判定与「池剔除」是两个面（A323）
-                Assert.Equal("retired-tool", names[1]);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", ""), Item("retired-tool", "") });
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string catId) { return path; };
+            string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap", services);
+            Assert.NotNull(names);
+            Assert.Equal(2, names.Length);
+            Assert.Equal("text-read", names[0]);
+            // 退役名照原样返回——漂移判定与「池剔除」是两个面（A323）
+            Assert.Equal("retired-tool", names[1]);
         }
 
         /// <summary>无快照——返回 null（调用方回落内存面，不静默空集）。</summary>
         [Fact]
         public void LoadPersistedToolNames_NoSnapshot_ReturnsNull()
         {
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string catId) { return TempPath("namesmiss", ".session.json"); };
-                string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap");
-                Assert.Null(names);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string catId) { return TempPath("namesmiss", ".session.json"); };
+            string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap", services);
+            Assert.Null(names);
         }
     }
 }

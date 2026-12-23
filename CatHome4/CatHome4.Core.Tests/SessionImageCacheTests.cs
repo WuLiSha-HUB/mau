@@ -54,29 +54,20 @@ namespace CatHome4.Core.Tests
         private static CH4.ChatSession CreateSession(string sessionDir)
         {
             CH4.ToolRegistry.Init(new ToolSpec[0], null, null);
-            CH4.ChatSession.AuthorizedToolNamesProvider = null;
             ChatContext ctx = new ChatContext();
             SessionStore store = new SessionStore(Path.Combine(sessionDir, "s1.jsonl"));
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(sessionDir, "s1.view.jsonl"));
             OA oa = new OA(new ThreadGuard());
-            CH4.ChatSession session = new CH4.ChatSession("s1", "s1", ctx, store, new MockLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            CH4.ChatSession session = new CH4.ChatSession("s1", "s1", ctx, store, new MockLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, null);
             session.SetCatKey("s1");
             return session;
         }
 
-        /// <summary>泵会话直到 Idle——上限 500 帧（防死循环）。</summary>
+        /// <summary>泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。</summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>前文中首条带图片附件的消息的 ImagesJson（空串=无）。</summary>

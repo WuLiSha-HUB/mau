@@ -45,6 +45,9 @@ namespace CatHome4.Admin
         /// <summary>端口段——入口壳注入（每猫与 majordomo 独立端口按区段分配——A74）</summary>
         public static PortBand PortBand;
 
+        /// <summary>会话对外依赖集合（A485）——组合根装配后注入（每猫会话构造取用；null = 未装配）</summary>
+        public static ChatSessionServices SessionServices;
+
         /// <summary>
         /// 注入 Admin 域依赖——入口壳 Bootstrap 调用（S4：程序集拆分接线）。
         /// </summary>

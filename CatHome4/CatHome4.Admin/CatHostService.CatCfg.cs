@@ -431,7 +431,7 @@ namespace CatHome4.Admin
             SaveCatCfgData(cat.Id, data);
         }
 
-        /// <summary>timeback 归档目录——Data/runtime/timeback（全局：count.json 全局计数 + 每次回收一个作用域文件；design-ch4-timeback §5.1）。接线：ChatSession.TimebackArchiveDirProvider（Core 零配置面依赖）。</summary>
+        /// <summary>timeback 归档目录——Data/runtime/timeback（全局：count.json 全局计数 + 每次回收一个作用域文件；design-ch4-timeback §5.1）。接线：ChatSessionServices.TimebackArchiveDirProvider（Core 零配置面依赖）。</summary>
         /// <param name="catKey">猫 key</param>
         /// <returns>归档文件路径（猫 key 空 = 空串，调用方不落档）</returns>
         public static string ResolveTimebackArchiveDir(string catKey)
@@ -444,7 +444,7 @@ namespace CatHome4.Admin
             return Path.Combine(_dataRoot, "Data", "runtime", "timeback");
         }
 
-        /// <summary>会话元数据文件路径——Data/sessions/&lt;id&gt;/&lt;id&gt;.session.json（A201 · design-ch4-protocol §十三）。接线：ChatSession.SessionMetaPathProvider（Core 零配置面依赖）。</summary>
+        /// <summary>会话元数据文件路径——Data/sessions/&lt;id&gt;/&lt;id&gt;.session.json（A201 · design-ch4-protocol §十三）。接线：ChatSessionServices.SessionMetaPathProvider（Core 零配置面依赖）。</summary>
         /// <param name="catKey">猫 key</param>
         /// <returns>元数据文件绝对路径（猫 key 空 = 空串，调用方不落盘）</returns>
         public static string ResolveSessionMetaPath(string catKey)
@@ -470,7 +470,7 @@ namespace CatHome4.Admin
             return Path.Combine(_dataRoot, "Data", "tokennumber", id);
         }
 
-        /// <summary>猫显示名现值——cat.cfg 的 displayName（A201：session.new 时刷新会话显示名）。接线：ChatSession.DisplayNameProvider。</summary>
+        /// <summary>猫显示名现值——cat.cfg 的 displayName（A201：session.new 时刷新会话显示名）。接线：ChatSessionServices.DisplayNameProvider。</summary>
         /// <param name="catKey">猫 key</param>
         /// <returns>显示名（猫 key 空 / 配置缺失 = 空串，调用方保持原值）</returns>
         public static string ResolveCatDisplayName(string catKey)

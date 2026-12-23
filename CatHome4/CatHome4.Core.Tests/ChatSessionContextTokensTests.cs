@@ -37,8 +37,9 @@ namespace CatHome4.Core.Tests
         /// <summary>
         /// 构造最小会话——临时前文文件 + 空工具面。
         /// </summary>
+        /// <param name="services">对外依赖集合（null = 未接线）</param>
         /// <returns>会话实体</returns>
-        private static CH4.ChatSession CreateSession()
+        private static CH4.ChatSession CreateSession(CH4.ChatSessionServices services)
         {
             CH4.ToolRegistry.Init(new ToolSpec[0], null, new Dictionary<string, bool>());
             ChatContext ctx = new ChatContext();
@@ -46,7 +47,16 @@ namespace CatHome4.Core.Tests
             SessionStore store = new SessionStore(tmp);
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4ctx_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            return new CH4.ChatSession(DateTime.Now.Ticks.ToString(), "ctx-test", ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            return new CH4.ChatSession(DateTime.Now.Ticks.ToString(), "ctx-test", ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, services);
+        }
+
+        /// <summary>
+        /// 空依赖集合会话——未接线语义（旧静态面全空同态）。
+        /// </summary>
+        /// <returns>会话实体</returns>
+        private static CH4.ChatSession CreateSession()
+        {
+            return CreateSession(null);
         }
 
         /// <summary>
@@ -73,18 +83,11 @@ namespace CatHome4.Core.Tests
             meta.CatId = catId;
             meta.ContextTokens = 224497;
             new CH4.SessionMetaStore(metaPath).Save(meta);
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return metaPath; };
-                CH4.ChatSession session = CreateSession();
-                session.LoadMeta();
-                Assert.Equal(224497L, session.ContextTokensKnown);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string key) { return metaPath; };
+            CH4.ChatSession session = CreateSession(services);
+            session.LoadMeta();
+            Assert.Equal(224497L, session.ContextTokensKnown);
         }
         /// <summary>
         /// state 段出口——无落盘快照时 tokens.context 为 0（不估算、不造值）；与属性面同判据，覆盖前端顶栏信息位消费的那一格。
@@ -116,24 +119,17 @@ namespace CatHome4.Core.Tests
             meta.ContextTokens = 224497;
             new CH4.SessionMetaStore(metaPath).Save(meta);
             // [段2] 恢复态断言——出口取快照值（非清零值）；同段条数键仍在（归零面只在长度）
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
+            CH4.ChatSessionServices stateServices = new CH4.ChatSessionServices();
+            stateServices.SessionMetaPathProvider = delegate (string key) { return metaPath; };
+            CH4.ChatSession session = CreateSession(stateServices);
+            session.LoadMeta();
+            string json = session.BuildStateJson();
+            using (JsonDocument doc = JsonDocument.Parse(json))
             {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return metaPath; };
-                CH4.ChatSession session = CreateSession();
-                session.LoadMeta();
-                string json = session.BuildStateJson();
-                using (JsonDocument doc = JsonDocument.Parse(json))
-                {
-                    JsonElement tokens = doc.RootElement.GetProperty("tokens");
-                    Assert.Equal(224497L, tokens.GetProperty("context").GetInt64());
-                    JsonElement countElement;
-                    Assert.True(tokens.TryGetProperty("count", out countElement));
-                }
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
+                JsonElement tokens = doc.RootElement.GetProperty("tokens");
+                Assert.Equal(224497L, tokens.GetProperty("context").GetInt64());
+                JsonElement countElement;
+                Assert.True(tokens.TryGetProperty("count", out countElement));
             }
         }
     }

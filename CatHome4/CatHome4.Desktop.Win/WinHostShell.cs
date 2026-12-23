@@ -6,7 +6,6 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using CatHome4.Admin;
 using CatHome4.Contracts;
 using CatHome4.Platform;
 using Mau.Runtime;
@@ -514,11 +513,24 @@ namespace CH4
                 };
                 menu.Items.Add(showShellItem);
 
-                // 打开数据目录——复用既有端点逻辑（explorer.exe + LogStore；托盘线程安全）
+                // 打开数据目录——A484 出口自持：数据根取 IHostView + OpenFolder（同 L408 写法），不跨层调 Admin HTTP handler
                 ToolStripMenuItem openDataItem = new ToolStripMenuItem("打开数据目录");
                 openDataItem.Click += delegate (object sender, EventArgs e)
                 {
-                    AdminService.HandleOpenDataDir();
+                    string dataDir = Path.Combine(HostAccess.View.DataRoot, "Data");
+                    try
+                    {
+                        if (!Directory.Exists(dataDir))
+                        {
+                            Directory.CreateDirectory(dataDir);
+                        }
+                        OpenFolder(dataDir);
+                        LogStore.Add("CatHome4", 1, "打开数据目录: " + dataDir, "CONFIG");
+                    }
+                    catch (Exception ex)
+                    {
+                        LogStore.Add("CatHome4", 2, "打开数据目录失败：" + ex.Message, "CONFIG");
+                    }
                 };
                 menu.Items.Add(openDataItem);
 

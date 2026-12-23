@@ -43,16 +43,6 @@ namespace CH4
 
         /// <summary>工具单 Dog owner ID——宿主 Dog 域（同 ToolOwnerId——OA 未开存活校验，多 Dog 未来可扩展独立 ID）</summary>
         private const long ToolOwnerId = 1;
-
-        /// <summary>RoundSummary 工单 owner ID——独立于会话工具工单（避免 RemoveByOwner 互扰）</summary>
-        private const long RoundSummaryOwnerId = 2;
-
-        /// <summary>RoundSummary 工单超时帧上限——一次性 LLM 调用（现实耗时约 60 s；2400 帧 = 240 秒上限，100ms/帧）</summary>
-        private const long RoundSummaryTimeoutFrames = 2400;
-
-
-        /// <summary>RoundSummary 后段提示词（拼在待总结内容之后——固定分隔符，界定待总结范围；格式要求单点在 A433 三段式前段，此处只引用不复述）。</summary>
-        private const string RoundSummaryPromptTail = "\\n——以上为本轮全部往来（用户输入与你自己的回复按序合并）。请按上面的三段式要求，用第一人称给出总结。";
         /// <summary>系统注入类型——现行唯一值 systemauto（后续类型扩在此处；未知值一律拒绝，不静默回落）。</summary>
         internal const string SysKindSystemAuto = "systemauto";
 
@@ -402,18 +392,8 @@ namespace CH4
         private int _errRetryCount;
         /// <summary>错误态自动重连间隔——固定 5 分钟（A418）</summary>
         private const long AutoRetryIntervalMs = 300000;
-        /// <summary>轮末总结开关——值源=外观配置池条目字段（A244 迁入；无生效外观=关）；关则轮末零成本跳过</summary>
-        private bool _roundSummaryEnabled;
         /// <summary>桌宠种类——值源=外观配置池条目字段（A245/A251；空 = 无桌宠，前端按空值渲染不显示）</summary>
         private string _petKind = "";
-        /// <summary>本轮 user 文本缓冲——轮末总结输入（全部 user 按序合并）。</summary>
-        private readonly StringBuilder _roundSummaryUserBuf = new StringBuilder();
-        /// <summary>本轮 text 缓冲——轮末总结输入（全部 text 按序合并）。</summary>
-        private readonly StringBuilder _roundSummaryTextBuf = new StringBuilder();
-        /// <summary>在途总结工单 officeId——0=无在途；&gt;0=待回收（谁发谁收，会话内自持）</summary>
-        private long _roundSummaryOfficeId;
-        /// <summary>在途总结块时间戳——固定插在 roundsum 之后（= roundsum ts + 1）。</summary>
-        private long _roundSummaryPendingTs;
 
         // [段5] 宿主服务引用（构造注入——宿主级共享面）
         /// <summary>LLM 运行时——ChatStream 调度（宿主 Bootstrap 注入；M3 apiConfigId 切换 SwapLlmRuntime 替换）</summary>
@@ -425,18 +405,19 @@ namespace CH4
         /// <summary>工具定义表——后台流式携带（宿主 BuildToolSpecs 产物；M3 改 toolNames 新会话 SetToolSpecs 更新）</summary>
         private ToolSpec[] _tools;
 
-        /// <summary>
-        /// 当前授权工具名提供者——catKey → 工具名数组（Admin 域实时解析当前 cat.cfg 名单；宿主启动期组合根注入）。
-        /// 授权面与注入面解耦（design-ch4-tools §三·十一）：注入面 _tools 是会话级提示快照，授权面实时查询。
-        /// 未接线（测试 / 裸构造）→ 回落 _tools 快照（旧语义）+ 一次告警——不静默放宽、不静默拒绝。
-        /// </summary>
-        internal static Func<string, string[]> AuthorizedToolNamesProvider;
-        /// <summary>
-        /// 组回执通知投递——派单方显式要求回执（origin 第五段）时由宿主投递回派单方。
-        /// 核心域不依赖 Admin 域（投递寻址在 Admin）；未接线 → 出声告警，不静默吞掉。
-        /// 入参：组名 / 派单方猫 key / 关联 seq / 回执正文。
-        /// </summary>
-        internal static Action<string, string, string, string> GroupReceiptNotifier;
+        /// <summary>会话对外依赖集合（A485）——组合根构造注入（取代原 10 个静态 Provider / Notifier）</summary>
+        private readonly ChatSessionServices _services;
+        /// <summary>轮末总结服务——轮末调度 / 工单回收 / 播报（A486 · R3a 自本类抽出）</summary>
+        private readonly RoundSummaryService _roundSummary;
+
+        /// <summary>对外依赖集合读面——跨类消费（ChatBridge 的 session.new 显示名刷新）</summary>
+        internal ChatSessionServices Services
+        {
+            get
+            {
+                return _services;
+            }
+        }
 
         /// <summary>授权面提供者缺失告警标志——只报一次（防每次判定刷屏）</summary>
         private bool _authorizedProviderWarned;
@@ -525,7 +506,7 @@ namespace CH4
         /// <param name="value">true=每轮结束后调度 LLMSimpleRequest 产出总结块</param>
         public void SetRoundSummary(bool value)
         {
-            _roundSummaryEnabled = value;
+            _roundSummary.SetEnabled(value);
         }
         /// <summary>设置桌宠种类——catcfg.apply 即时应用（A245 起值源=外观配置池条目字段）。</summary>
         /// <param name="kind">素材名（空 = 无桌宠不显示，由前端按空值处理）</param>
@@ -533,18 +514,6 @@ namespace CH4
         {
             _petKind = kind == null ? "" : kind;
         }
-
-        /// <summary>
-        /// 轮末总结 LLM 配置提供者——catKey → [endpoint, apikey, model]（Admin 域按 cat.cfg apiConfigId 解析；宿主启动期组合根注入）。
-        /// 未接线 / 返回空数组 → 本轮不出总结（不静默放行、不误报成功）。
-        /// </summary>
-        internal static Func<string, string[]> RoundSummaryLlmProvider;
-
-        /// <summary>
-        /// 轮末总结播报提供者——catKey → [启用标志（"1"/"0"）, 音色槽位值]（Admin 域按外观池条目解析；宿主启动期组合根注入）。
-        /// 未接线 / 启用标志非 "1" → 不出声（不静默放行、不误报成功）。
-        /// </summary>
-        internal static Func<string, string[]> SummaryAudioProvider;
 
         /// <summary>
         /// 缓存隔离键——LLM 请求身份（请求体 user_id + x-opencode-session 头）。
@@ -617,7 +586,8 @@ namespace CH4
         /// <param name="tools">工具定义表</param>
         /// <param name="executeTool">工具直执回调</param>
         /// <param name="viewStore">视图存储——F4 视图持久化</param>
-        public ChatSession(string id, string displayName, ChatContext context, SessionStore store, ILlmRuntime llmRuntime, OA oa, ToolSpec[] tools, Func<string, string, string> executeTool, SessionViewStore viewStore)
+        /// <param name="services">对外依赖集合（A485——组合根装配；null = 空集合，测试用）</param>
+        public ChatSession(string id, string displayName, ChatContext context, SessionStore store, ILlmRuntime llmRuntime, OA oa, ToolSpec[] tools, Func<string, string, string> executeTool, SessionViewStore viewStore, ChatSessionServices services)
         {
             if (id == null)
             {
@@ -629,11 +599,14 @@ namespace CH4
             }
             _id = id;
             _displayName = displayName;
+            _services = services == null ? new ChatSessionServices() : services;
             _context = context;
             _store = store;
             _viewStore = viewStore;
             _llmRuntime = llmRuntime;
             _oa = oa;
+            // A486——轮末总结服务（R3a 抽出）：OA / 视图存储 / 依赖集合 / 猫 key·显示名读取（调用时点取值）
+            _roundSummary = new RoundSummaryService(_oa, _viewStore, _services, delegate () { return _catKey; }, delegate () { return _displayName; });
             _tools = FilterPrivilegedSpecs(tools);
             _executeTool = executeTool;
             _dogs = new List<ToolOrderDog>();
@@ -995,8 +968,6 @@ namespace CH4
                 return _phase == ChatPhase.Idle;
             }
         }
-        /// <summary>会话重建委托——(会话, 初始消息, origin) → 是否已重建；由组合根注入（Core 不依赖 Admin）</summary>
-        public static Func<ChatSession, string, string, bool> SessionRebuilder;
         /// <summary>挂起的重建请求——true = 本轮收尾后执行（不在工具调用中途清前文）</summary>
         private bool _pendingRebuild;
         /// <summary>挂起重建的初始消息</summary>
@@ -1040,12 +1011,12 @@ namespace CH4
             string origin = _pendingRebuildOrigin;
             _pendingRebuildFirst = "";
             _pendingRebuildOrigin = "";
-            if (SessionRebuilder == null)
+            if (_services.SessionRebuilder == null)
             {
                 LogStore.Add("CatHome4", 2, "会话重建未执行（SessionRebuilder 未注入）: cat=" + _catKey, "CHAT");
                 return false;
             }
-            return SessionRebuilder(this, first, origin);
+            return _services.SessionRebuilder(this, first, origin);
         }
 
         /// <summary>当前相位（快照观测面）</summary>
@@ -1382,7 +1353,7 @@ namespace CH4
             // A254 会话内部分段埋点——cs.* 段进 LoopTiming（与主循环段同表展示在资源页签）
             long segTicks = Stopwatch.GetTimestamp();
             // RoundSummary——在途总结工单回收（每帧；无在途零成本返回）
-            PumpRoundSummary();
+            _roundSummary.Pump();
             LoopTiming.Accumulate("cs.summary", ElapsedMsSince(segTicks));
             if (_phase == ChatPhase.Idle)
             {
@@ -1465,8 +1436,7 @@ namespace CH4
             _sleepDueFrame = -1;
             _sleepReply = "";
             // RoundSummary——本轮输入缓冲清零（全部 user / 全部 text 按序累积）
-            _roundSummaryUserBuf.Clear();
-            _roundSummaryTextBuf.Clear();
+            _roundSummary.ResetRoundBuffers();
             _roundStartTick = System.Diagnostics.Stopwatch.GetTimestamp();
             // A393 新一轮开始 = 用户主动发起（继续 / 新消息），解除停止续推抑制
             _stopRequested = false;
@@ -1600,7 +1570,7 @@ namespace CH4
             {
                 _viewStore.OnUserMessage(LastMessage(), msgIndex, origin);
                 // RoundSummary——本轮 user 文本入缓冲（全部 user 按序；sys 注入不计入）
-                _roundSummaryUserBuf.AppendLine(text);
+                _roundSummary.AppendUserText(text);
             }
         }
 
@@ -1867,10 +1837,7 @@ namespace CH4
                 // [段2] 结果槽落位
                 _llmResultText = text.ToString();
                 // RoundSummary——本轮 text 入缓冲（全部 text 按序：工具轮间隙文本与最终回复同收）
-                if (_llmResultText.Length > 0)
-                {
-                    _roundSummaryTextBuf.AppendLine(_llmResultText);
-                }
+                _roundSummary.AppendText(_llmResultText);
                 _llmReasoning = _reasonAccum.ToString();
                 _llmToolCallsJson = toolCalls;
                 // L1-META 结算行（D5 分级——观测全链：LLM 流完成一行为准，SSE log 事件实时可见）
@@ -2972,7 +2939,7 @@ namespace CH4
         /// <returns>授权工具名数组（非 null）</returns>
         private string[] ResolveAuthorizedToolNames()
         {
-            if (AuthorizedToolNamesProvider == null)
+            if (_services.AuthorizedToolNamesProvider == null)
             {
                 if (!_authorizedProviderWarned)
                 {
@@ -2981,7 +2948,7 @@ namespace CH4
                 }
                 return DeclaredToolNames;
             }
-            string[] names = AuthorizedToolNamesProvider(_catKey);
+            string[] names = _services.AuthorizedToolNamesProvider(_catKey);
             if (names == null)
             {
                 return new string[0];
@@ -3325,7 +3292,7 @@ namespace CH4
             long sumTs = ViewTimestamp();
             _viewStore.AppendRoundSummary(roundsumJson, sumTs);
             // RoundSummary——轮末调度总结服务（开关开 + 配置可用；块固定插在 roundsum 之后 = ts + 1）
-            PostRoundSummary(sumTs + 1);
+            _roundSummary.Post(sumTs + 1);
             PostGroupReceiptIfNeeded();
             // A309 挂起重建——轮末执行（回执已落盘后才清前文）
             FlushPendingRebuild();
@@ -3401,125 +3368,12 @@ namespace CH4
             {
                 return;
             }
-            if (GroupReceiptNotifier == null)
+            if (_services.GroupReceiptNotifier == null)
             {
                 LogStore.Add("CatHome4", 2, "组回执通知未接线（GroupReceiptNotifier 为空）: cat=" + _catKey + " | 目标 " + parts[4], "GROUP");
                 return;
             }
-            GroupReceiptNotifier(parts[1], parts[4], parts[2], text);
-        }
-        /// <summary>RoundSummary 前段提示词——按猫身份生成的第一人称视角（向用户交代，不做第三方总结）。A433：强结构化三段式（我做了什么 / 结果如何 / 下一步）+ 全文 50 字硬上限；特殊字符与读音适配交 TTS 接口处理，提示词不再约束。</summary>
-        /// <returns>system 提示词</returns>
-        private string BuildRoundSummaryPromptHead()
-        {
-            string name = DisplayName;
-            if (name == null || name.Length == 0)
-            {
-                name = _catKey;
-            }
-            return "你是「" + name + "」。这一轮你刚做完事，现在向用户亲口交代。"
-                + "严格按下面三段式输出，全文不超过 50 个字（含标点），三句连成一段、不换行。\n"
-                + "第一句·我做了什么：第一人称、动词开头，一句话说清本轮的主线动作。\n"
-                + "第二句·结果如何：给最关键的结果或具体信息——做成了什么、查到了什么、卡在哪。\n"
-                + "第三句·下一步：只在有未完成事项时写一句打算；没有就不写，不许凑句。\n"
-                + "三句之外不要加任何东西。整体用口语、像当面说话；只说自己的动作与结果，不复述用户的要求；"
-                + "不用「用户」「助手」「该轮」这类旁观措辞；不要客套、不要编号、不要分点、不要标题。";
-        }
-        /// <summary>
-        /// RoundSummary——轮末调度：组 prompt 并投 LLMSimpleRequest 服务工单（开关开 + 配置可用 + 有内容时才发）。
-        /// 谁发谁收——officeId 记入 _roundSummaryOfficeId，由 Pump 每帧轮询回收。
-        /// </summary>
-        /// <param name="insertTs">总结块时间戳（= roundsum ts + 1——固定插在轮末统计之后）</param>
-        private void PostRoundSummary(long insertTs)
-        {
-            _roundSummaryOfficeId = 0;
-            _roundSummaryPendingTs = insertTs;
-            if (!_roundSummaryEnabled)
-            {
-                return;
-            }
-            string[] llm = RoundSummaryLlmProvider != null ? RoundSummaryLlmProvider(_catKey) : null;
-            if (llm == null || llm.Length < 3 || llm[0].Length == 0 || llm[1].Length == 0 || llm[2].Length == 0)
-            {
-                return;
-            }
-            string content = BuildRoundSummaryContent();
-            if (content.Length == 0)
-            {
-                return;
-            }
-            long officeId = _oa.Post(RoundSummaryOwnerId, "SVC", "LLMSimpleRequest", RoundSummaryTimeoutFrames);
-            if (officeId <= 0)
-            {
-                LogStore.Add("CatHome4", 2, "轮末总结发单失败（OA.Post 未受理）: cat=" + _catKey, "CHAT");
-                return;
-            }
-            _oa.SetStr(officeId, RoundSummaryOwnerId, "endpoint", llm[0]);
-            _oa.SetStr(officeId, RoundSummaryOwnerId, "apikey", llm[1]);
-            _oa.SetStr(officeId, RoundSummaryOwnerId, "model", llm[2]);
-            _oa.SetStr(officeId, RoundSummaryOwnerId, "system", BuildRoundSummaryPromptHead());
-            _oa.SetStr(officeId, RoundSummaryOwnerId, "content", content);
-            _roundSummaryOfficeId = officeId;
-        }
-        /// <summary>
-        /// RoundSummary——本轮待总结内容：全部 user + 全部 text 按序合并 + 后段提示词（固定分隔符）。
-        /// </summary>
-        /// <returns>普通段文本（轮内无内容返回空串）</returns>
-        private string BuildRoundSummaryContent()
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.Append(_roundSummaryUserBuf.ToString());
-            sb.Append(_roundSummaryTextBuf.ToString());
-            if (sb.Length == 0)
-            {
-                return "";
-            }
-            sb.Append(RoundSummaryPromptTail);
-            return sb.ToString();
-        }
-        /// <summary>
-        /// RoundSummary——在途工单回收（每帧调用）：闭合即取回执注入总结块；超时亦出声（失败可见）。
-        /// </summary>
-        private void PumpRoundSummary()
-        {
-            if (_roundSummaryOfficeId <= 0)
-            {
-                return;
-            }
-            long officeId = _roundSummaryOfficeId;
-            OfficeState st = _oa.GetStatus(officeId);
-            if (st != OfficeState.Closed && st != OfficeState.TimeOut)
-            {
-                return;
-            }
-            _roundSummaryOfficeId = 0;
-            string result = "";
-            Office office = _oa.GetOffice(officeId);
-            if (office.Result.Strs != null && office.Result.Strs.ContainsKey("result"))
-            {
-                result = office.Result.Strs["result"];
-            }
-            _oa.RemoveByOwner(RoundSummaryOwnerId);
-            if (st == OfficeState.TimeOut)
-            {
-                result = "ERR|TIMEOUT|轮末总结超时";
-            }
-            if (result.Length == 0)
-            {
-                result = "ERR|EMPTY|轮末总结无可读回执";
-            }
-            long ts = _roundSummaryPendingTs > 0 ? _roundSummaryPendingTs : ViewTimestamp();
-            string audioName = "";
-            if (!result.StartsWith("ERR|", StringComparison.Ordinal))
-            {
-                audioName = BuildSummaryAudioName(_catKey, ts);
-            }
-            _viewStore.AppendRoundSummaryNote(result, ts, audioName);
-            // A247——总结自动出声（外观配置启用时；失败记 Log、不影响轮次）；A265——音频名与块 payload 同源
-            if (audioName.Length > 0)
-            {
-                SpeakRoundSummary(result, audioName);
-            }
+            _services.GroupReceiptNotifier(parts[1], parts[4], parts[2], text);
         }
 
         /// <summary>
@@ -3668,111 +3522,6 @@ namespace CH4
                 return text;
             }
             return text.Substring(0, max) + "...";
-        }
-        /// <summary>
-        /// 中间段合成序号——避免同毫秒同名（临时文件，拼接成功后删除）。
-        /// </summary>
-        private static int _summarySegmentSeq;
-        /// <summary>
-        /// RoundSummary——总结文本自动出声：外观配置启用时后台合成并播放（不阻塞主线程；失败记 Log、不影响轮次）。
-        /// A371——「总结成音频」关闭（或外观为空）时仍产只含提示音的单文件：总结播放保留，只是不出人声。
-        /// </summary>
-        /// <param name="text">总结文本（非 ERR| 的正常总结）</param>
-        /// <param name="audioName">拼接后单文件名（与块 payload 同源，A265）</param>
-        private void SpeakRoundSummary(string text, string audioName)
-        {
-            Func<string, string[]> provider = SummaryAudioProvider;
-            if (provider == null || text.Length == 0)
-            {
-                return;
-            }
-            string catKey = _catKey;
-            string[] cfg = provider(catKey);
-            if (cfg == null || cfg.Length < 2)
-            {
-                return;
-            }
-            // A371——「总结成音频」关闭时不再整条跳过：仍产只含提示音的单文件（总结播放保留，仅不出人声）
-            bool chimeOnly = !string.Equals(cfg[0], "1", StringComparison.Ordinal);
-            string voice = chimeOnly ? "" : (cfg[1] == null ? "" : cfg[1]);
-            string displayName = ResolveSpeakName(catKey);
-            Task.Run(delegate ()
-            {
-                try
-                {
-                    RunSummarySpeak(catKey, displayName, voice, text, audioName, chimeOnly);
-                }
-                catch (Exception ex)
-                {
-                    LogStore.Add("CatHome4", 3, "轮末总结播报异常: " + ex.Message, "CHAT");
-                }
-            });
-        }
-        /// <summary>
-        /// 总结音频产物目录——TTS 服务产物目录（数据根 Data/tts，固定落点；不可用返回空串，不猜目录）。
-        /// </summary>
-        /// <returns>目录全路径；不可用空串</returns>
-        private static string ResolveSummaryAudioDir()
-        {
-            ITtsService tts = null;
-            string dir = "";
-            if (DataBox.TryResolve<ITtsService>(out tts) && tts != null)
-            {
-                dir = tts.OutputDir;
-            }
-            if (dir.Length == 0)
-            {
-                return "";
-            }
-            try
-            {
-                if (!System.IO.Directory.Exists(dir))
-                {
-                    System.IO.Directory.CreateDirectory(dir);
-                }
-            }
-            catch (Exception)
-            {
-                return "";
-            }
-            return dir;
-        }
-        /// <summary>
-        /// 总结音频单文件名（A265）——按轮次时间戳 + 猫 key 派生：块先落盘、合成在后台，名字必须可预算（视图层条目不改写）。
-        /// </summary>
-        /// <param name="catKey">猫 key</param>
-        /// <param name="ts">轮末时间戳（毫秒）</param>
-        /// <returns>文件名（不含目录）</returns>
-        private static string BuildSummaryAudioName(string catKey, long ts)
-        {
-            string stamp = DateTimeOffset.FromUnixTimeMilliseconds(ts).LocalDateTime.ToString("yyyyMMdd_HHmmss_fff");
-            return "summary_" + stamp + "_" + SafeNameSegment(catKey) + ".wav";
-        }
-        /// <summary>
-        /// 文件名片段清洗——只留字母数字与下划线/连字符（猫 key 进文件名，禁路径分隔符与非法字符）。
-        /// </summary>
-        /// <param name="raw">原始片段</param>
-        /// <returns>安全片段（无可用字符 = "cat"）</returns>
-        private static string SafeNameSegment(string raw)
-        {
-            if (raw == null || raw.Length == 0)
-            {
-                return "cat";
-            }
-            System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            for (int i = 0; i < raw.Length; i = i + 1)
-            {
-                char c = raw[i];
-                if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-')
-                {
-                    sb.Append(c);
-                }
-            }
-            if (sb.Length == 0)
-            {
-                return "cat";
-            }
-            return sb.ToString();
         }
     }
 }

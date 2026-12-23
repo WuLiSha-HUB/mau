@@ -49,15 +49,27 @@ namespace CatHome4.Core.Tests
         /// </summary>
         /// <param name="catId">猫 key</param>
         /// <param name="displayName">显示名</param>
+        /// <param name="services">对外依赖集合（null = 未接线）</param>
         /// <returns>会话实体</returns>
-        private static CH4.ChatSession CreateSession(string catId, string displayName)
+        private static CH4.ChatSession CreateSession(string catId, string displayName, CH4.ChatSessionServices services)
         {
             CH4.ToolRegistry.Init(new ToolSpec[0], null, new Dictionary<string, bool>());
             ChatContext ctx = new ChatContext();
             SessionStore store = new SessionStore(TempPath(catId, ".jsonl"));
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(TempPath(catId, ".view.jsonl"));
-            return new CH4.ChatSession(catId, displayName, ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            return new CH4.ChatSession(catId, displayName, ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, services);
+        }
+
+        /// <summary>
+        /// 构造最小会话（空依赖集合——未接线语义）。
+        /// </summary>
+        /// <param name="catId">猫 key</param>
+        /// <param name="displayName">显示名</param>
+        /// <returns>会话实体</returns>
+        private static CH4.ChatSession CreateSession(string catId, string displayName)
+        {
+            return CreateSession(catId, displayName, null);
         }
 
         /// <summary>派生值——未命中 = prompt − cacheHit；命中率 = cacheHit ÷ prompt。</summary>
@@ -188,33 +200,26 @@ namespace CatHome4.Core.Tests
             st.Completion = 120;
             meta.SessionTokens = st;
             new CH4.SessionMetaStore(path).Save(meta);
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string key) { return path; };
+            CH4.ChatSession session = CreateSession(catId, "恢复猫", services);
+            session.LoadMeta();
+            Assert.Equal("instance-1", session.SessionInstanceId);
+            Assert.Equal(1790951243483L, session.SessionCreatedAt);
+            string json = session.BuildStateJson();
+            using (JsonDocument doc = JsonDocument.Parse(json))
             {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return path; };
-                CH4.ChatSession session = CreateSession(catId, "恢复猫");
-                session.LoadMeta();
-                Assert.Equal("instance-1", session.SessionInstanceId);
-                Assert.Equal(1790951243483L, session.SessionCreatedAt);
-                string json = session.BuildStateJson();
-                using (JsonDocument doc = JsonDocument.Parse(json))
-                {
-                    JsonElement tokens = doc.RootElement.GetProperty("tokens");
-                    Assert.Equal(1000L, tokens.GetProperty("sessionPrompt").GetInt64());
-                    Assert.Equal(800L, tokens.GetProperty("sessionCacheHit").GetInt64());
-                    Assert.Equal(120L, tokens.GetProperty("sessionCompletion").GetInt64());
-                    Assert.Equal(200L, tokens.GetProperty("sessionMiss").GetInt64());
-                    Assert.Equal(0.8, tokens.GetProperty("sessionRate").GetDouble(), 4);
-                    JsonElement metaElement = doc.RootElement.GetProperty("meta");
-                    Assert.Equal("恢复猫", metaElement.GetProperty("displayName").GetString());
-                    // 易用性修复（A201 前端轮）：contextChars 改为推送时实时刷新——state 段给前文实况
-                    // （LoadMeta 恢复的文件值由落盘面承载；本用例前文为空，故实况为 0）
-                    Assert.Equal(0L, metaElement.GetProperty("contextChars").GetInt64());
-                }
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
+                JsonElement tokens = doc.RootElement.GetProperty("tokens");
+                Assert.Equal(1000L, tokens.GetProperty("sessionPrompt").GetInt64());
+                Assert.Equal(800L, tokens.GetProperty("sessionCacheHit").GetInt64());
+                Assert.Equal(120L, tokens.GetProperty("sessionCompletion").GetInt64());
+                Assert.Equal(200L, tokens.GetProperty("sessionMiss").GetInt64());
+                Assert.Equal(0.8, tokens.GetProperty("sessionRate").GetDouble(), 4);
+                JsonElement metaElement = doc.RootElement.GetProperty("meta");
+                Assert.Equal("恢复猫", metaElement.GetProperty("displayName").GetString());
+                // 易用性修复（A201 前端轮）：contextChars 改为推送时实时刷新——state 段给前文实况
+                // （LoadMeta 恢复的文件值由落盘面承载；本用例前文为空，故实况为 0）
+                Assert.Equal(0L, metaElement.GetProperty("contextChars").GetInt64());
             }
         }
 
@@ -242,32 +247,25 @@ namespace CatHome4.Core.Tests
             note.Done = 1;
             meta.Note = note;
             new CH4.SessionMetaStore(path).Save(meta);
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.SessionMetaPathProvider = delegate (string key) { return path; };
+            CH4.ChatSession session = CreateSession(catId, "边界猫", services);
+            session.LoadMeta();
+            Assert.Equal(12345L, session.ContextTokensKnown);
+            string json = session.BuildStateJson();
+            using (JsonDocument doc = JsonDocument.Parse(json))
             {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return path; };
-                CH4.ChatSession session = CreateSession(catId, "边界猫");
-                session.LoadMeta();
-                Assert.Equal(12345L, session.ContextTokensKnown);
-                string json = session.BuildStateJson();
-                using (JsonDocument doc = JsonDocument.Parse(json))
-                {
-                    JsonElement runMs = doc.RootElement.GetProperty("runMs");
-                    Assert.Equal(5800L, runMs.GetProperty("link").GetInt64());
-                    Assert.Equal(1800L, runMs.GetProperty("reply").GetInt64());
-                    Assert.Equal(0L, runMs.GetProperty("think").GetInt64());
-                    // 相位不恢复——恢复后一律 idle
-                    Assert.Equal("idle", doc.RootElement.GetProperty("runState").GetString());
-                    Assert.Equal(7, doc.RootElement.GetProperty("requests").GetInt32());
-                    JsonElement noteElement = doc.RootElement.GetProperty("note");
-                    Assert.Equal(3, noteElement.GetProperty("tasks").GetArrayLength());
-                    Assert.Equal(1, noteElement.GetProperty("current").GetInt32());
-                    Assert.Equal(1, noteElement.GetProperty("done").GetInt32());
-                }
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
+                JsonElement runMs = doc.RootElement.GetProperty("runMs");
+                Assert.Equal(5800L, runMs.GetProperty("link").GetInt64());
+                Assert.Equal(1800L, runMs.GetProperty("reply").GetInt64());
+                Assert.Equal(0L, runMs.GetProperty("think").GetInt64());
+                // 相位不恢复——恢复后一律 idle
+                Assert.Equal("idle", doc.RootElement.GetProperty("runState").GetString());
+                Assert.Equal(7, doc.RootElement.GetProperty("requests").GetInt32());
+                JsonElement noteElement = doc.RootElement.GetProperty("note");
+                Assert.Equal(3, noteElement.GetProperty("tasks").GetArrayLength());
+                Assert.Equal(1, noteElement.GetProperty("current").GetInt32());
+                Assert.Equal(1, noteElement.GetProperty("done").GetInt32());
             }
         }
 
@@ -277,19 +275,12 @@ namespace CatHome4.Core.Tests
         {
             string catId = "meta-fresh-" + Guid.NewGuid().ToString("N");
             string path = TempPath(catId, ".session.json");
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return path; };
-                CH4.ChatSession session = CreateSession(catId, "新猫");
-                session.LoadMeta();
-                Assert.True(session.SessionInstanceId.Length > 0);
-                Assert.True(session.SessionCreatedAt > 0);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices bootServices = new CH4.ChatSessionServices();
+            bootServices.SessionMetaPathProvider = delegate (string key) { return path; };
+            CH4.ChatSession session = CreateSession(catId, "新猫", bootServices);
+            session.LoadMeta();
+            Assert.True(session.SessionInstanceId.Length > 0);
+            Assert.True(session.SessionCreatedAt > 0);
         }
 
         /// <summary>
@@ -300,27 +291,20 @@ namespace CatHome4.Core.Tests
         {
             string catId = "meta-reset-" + Guid.NewGuid().ToString("N");
             string path = TempPath(catId, ".session.json");
-            Func<string, string> prev = CH4.ChatSession.SessionMetaPathProvider;
-            try
-            {
-                CH4.ChatSession.SessionMetaPathProvider = delegate (string key) { return path; };
-                CH4.ChatSession session = CreateSession(catId, "重置猫");
-                session.LoadMeta();
-                string first = session.SessionInstanceId;
-                session.ResetStats();
-                Assert.NotEqual(first, session.SessionInstanceId);
-                Assert.True(session.SessionInstanceId.Length > 0);
-                CH4.SessionMeta saved = new CH4.SessionMetaStore(path).Load();
-                Assert.NotNull(saved);
-                Assert.Equal(session.SessionInstanceId, saved.SessionId);
-                Assert.Equal(catId, saved.CatId);
-                Assert.Equal("重置猫", saved.DisplayName);
-                Assert.Equal(0L, saved.SessionTokens.Prompt);
-            }
-            finally
-            {
-                CH4.ChatSession.SessionMetaPathProvider = prev;
-            }
+            CH4.ChatSessionServices resetServices = new CH4.ChatSessionServices();
+            resetServices.SessionMetaPathProvider = delegate (string key) { return path; };
+            CH4.ChatSession session = CreateSession(catId, "重置猫", resetServices);
+            session.LoadMeta();
+            string first = session.SessionInstanceId;
+            session.ResetStats();
+            Assert.NotEqual(first, session.SessionInstanceId);
+            Assert.True(session.SessionInstanceId.Length > 0);
+            CH4.SessionMeta saved = new CH4.SessionMetaStore(path).Load();
+            Assert.NotNull(saved);
+            Assert.Equal(session.SessionInstanceId, saved.SessionId);
+            Assert.Equal(catId, saved.CatId);
+            Assert.Equal("重置猫", saved.DisplayName);
+            Assert.Equal(0L, saved.SessionTokens.Prompt);
         }
 
         /// <summary>显示名刷新——SetDisplayName 空值不覆盖（session.new 无配置时保持原值）。</summary>
@@ -345,7 +329,7 @@ namespace CatHome4.Core.Tests
             SessionStore store = new SessionStore(TempPath(catId, ".jsonl"));
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(TempPath(catId, ".view.jsonl"));
-            CH4.ChatSession session = new CH4.ChatSession(catId, "字符猫", ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            CH4.ChatSession session = new CH4.ChatSession(catId, "字符猫", ctx, store, new NullLlm(), oa, new ToolSpec[0], delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, null);
             string json = session.BuildStateJson();
             using (JsonDocument doc = JsonDocument.Parse(json))
             {

@@ -94,13 +94,13 @@ namespace CatHome4.Core.Tests
                 tools[i] = new ToolSpec(toolNames[i], toolNames[i], "{}");
             }
             CH4.ToolRegistry.Init(tools, null, null);
-            CH4.ChatSession.AuthorizedToolNamesProvider = null;
             string archiveDir = Path.Combine(Path.GetTempPath(), "cat4tb_" + Guid.NewGuid().ToString("N"));
-            CH4.ChatSession.TimebackArchiveDirProvider = delegate (string catKey)
+            CH4.ChatSessionServices services = new CH4.ChatSessionServices();
+            services.TimebackArchiveDirProvider = delegate (string catKey)
             {
                 return archiveDir;
             };
-            CH4.ChatSession.TimebackInfoProvider = delegate ()
+            services.TimebackInfoProvider = delegate ()
             {
                 // 探针——采集点猫上下文（修复前读到空猫 → 归档第二行空心）
                 string cat = CH4.ToolCatContext.CurrentCatKey;
@@ -111,26 +111,18 @@ namespace CatHome4.Core.Tests
             SessionStore store = new SessionStore(tmp);
             OA oa = new OA(new ThreadGuard());
             CH4.SessionViewStore viewStore = new CH4.SessionViewStore(Path.Combine(Path.GetTempPath(), "cat4tb_" + Guid.NewGuid().ToString("N") + ".view.jsonl"));
-            CH4.ChatSession session = new CH4.ChatSession("tb-session", "tb", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore);
+            CH4.ChatSession session = new CH4.ChatSession("tb-session", "tb", ctx, store, llm, oa, tools, delegate (string name, string args) { return "ERR|NO_TOOL|" + name; }, viewStore, services);
             session.SetCatKey("tb-session");
             return session;
         }
 
         /// <summary>
-        /// 泵会话直到 Idle——上限 500 帧（防死循环）。
+        /// 泵会话直到 Idle——委托 TestPump.UntilIdle（帧数 + 墙钟双限）。
         /// </summary>
         /// <param name="session">会话</param>
         private static void PumpUntilIdle(CH4.ChatSession session)
         {
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (session.IsIdle && i >= 2)
-                {
-                    break;
-                }
-            }
+            TestPump.UntilIdle(session);
         }
 
         /// <summary>
@@ -868,7 +860,7 @@ namespace CatHome4.Core.Tests
             MockLlm llm = new MockLlm();
             string archiveDir = Path.Combine(Path.GetTempPath(), "cat4tb_writelog_" + Guid.NewGuid().ToString("N"));
             CH4.ChatSession session = CreateSession(llm);
-            CH4.ChatSession.TimebackArchiveDirProvider = delegate (string catKey)
+            session.Services.TimebackArchiveDirProvider = delegate (string catKey)
             {
                 return archiveDir;
             };
@@ -897,7 +889,6 @@ namespace CatHome4.Core.Tests
             Assert.Contains("DENY", meta);
             Assert.Contains("time · ", meta);
             Assert.DoesNotContain("timeback-back · ", meta);
-            CH4.ChatSession.TimebackArchiveDirProvider = null;
             Directory.Delete(archiveDir, true);
         }
 
@@ -945,7 +936,7 @@ namespace CatHome4.Core.Tests
             MockLlm llm = new MockLlm();
             string archiveDir = Path.Combine(Path.GetTempPath(), "cat4tb_scope_" + Guid.NewGuid().ToString("N"));
             CH4.ChatSession session = CreateSession(llm);
-            CH4.ChatSession.TimebackArchiveDirProvider = delegate (string catKey)
+            session.Services.TimebackArchiveDirProvider = delegate (string catKey)
             {
                 return archiveDir;
             };
@@ -1433,15 +1424,7 @@ namespace CatHome4.Core.Tests
             session.PostUserMessage("开域后不回收");
             // 拉起瞬间即回 Idle（与 Note 拉起同构）——PumpUntilIdle 在首次 Idle 即退出、拉起消息尚未入前文，
             // 故泵到「提示出现 3 次且回到 Idle」或上限 500 帧
-            for (int i = 0; i < 500; i = i + 1)
-            {
-                session.Pump();
-                Thread.Sleep(5);
-                if (CountPullText(session) >= 3 && session.IsIdle)
-                {
-                    break;
-                }
-            }
+            TestPump.Until(session, delegate () { return CountPullText(session) >= 3 && session.IsIdle; });
             // 闸门生效——最终回到 Idle（不无限空转）
             Assert.True(session.IsIdle, "phase=" + session.Phase.ToString());
             // 域仍未回收
