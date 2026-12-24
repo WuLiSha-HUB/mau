@@ -16,3 +16,6 @@ host/html/tests/node_modules/
 
 # C# 仓历史备份（切换 Go 主仓后的一轮临时保留，验证后删除）
 /.git.csharp-20261114/
+
+# 部署链临时报告（mau-setup 默认报告落点——可重跑生成，不入历史）
+/CatTemp/
