@@ -2109,7 +2109,7 @@ namespace CH4
             entry["noteActive"] = NoteActive;
             entry["contextCount"] = ContextCount;
             entry["context"] = ContextTokensKnown;
-            entry["contextChars"] = ComputeContextChars();
+            entry["contextChars"] = ContextCharsKnown();
             entry["lastActiveAt"] = LastActiveAtKnown;
             entry["sessionPrompt"] = _sessionPrompt;
             entry["sessionCompletion"] = _sessionCompletion;
@@ -2242,9 +2242,9 @@ namespace CH4
             string pendingJson = BuildPendingFragment();
             // A201 会话元数据面——displayName / 会话实例 ID / 时间戳 / 前文条数与字符数（持久化面见 design-ch4-protocol §十三）
             // 易用性修复（A201 前端轮）：① lastActiveAt 在恢复导入后为 0（ReplaceMessages 不刷新）→ 回落创建时刻（与落盘面 SaveMeta 同口径）
-            //                       ② contextChars 原缓存只在轮末刷新（轮内滞后）→ 推送时实时刷新
+            //                       ② contextChars 原缓存只在轮末刷新（轮内滞后）→ 推送时按前文变动失效读数（ContextCharsKnown——变动才重算，不逐帧全量）
             long lastActive = LastActiveAtKnown;
-            _contextChars = ComputeContextChars();
+            long contextCharsNow = ContextCharsKnown();
             string metaJson = JsonUtil.Object(
                 ("catId", _id),
                 ("displayName", _displayName),
@@ -2252,7 +2252,7 @@ namespace CH4
                 ("createdAt", _sessionCreatedAt),
                 ("lastActiveAt", lastActive),
                 ("contextCount", _context.GetMessageCount()),
-                ("contextChars", _contextChars));
+                ("contextChars", contextCharsNow));
             return JsonUtil.Object(
                 ("sessionId", Id),
                 ("runState", name),

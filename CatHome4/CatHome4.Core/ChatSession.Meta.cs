@@ -194,6 +194,26 @@ namespace CH4
             }
             return total;
         }
+        /// <summary>前文总字符数缓存失效判据——上次计算时的前文变动时刻（Unix 毫秒）</summary>
+        private long _contextCharsChangeAt;
+        /// <summary>前文总字符数缓存失效判据——上次计算时的消息条数</summary>
+        private int _contextCharsCount;
+        /// <summary>
+        /// 前文总字符数读数面——前文有变动（变更时刻或条数变化）才重算，否则直接返回缓存值（不逐帧全量重算）。
+        /// </summary>
+        /// <returns>字符总数</returns>
+        private long ContextCharsKnown()
+        {
+            long changeAt = _context.LastChangeAt;
+            int count = _context.GetMessageCount();
+            if (changeAt != _contextCharsChangeAt || count != _contextCharsCount)
+            {
+                _contextChars = ComputeContextChars();
+                _contextCharsChangeAt = changeAt;
+                _contextCharsCount = count;
+            }
+            return _contextChars;
+        }
 
         /// <summary>
         /// 本轮起算 → 当前的耗时毫秒——roundsum 载荷与元数据落盘共用单点（A202）。

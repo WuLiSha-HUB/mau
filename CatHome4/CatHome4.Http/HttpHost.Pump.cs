@@ -31,7 +31,11 @@ namespace CatHome4.Http
                 {
                     Thread.Sleep(SnapshotIntervalMs);
                     // 快照构建归主线程（ThreadGuard——OA.GetSnapshot 仅宿主主线程）——后台只置标志，主线程 PumpMainThread 消费
-                    _snapshotPending = true;
+                    // 对话端口无 SSE 连接时不置位（无消费者——快照与视图帧构建全速空转；连接到来后下一拍自然置位）
+                    if (!_surfaceChat || ClientCount > 0)
+                    {
+                        _snapshotPending = true;
+                    }
                     PushLogIncrements();
                     // A389 周期任务——每满一分钟跑一次（可空；异常出声后继续，不炸推送循环）
                     if (_periodicTask != null)
@@ -59,41 +63,23 @@ namespace CatHome4.Http
             }
         }
 
-        /// <summary>
-        /// 快照注入页面标题——根对象加 title 字段（不可变快照复制 + 字段前置；解析失败原样返回）。
-        /// </summary>
+        /// <summary>快照注入页面标题——根对象头插入 title 字段（字符串头插入，不整份解析重写；首字符非 { 原样返回）。</summary>
         /// <param name="json">原快照 JSON</param>
         /// <param name="title">标题文本（displayName · Chat）</param>
         /// <returns>注入后的快照 JSON</returns>
         private static string InjectSnapshotTitle(string json, string title)
         {
-            try
+            // 字符串头插入——不做整份 JSON 的解析 + 重写（每帧每 host 各调一次，全量 Parse/Write 是同帧 18 份的重复工作）
+            if (json == null || json.Length == 0 || json[0] != '{')
             {
-                using (JsonDocument doc = JsonUtil.ParseStrict(json))
-                {
-                    JsonElement root = doc.RootElement;
-                    using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
-                    {
-                        using (Utf8JsonWriter writer = new Utf8JsonWriter(ms))
-                        {
-                            writer.WriteStartObject();
-                            writer.WriteString("title", title);
-                            foreach (JsonProperty prop in root.EnumerateObject())
-                            {
-                                writer.WritePropertyName(prop.Name);
-                                prop.Value.WriteTo(writer);
-                            }
-                            writer.WriteEndObject();
-                        }
-                        return System.Text.Encoding.UTF8.GetString(ms.ToArray());
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // 快照畸形——原样返回（观测面不受单帧异常影响）
                 return json;
             }
+            string titleLiteral = JsonSerializer.Serialize(title);
+            if (json.Length == 1 || json[1] == '}')
+            {
+                return "{\"title\":" + titleLiteral + "}";
+            }
+            return "{\"title\":" + titleLiteral + "," + json.Substring(1);
         }
 
         /// <summary>
@@ -102,6 +88,11 @@ namespace CatHome4.Http
         public void PumpMainThread()
         {
             if (!_snapshotPending)
+            {
+                return;
+            }
+            // 对话端口无 SSE 连接不消费——pending 保留，连接到来下一帧即构建（主端口面照常：frame 流 / patch / 快照缓存仍要跑）
+            if (_surfaceChat && ClientCount == 0)
             {
                 return;
             }
