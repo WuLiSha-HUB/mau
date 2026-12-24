@@ -62,7 +62,7 @@ func TestViewBlockItemJSON(t *testing.T) {
 
 // TestIsPersistType 持久族判定——临时族与 empty 不入表。
 func TestIsPersistType(t *testing.T) {
-	for _, rt := range []string{TypeUser, TypeSystemAutoMessage, TypeText, TypeReason, TypeToolCard, TypeRoundSum, TypeRoundSummary} {
+	for _, rt := range []string{TypeUser, TypeSystemAutoMessage, TypeText, TypeReason, TypeToolCalls, TypeToolCard, TypeRoundSum, TypeRoundSummary} {
 		if !IsPersistType(rt) {
 			t.Fatalf("%s 应为持久族", rt)
 		}

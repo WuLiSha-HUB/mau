@@ -388,3 +388,47 @@ describe('工具决策流——toolcallsse（消息流内临时块 · 2026-12-24
         expect(document.getElementById('chatToolcallsLiveHost')).toBeNull();
     });
 });
+
+describe('工具决策持久块——toolcalls（消息流内持久块 · 2026-12-24）', () => {
+    /// toolcalls 载荷（与后端 toolCallsLive.contextJSON 同形；persist 块 payload 是对象）
+    function tcPayload(name, chars, tail) {
+        return { calls: [{ name: name, chars: chars, tail: tail }] };
+    }
+
+    it('persistRender toolcalls → 气泡「工具决策 · 名 · N 字符」+ 参数尾巴正文', () => {
+        const node = window.persistRender({
+            type: 'toolcalls',
+            ts: 123,
+            msgIndex: -1,
+            payload: tcPayload('text-write', 5000, 'abcdef')
+        });
+        expect(node.classList.contains('assistant')).toBe(true);
+        expect(node.classList.contains('tool')).toBe(true);
+        expect(node.getAttribute('data-type')).toBe('toolcalls');
+        expect(node.querySelector('.chat-toolcalls')).not.toBeNull();
+        expect(node.textContent).toContain('工具决策');
+        expect(node.textContent).toContain('text-write');
+        expect(node.textContent).toContain('5000 字符');
+        expect(node.textContent).toContain('省略');
+        expect(node.textContent).toContain('abcdef');
+    });
+
+    it('持久块到达 → toolcallsse 临时块退场（同一段不留两份）', () => {
+        window.liveApply({ type: 'toolcallsse', context: JSON.stringify(tcPayload('time', 2, '{}')) });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeTruthy();
+        window.persistAppend([{ type: 'toolcalls', ts: 1, msgIndex: -1, payload: tcPayload('time', 2, '{}') }], true);
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeNull();
+        expect(document.getElementById('chatMsgs').textContent).toContain('工具决策');
+    });
+
+    it('多工具调用聚合——头行逐名 + 正文字符数 / 尾巴按调用分段', () => {
+        const node = window.buildToolCallsBlock({ calls: [
+            { name: 'text-read', chars: 20, tail: '{"path":"a"}' },
+            { name: 'text-grep', chars: 30, tail: '{"keyword":"x"}' }
+        ] }, { type: 'toolcalls', ts: 5, msgIndex: -1 });
+        expect(node.textContent).toContain('text-read / text-grep');
+        expect(node.textContent).toContain('[text-read]');
+        expect(node.textContent).toContain('[text-grep]');
+        expect(node.textContent).toContain('50 字符');
+    });
+});

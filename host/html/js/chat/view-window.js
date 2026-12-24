@@ -106,6 +106,9 @@ function walEstH(type, chars, isTail, collapsed) {
     if (type === 'inject_report') {
         return 700;
     }
+    if (type === 'toolcalls') {
+        return 90;   // 工具决策块：头行 + 尾巴正文（限高 240 内）——粗估中位
+    }
     return 50;
 }
 

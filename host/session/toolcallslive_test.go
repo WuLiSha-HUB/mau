@@ -112,3 +112,104 @@ func TestToolCallsLiveMultiCall(t *testing.T) {
 		t.Fatalf("次条不符: %+v", calls[1])
 	}
 }
+
+// countToolCallsBlocks 视图层 toolcalls 块计数（测试用）。
+func countToolCallsBlocks(sess *Session) int {
+	count := 0
+	for _, block := range sess.Views.Blocks() {
+		if block.RenderType == TypeToolCalls {
+			count++
+		}
+	}
+	return count
+}
+
+// TestSealToolCallsLivePersists toolcallsse 收口——落持久 toolcalls 块并把临时区归空（幂等）。
+func TestSealToolCallsLivePersists(t *testing.T) {
+	sess, _ := newRoundTestSession(t)
+	sess.AttachView()
+	sess.consumeStreamEvent(StreamEvent{Kind: StreamToolCallsStart})
+	sess.consumeStreamEvent(StreamEvent{Kind: StreamToolCallsDelta, Text: `[{"index":0,"name":"text-write","arguments":"abc"}]`})
+	if frame := sess.TakeViewFrameJSON(); !strings.Contains(frame, `"type":"toolcallsse"`) {
+		t.Fatalf("前置：live 应为 toolcallsse: %s", frame)
+	}
+	sess.sealToolCallsLive()
+	blocks := sess.Views.Blocks()
+	var got *ViewBlock
+	for _, block := range blocks {
+		if block.RenderType == TypeToolCalls {
+			got = block
+		}
+	}
+	if got == nil || countToolCallsBlocks(sess) != 1 {
+		t.Fatalf("工具决策未落持久块: %d", countToolCallsBlocks(sess))
+	}
+	if got.MsgIndex != -1 {
+		t.Fatalf("独立块 MsgIndex 应为 -1: %d", got.MsgIndex)
+	}
+	calls := parseToolCallsLiveContext(t, got.Payload)
+	if len(calls) != 1 || calls[0].Name != "text-write" || calls[0].Chars != 3 || calls[0].Tail != "abc" {
+		t.Fatalf("持久块载荷不符: %s", got.Payload)
+	}
+	if frame := sess.TakeViewFrameJSON(); !strings.Contains(frame, `"live":{"type":"empty"`) {
+		t.Fatalf("落块后临时区应归空（同一段工具决策不留两份）: %s", frame)
+	}
+	// 幂等——再调一次不重复落块
+	sess.sealToolCallsLive()
+	if count := countToolCallsBlocks(sess); count != 1 {
+		t.Fatalf("重复落块: %d", count)
+	}
+}
+
+// TestEnterPhaseLeaveToolPersists 离开 tool 态即收口——live toolcallsse 落成持久 toolcalls 块。
+func TestEnterPhaseLeaveToolPersists(t *testing.T) {
+	sess, _ := newRoundTestSession(t)
+	sess.AttachView()
+	sess.consumeStreamEvent(StreamEvent{Kind: StreamToolCallsStart})
+	sess.consumeStreamEvent(StreamEvent{Kind: StreamToolCallsDelta, Text: `[{"index":0,"name":"time","arguments":"{}"}]`})
+	sess.TakeViewFrameJSON()
+	sess.enterPhase(PhaseRun)
+	if count := countToolCallsBlocks(sess); count != 1 {
+		t.Fatalf("离开 tool 态未落工具决策块: %d", count)
+	}
+	if frame := sess.TakeViewFrameJSON(); !strings.Contains(frame, `"live":{"type":"empty"`) {
+		t.Fatalf("离开 tool 态临时区应归空: %s", frame)
+	}
+}
+
+// TestRoundToolCallsBlockOnce 端到端——一次工具轮：决策流增量 → 工具批入口落一块持久 toolcalls。
+func TestRoundToolCallsBlockOnce(t *testing.T) {
+	sess, _ := newRoundTestSession(t)
+	sess.AttachView()
+	sess.SetStreamer(&fakeStreamer{scripts: [][]StreamEvent{
+		{
+			{Kind: StreamToolCallsStart},
+			{Kind: StreamToolCallsDelta, Text: `[{"index":0,"name":"time","arguments":"{}"}]`},
+			{Kind: StreamToolCalls, Text: `[{"id":"call_1","type":"function","function":{"name":"time","arguments":"{}"}}]`},
+			{Kind: StreamFinish, Text: "tool_calls"},
+			{Kind: StreamDone},
+		},
+		{
+			{Kind: StreamText, Text: "完成"},
+			{Kind: StreamDone},
+		},
+	}})
+	sess.PostUser("hi", "user", "", "")
+	pumpUntilIdle(t, sess)
+	if count := countToolCallsBlocks(sess); count != 1 {
+		t.Fatalf("工具轮应落一块持久 toolcalls: %d", count)
+	}
+	blocks := sess.Views.Blocks()
+	ti, ci := -1, -1
+	for i, b := range blocks {
+		if b.RenderType == TypeToolCalls && ti < 0 {
+			ti = i
+		}
+		if b.RenderType == TypeToolCard && ci < 0 {
+			ci = i
+		}
+	}
+	if ti < 0 || ci < 0 || ti > ci {
+		t.Fatalf("块序不符（toolcalls=%d toolcard=%d）", ti, ci)
+	}
+}

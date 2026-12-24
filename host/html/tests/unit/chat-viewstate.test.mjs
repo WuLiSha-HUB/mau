@@ -312,6 +312,28 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         expect(altBox().querySelector('.vx-cmd-out')).not.toBeNull();
     });
 
+    it('工具决策持久块：工具开关开 → 命令行 `⚒ 工具决策 <名> · N 字符`；关 → 不显示', () => {
+        appendItem({ type: 'toolcalls', ts: 1, msgIndex: -1, payload: { calls: [{ name: 'text-write', chars: 5000, tail: 'abcdef' }] } });
+        codeMode(true, false, false);
+        const line = altBox().querySelector('.vx-cmd-line');
+        expect(line).not.toBeNull();
+        expect(line.textContent).toContain('工具决策');
+        expect(line.textContent).toContain('text-write');
+        expect(line.textContent).toContain('5000 字符');
+        codeMode(false, false, false);
+        expect(altBox().textContent).not.toContain('工具决策');
+    });
+
+    it('代码：工具决策持久块到达即收口 live toolcallsse（不留两份）', () => {
+        codeMode(true, false, false);
+        window.vmAltLiveApply('toolcallsse', JSON.stringify({ calls: [{ name: 'time', chars: 2, tail: '{}' }] }));
+        expect(altBox().querySelector('.vm-live')).not.toBeNull();
+        appendItem({ type: 'toolcalls', ts: 2, msgIndex: -1, payload: { calls: [{ name: 'time', chars: 2, tail: '{}' }] } });
+        expect(altBox().querySelector('.vm-live')).toBeNull();
+        window.vmRenderAlt();
+        expect(altBox().textContent).toContain('工具决策');
+    });
+
     it('代码：正文没围栏的缩进代码段也进视图（2026-11-15 v4 放宽）', () => {
         appendItem({
             type: 'text', msgIndex: 1,

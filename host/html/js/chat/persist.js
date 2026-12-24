@@ -190,6 +190,10 @@ function persistAppend(items, auto) {
             if (items[i].type === 'user' && typeof thinkSealedMark === 'function') {
                 thinkSealedMark('');
             }
+            // 工具决策块到达 = 消息流内 toolcallsse 临时块退场（同一段不留两份；live empty 帧随后同效）
+            if (items[i].type === 'toolcalls' && typeof toolcallsLiveClear === 'function') {
+                toolcallsLiveClear();
+            }
         }
     }
     // 思考临时块保持在末尾——它承载「本轮最新内容」，永远排在已落块之后

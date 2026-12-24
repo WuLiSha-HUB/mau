@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-const PERSIST_TYPES = ['user', 'text', 'reason', 'toolcard', 'retry', 'error', 'inject_report', 'roundsum'];
+const PERSIST_TYPES = ['user', 'text', 'reason', 'toolcalls', 'toolcard', 'retry', 'error', 'inject_report', 'roundsum'];
 const LIVE_TYPES = ['replysse', 'thinksse', 'toolcallsse'];
 
 /// 块体类例外——完成态思考自持 `.chat-think`、工具族自持 `.chat-tool`（`BLOCK_DECL` 未建模这两族块体；
@@ -58,7 +58,7 @@ function expectRowContract(node, type) {
 }
 
 describe('块型渲染——结构契约', () => {
-    it('persist 八类——空载荷不抛 + 行契约齐备', () => {
+    it('persist 九类——空载荷不抛 + 行契约齐备', () => {
         for (const t of PERSIST_TYPES) {
             const fn = window.PERSIST_RENDERERS[t];
             expect(typeof fn, t + ' 渲染函数').toBe('function');
@@ -114,7 +114,7 @@ describe('块型渲染——结构契约', () => {
 describe('形态契约', () => {
     it('persist 十类 + 思考流全气泡，底部临时区两件朴素（2026-11-15 思考流上移至消息流）', () => {
         const bubbles = Object.keys(window.BLOCK_DECL).filter((t) => window.BLOCK_DECL[t].form === 'bubble');
-        expect(bubbles.sort()).toEqual(['error', 'inject_report', 'reason', 'retry', 'roundsum', 'roundsummary', 'systemautomessage', 'text', 'thinksse', 'toolcallsse', 'toolcard', 'user']);
+        expect(bubbles.sort()).toEqual(['error', 'inject_report', 'reason', 'retry', 'roundsum', 'roundsummary', 'systemautomessage', 'text', 'thinksse', 'toolcalls', 'toolcallsse', 'toolcard', 'user']);
         const plains = Object.keys(window.BLOCK_DECL).filter((t) => window.BLOCK_DECL[t].form === 'plain');
         expect(plains.sort()).toEqual(['replysse', 'toolrun']);
     });

@@ -311,6 +311,23 @@ func (v *ViewStore) AppendReason(text string, durMs int64, timestamp int64) {
 	v.emit(block)
 }
 
+// AppendToolCalls 追加工具决策条目——独立块（MsgIndex = -1）。
+//
+// 工具决策流收口（sealToolCallsLive）：把 toolcallsse 的实时投影（name / 总字符数 / 尾巴）
+// 落成持久块——与思考块同口径（离开流式态即在上方留块，同一段不留两份）。
+// 载荷与 live context 同形（{"calls":[{name,chars,tail}]}）——前端两个面共用同一摘要件。
+func (v *ViewStore) AppendToolCalls(payloadJSON string, timestamp int64) {
+	if payloadJSON == "" {
+		return
+	}
+	block := v.newBlock(TypeToolCalls, payloadJSON, timestamp, -1)
+	v.mu.Lock()
+	v.blocks = append(v.blocks, block)
+	v.mu.Unlock()
+	v.appendLine(viewBlockLine(block))
+	v.emit(block)
+}
+
 // AppendError 追加错误条目——LLM 错误气泡（非真实前文派生；写入即落盘）。
 func (v *ViewStore) AppendError(text string, timestamp int64) {
 	if text == "" {

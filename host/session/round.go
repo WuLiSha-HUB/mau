@@ -188,6 +188,10 @@ type roundState struct {
 	streamClosedNoProgress int
 	// finishReason 本次请求 finish_reason
 	finishReason string
+	// lengthContinue 输出达上限（finish_reason=length）tool_calls 续写状态（nil = 无）
+	lengthContinue *lengthContinueState
+	// lengthContinueCount 本轮已发起的截断续写次数（lengthContinueMaxRounds 封顶）
+	lengthContinueCount int
 
 	// requestCount 本轮 API 请求次数
 	requestCount int64
@@ -579,6 +583,8 @@ func (s *Session) resetRoundCounters() {
 	r.toolDone = false
 	r.sleepDueFrame = -1
 	r.sleepReply = ""
+	r.lengthContinue = nil
+	r.lengthContinueCount = 0
 	r.roundStartedAt = time.Now()
 	r.roundPhases = SessionPhases{}
 	r.roundElapsedMs = 0
@@ -613,6 +619,8 @@ func (s *Session) resetRoundCountersForContinuation() {
 	r.toolDone = false
 	r.sleepDueFrame = -1
 	r.sleepReply = ""
+	r.lengthContinue = nil
+	r.lengthContinueCount = 0
 	// 相位——拉起前 phaseSettle 已结清当前段；此处保证无悬挂活跃段后进入 link
 	r.phaseKind = -1
 	r.phaseStart = time.Time{}
@@ -624,9 +632,20 @@ func (s *Session) resetRoundCountersForContinuation() {
 // launchLlm 启动 LLM 流——消息序列固化 + 后台消费 + 链路态。
 func (s *Session) launchLlm() {
 	r := s.roundState()
-	messages := s.Context.Messages()
-	// 前文巡检（design-ch4-ctx-rebuild §二）：首段与留档不一致 → 按留档重建；节流 60 s 见 ctxPatrolInterval
-	messages = s.PatrolFullContext(messages)
+	r.mu.Lock()
+	contMsgs := []Message(nil)
+	if r.lengthContinue != nil {
+		contMsgs = r.lengthContinue.messages
+	}
+	r.mu.Unlock()
+	var messages []Message
+	if contMsgs != nil {
+		// 输出达上限续写请求——临时消息序列（不落 Context；不走前文巡检）
+		messages = contMsgs
+	} else {
+		// 前文巡检（design-ch4-ctx-rebuild §二）：首段与留档不一致 → 按留档重建；节流 60 s 见 ctxPatrolInterval
+		messages = s.PatrolFullContext(s.Context.Messages())
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.mu.Lock()
 	if r.cancel != nil {
@@ -995,6 +1014,8 @@ func (s *Session) pumpLlm() {
 	reasoning := r.reasonAccum.String()
 	toolCalls := r.llmToolCallsJSON
 	reasonPersisted := r.reasonPersisted
+	finishReason := r.finishReason
+	lengthContinue := r.lengthContinue
 	r.mu.Unlock()
 
 	if paused {
@@ -1002,11 +1023,16 @@ func (s *Session) pumpLlm() {
 		return
 	}
 	if llmError {
-		if streamClosed {
+		if streamClosed && lengthContinue == nil {
 			s.retryStreamClosed()
 			return
 		}
 		s.abortRoundError()
+		return
+	}
+	if lengthContinue != nil {
+		// 输出达上限截断的续写响应——成功则按正常工具决策进工具批；否则再续/中止
+		s.pumpLengthContinue(lengthContinue, resultText, toolCalls)
 		return
 	}
 	// 轮末总结——本轮 text 入缓冲（全部 text 按序：工具轮间隙文本与最终回复同收）
@@ -1015,6 +1041,15 @@ func (s *Session) pumpLlm() {
 		s.Timeback.NoteEvent()
 	}
 	if toolCalls == "" {
+		// 输出达上限（finish_reason=length）截断正文——保留已生成内容，同上下文续写剩余（同 STREAM_CLOSED 口径）
+		if finishReason == "length" && strings.TrimSpace(resultText) != "" {
+			if !s.takeLengthContinueBudget() {
+				return
+			}
+			s.preservePausedContent(reasoning, resultText, "", false)
+			s.retryEmptyReply("输出达上限（finish_reason=length）——保留已生成内容，续写剩余")
+			return
+		}
 		if strings.TrimSpace(resultText) == "" {
 			if reasoning != "" {
 				s.finishReasoningOnlyRound(reasoning)
@@ -1054,42 +1089,21 @@ func (s *Session) pumpLlm() {
 		r.mu.Unlock()
 		return
 	}
-	// 停机态——工具决策不再发出（本次决策丢弃：不落 assistant(tool_calls)，续跑重新决策；
-	// 落进去会留孤儿 tool_calls——部分端点对无结果的工具声明直接报错）
-	if s.freezeForRestart("工具决策处冻结（不启动新工具批，本次决策丢弃）") {
-		return
-	}
-	// 工具批入口——assistant 声明入上下文 + 视图
-	msg := s.Context.AddAssistantToolCalls(toolCalls, s.llmReasoningValue())
-	if msg != nil {
-		s.appendStoredMessage(*msg)
-		if s.Views != nil {
-			s.Views.OnAssistantToolCallsWith(*msg, s.Context.Count()-1, s.takeReasonDuration(), reasonPersisted)
+	// 工具调用参数校验（落前文前检查）——非法 arguments 不落前文（上游会 400 code 11133）。
+	// 输出达上限（finish_reason=length）截断 → 不发工具批，改发续写请求（保留已输出内容，让模型补全）。
+	if !toolCallsArgumentsValid(toolCalls) {
+		if finishReason == "length" {
+			s.startToolCallLengthContinue(toolCalls, reasoning, resultText)
+			return
 		}
 		r.mu.Lock()
-		r.contentSealed = true
+		r.llmError = true
+		r.llmErrorText = "ERR|TOOLCALL_ARGS_INVALID|工具调用参数不是合法 JSON（finish_reason=" + finishReason + "）——不落前文，本轮中止"
 		r.mu.Unlock()
+		s.abortRoundError()
+		return
 	}
-	s.Timeback.NoteEvent()
-	// 工具轮 seal——视图层补 gap text 块（全量外观真源：前端历史 / QQBot 转发消费）；空文本不写
-	// 口径对齐 C# ChatSession.cs:2888-2892（先于 SealReasonStream——实时序：间隙文本在思考块收口前落盘）
-	if s.Views != nil && resultText != "" {
-		s.Views.AppendGapText(resultText, s.ViewTimestamp())
-	}
-	// 思考段整块——工具轮 seal：离开 think 态（内容由持久区 reason 块承载）；临时区留给 toolrun 覆盖
-	s.sealReasonStream()
-	s.enterPhase(PhaseRun)
-	s.enterToolBatch(toolCalls)
-	// A196 临时区——工具运行态：未完成工具卡数组入 context（派发即写；完成即减）
-	s.refreshToolLive()
-}
-
-// llmReasoningValue 当前思考全文。
-func (s *Session) llmReasoningValue() string {
-	r := s.roundState()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.reasonAccum.String()
+	s.commitToolCallDecision(toolCalls, reasoning, resultText, reasonPersisted)
 }
 
 // finishReasoningOnlyRound 纯思考轮收尾——只产出 reasoning 无正文（reasoning-only 模型形态）。
@@ -1153,6 +1167,8 @@ func (s *Session) retryStreamClosed() {
 		s.sealReasonStream()
 		preserved = true
 	}
+	// 工具决策流已到达的 arguments 分片同样落块（续传重发前——临时区会被下一请求起点清空）
+	s.sealToolCallsLive()
 	r.mu.Lock()
 	if preserved {
 		r.streamClosedNoProgress = 0
@@ -1174,6 +1190,8 @@ func (s *Session) retryStreamClosed() {
 // abortRoundError 错误中止收尾——保留断点上下文 + 错误气泡；不 roundsum。
 func (s *Session) abortRoundError() {
 	s.sealReasonStream()
+	// 工具决策流收口（部分 arguments 也落块）；临时区随后一并归空
+	s.sealToolCallsLive()
 	// 错误中止——临时区收口（toolcallsse / replysse 等流式残影不留屏）
 	s.ViewBus.SetLive(TypeEmpty, "")
 	s.phaseSettle()
@@ -1208,6 +1226,7 @@ func (s *Session) abortRoundError() {
 	r.emptyReplyRetry = 0
 	r.streamClosedRetry = false
 	r.streamClosedNoProgress = 0
+	r.lengthContinue = nil
 	// 自动续跑只给「真的切换过端点」的轮——重试耗尽后同端点重发必然再撞同一堵墙
 	// （判例：2026-11-14 图片请求 3.75 MB 超网关上限，12 轮 × 4 次 = 48 次空转）
 	autoContinuable := sawFailover
@@ -1332,6 +1351,7 @@ func (s *Session) pauseFinalize() {
 	text := r.llmResultText
 	toolCalls := r.llmToolCallsJSON
 	sealed := r.contentSealed
+	r.lengthContinue = nil
 	r.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -1341,6 +1361,8 @@ func (s *Session) pauseFinalize() {
 	s.preservePausedContent(reasoning, text, toolCalls, sealed)
 	// A196 临时区——中断收尾写空态（内容已由持久区承载）
 	s.sealReasonStream()
+	// 工具决策流收口（部分 arguments 也落块）
+	s.sealToolCallsLive()
 	// 无思考可收口时 sealReasonStream 提前返回——临时区（replysse / toolcallsse）在此兜底归空
 	s.ViewBus.SetLive(TypeEmpty, "")
 	s.resetRetryView()
@@ -1446,6 +1468,29 @@ func (s *Session) sealReasonStream() {
 	s.ViewBus.SetLive(TypeEmpty, "")
 }
 
+// sealToolCallsLive 工具决策流收口——把已累积的 arguments 投影落成持久块，临时区归空。
+//
+// 与 sealReasonStream 同口径（离开流式态即在上方留块、同一段不留两份）：
+// 收口点 = 离开 tool 态（enterPhase）/ 进工具批 / 错误中止 / 暂停收尾 / STREAM_CLOSED 续传前。
+// live 段 toolcallsse 本是不落盘的临时投影——落块后立即 SetLive(empty)（前端据此摘掉临时块）。
+// 重复调用幂等：第一次落块即把 r.toolCallsLive 置 nil；载荷与 live context 同形
+// （{"calls":[{name,chars,tail}]}）——前端 live / persist 两面共用 toolCallsLiveDigest。
+func (s *Session) sealToolCallsLive() {
+	r := s.roundState()
+	r.mu.Lock()
+	live := r.toolCallsLive
+	r.toolCallsLive = nil
+	r.mu.Unlock()
+	if live == nil || len(live.order) == 0 {
+		return
+	}
+	if s.Views != nil {
+		s.Views.AppendToolCalls(live.contextJSON(), s.ViewTimestamp())
+	}
+	// 落块后临时区归空（同一段工具决策不留两份）
+	s.ViewBus.SetLive(TypeEmpty, "")
+}
+
 // takeReasonDuration 取走本块思考用时。
 func (s *Session) takeReasonDuration() int64 {
 	r := s.roundState()
@@ -1463,8 +1508,9 @@ func (s *Session) enterPhase(kind int) {
 	}
 	r := s.roundState()
 	now := time.Now()
-	// leaveThink 离开 think 态标记——锁外统一收口临时区（C# PhaseEnter 同口径）
+	// leaveThink / leaveTool 离开思考 / 工具决策态标记——锁外统一收口临时区（C# PhaseEnter 同口径）
 	leaveThink := false
+	leaveTool := false
 	r.mu.Lock()
 	if r.phaseKind == kind {
 		r.mu.Unlock()
@@ -1472,6 +1518,9 @@ func (s *Session) enterPhase(kind int) {
 	}
 	if r.phaseKind == PhaseThink && kind != PhaseThink {
 		leaveThink = true
+	}
+	if r.phaseKind == PhaseTool && kind != PhaseTool {
+		leaveTool = true
 	}
 	if r.phaseKind >= 0 && !r.phaseStart.IsZero() {
 		ms := now.Sub(r.phaseStart).Milliseconds()
@@ -1494,6 +1543,10 @@ func (s *Session) enterPhase(kind int) {
 	// 锁外推——思考段终结（幂等：无在途思考流式时同值零动作）
 	if leaveThink {
 		s.sealReasonStream()
+	}
+	// 工具决策流终结（同上：leaveTool 即落持久 toolcalls 块、临时区归空）
+	if leaveTool {
+		s.sealToolCallsLive()
 	}
 }
 

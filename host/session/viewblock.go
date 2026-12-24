@@ -6,7 +6,7 @@
 //   - 三段结构 state / persist / live；live 是状态投影（整段覆盖，不是事件流）
 package session
 
-// 渲染类型常量（12 种——持久族 9 + 临时族 3）。
+// 渲染类型常量（持久族 12 + 临时族 4 + empty）。
 const (
 	// TypeUser 人工消息块（持久族）
 	TypeUser = "user"
@@ -18,6 +18,8 @@ const (
 	TypeGapText = "gap_text"
 	// TypeReason 思考块（持久族）
 	TypeReason = "reason"
+	// TypeToolCalls 工具决策块（持久族——工具决策流收口：arguments 投影 name / chars / tail）
+	TypeToolCalls = "toolcalls"
 	// TypeToolCard 工具卡（持久族）
 	TypeToolCard = "toolcard"
 	// TypeRetry 重试块（持久族）
@@ -59,7 +61,7 @@ type ViewBlock struct {
 // IsPersistType 判定持久族（落盘）；临时族不进表。
 func IsPersistType(renderType string) bool {
 	switch renderType {
-	case TypeUser, TypeSystemAutoMessage, TypeText, TypeGapText, TypeReason, TypeToolCard, TypeRetry, TypeError, TypeInjectReport, TypeRoundSum, TypeRoundSummary:
+	case TypeUser, TypeSystemAutoMessage, TypeText, TypeGapText, TypeReason, TypeToolCalls, TypeToolCard, TypeRetry, TypeError, TypeInjectReport, TypeRoundSum, TypeRoundSummary:
 		return true
 	}
 	return false

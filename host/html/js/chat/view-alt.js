@@ -1169,6 +1169,18 @@ function vmRenderCmd(box, spec) {
             cmd.appendChild(crow);
             appendNodeActions(crow, it, { edit: false });   // 只显示回执首行——编辑会覆盖完整结果
             n += 1;
+        } else if (withTools && t === 'toolcalls') {
+            // 工具决策持久块（2026-12-24）——终端一行：`⚒ 工具决策 <名> · N 字符`（裁剪渲染面：只挂回滚）
+            var tcd = (typeof toolCallsLiveDigest === 'function')
+                ? toolCallsLiveDigest(JSON.stringify(p))
+                : { names: [], chars: 0 };
+            var tcRow = el('div', 'vx-cmd-item');
+            var tcNames = (tcd.names.length > 0) ? (' ' + tcd.names.join(' / ')) : '';
+            tcRow.appendChild(elText('div', 'vx-cmd-line', '⚒ 工具决策' + tcNames + ' · ' + tcd.chars + ' 字符'));
+            vmTagWal(tcRow, it);
+            cmd.appendChild(tcRow);
+            appendNodeActions(tcRow, it, { edit: false });
+            n += 1;
         }
     }
     if (n === 0) {
@@ -2044,13 +2056,15 @@ function vmAltLiveApply(type, context) {
 /// 持久块落地 → 对应实时段收口（2026-11-15 v7 用户报「一段输入完后相同段出现又很快消失」的修复）：
 /// 持久块已承载同一段内容，实时块必须同时退场——否则替代视图重建时 `vmAltLivePaint` 会把
 /// 仍活跃的实时段重挂第二份，等 live empty 到达才消失（观感 = 两份重合后塌成一份）。
-/// 映射：reason → thinksse · text / gap_text → replysse（工具卡不收口——live toolrun 是未完成集合投影，不是同段内容）。
+/// 映射：reason → thinksse · toolcalls → toolcallsse · text / gap_text → replysse（工具卡不收口——live toolrun 是未完成集合投影，不是同段内容）。
 /// 返回 true = 本次确有实时段被收口（调用方据此立即重绘，同任务替换，不留空窗）。
 function vmAltLiveSeal(type) {
     var t = (typeof normalizeType === 'function') ? normalizeType(type) : type;
     var live = '';
     if (t === 'reason') {
         live = 'thinksse';
+    } else if (t === 'toolcalls') {
+        live = 'toolcallsse';
     } else if (t === 'text' || t === 'gap_text') {
         live = 'replysse';
     } else {
