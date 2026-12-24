@@ -65,7 +65,7 @@ namespace SetUp
 
                 // [段2] 步2：全量测试——Mau 三测试项目 + CatHome4 宿主两测试项目（A58：宿主测试并入链，步号不变）
                 stepMs = Environment.TickCount64;
-                stepOk = RunProcess("dotnet", "test Mau.sln", repoRoot);
+                stepOk = RunProcess("dotnet", "test Mau.sln --no-build", repoRoot);
                 _steps.Add(new StepReport() { Step = 2, Name = "dotnet test Mau.sln", Ok = stepOk, Ms = Environment.TickCount64 - stepMs });
                 if (!stepOk)
                 {
@@ -81,7 +81,7 @@ namespace SetUp
 
                 // [段3] 步3：dotnet publish Mau\Mau.Cli -c Debug -o Mau-public（基座部署区——FL 组引用源，缺失则步4报 M3245）
                 stepMs = Environment.TickCount64;
-                stepOk = RunProcess("dotnet", "publish " + Path.Combine("Mau", "Mau.Cli", "Mau.Cli.csproj") + " -c Debug -o Mau-public", repoRoot);
+                stepOk = RunProcess("dotnet", "publish " + Path.Combine("Mau", "Mau.Cli", "Mau.Cli.csproj") + " -c Debug -o Mau-public --no-build", repoRoot);
                 _steps.Add(new StepReport() { Step = 3, Name = "publish Mau.Cli -> Mau-public", Ok = stepOk, Ms = Environment.TickCount64 - stepMs });
                 if (!stepOk)
                 {

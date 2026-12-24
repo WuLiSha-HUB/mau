@@ -11,6 +11,9 @@
     <!-- 产物名与历史部署链一致（public/app/CatHome4.exe）——P4 收口常量时再统一 -->
     <AssemblyName>CatHome4</AssemblyName>
     <RootNamespace>CH4</RootNamespace>
+    <!-- 入口程序集——吃 Directory.Build.props 的 CH4Version / CH4VersionStamp（A493 版本注入面只给入口） -->
+    <IsVersionedEntry>true</IsVersionedEntry>
+    <Version>$(CH4Version)</Version>
     <!-- 应用图标——多尺寸猫爪印 ICO（16/24/32/48/64/128/256，生成器 CatTemp/icongen 一次性产出）；
          嵌入后 exe 文件 / 任务栏 / 窗体标题栏 / 托盘四处同源（托盘与窗体经 Environment.ProcessPath 提取） -->
     <ApplicationIcon>..\app.ico</ApplicationIcon>

@@ -30,14 +30,14 @@ namespace SetUp
                     return "unknown";
                 }
                 string text = File.ReadAllText(props);
-                string marker = "<Version>";
+                string marker = "<CH4Version>";
                 int start = text.IndexOf(marker, StringComparison.Ordinal);
                 if (start < 0)
                 {
                     return "unknown";
                 }
                 start = start + marker.Length;
-                int end = text.IndexOf("</Version>", start, StringComparison.Ordinal);
+                int end = text.IndexOf("</CH4Version>", start, StringComparison.Ordinal);
                 if (end < 0)
                 {
                     return "unknown";
@@ -68,7 +68,7 @@ namespace SetUp
                     return false;
                 }
                 string text = File.ReadAllText(props);
-                string marker = "<Version>";
+                string marker = "<CH4Version>";
                 int start = text.IndexOf(marker, StringComparison.Ordinal);
                 if (start < 0)
                 {
@@ -76,7 +76,7 @@ namespace SetUp
                     return false;
                 }
                 int contentStart = start + marker.Length;
-                int end = text.IndexOf("</Version>", contentStart, StringComparison.Ordinal);
+                int end = text.IndexOf("</CH4Version>", contentStart, StringComparison.Ordinal);
                 if (end < 0)
                 {
                     Console.WriteLine("[SetUp] 版本写回失败：未找到 Version 结束标签。");
@@ -89,6 +89,43 @@ namespace SetUp
             catch (Exception ex)
             {
                 Console.WriteLine("[SetUp] 版本写回异常——" + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 写回版本时刻——只替换 VersionStamp 标签内容，其余字节原样落盘（A493：与版本号同批写，供 InformationalVersion 后缀）。
+        /// </summary>
+        /// <param name="repoRoot">仓库根</param>
+        /// <param name="stamp">版本时刻（yyyyMMddHHmmss）</param>
+        /// <returns>成功 true / 失败 false（标签缺失或写入异常——调用方按失败即中止处置）</returns>
+        private static bool WriteVersionStamp(string repoRoot, string stamp)
+        {
+            string props = Path.Combine(repoRoot, "Directory.Build.props");
+            try
+            {
+                string text = File.ReadAllText(props);
+                string marker = "<CH4VersionStamp>";
+                int start = text.IndexOf(marker, StringComparison.Ordinal);
+                if (start < 0)
+                {
+                    Console.WriteLine("[SetUp] 版本时刻写回失败：未找到 VersionStamp 起始标签。");
+                    return false;
+                }
+                int contentStart = start + marker.Length;
+                int end = text.IndexOf("</CH4VersionStamp>", contentStart, StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    Console.WriteLine("[SetUp] 版本时刻写回失败：未找到 VersionStamp 结束标签。");
+                    return false;
+                }
+                string updated = text.Substring(0, contentStart) + stamp + text.Substring(end);
+                File.WriteAllText(props, updated, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[SetUp] 版本时刻写回异常——" + ex.Message);
                 return false;
             }
         }
@@ -133,6 +170,12 @@ namespace SetUp
             }
             to = parts[0] + "." + parts[1] + "." + serialText;
             if (!WriteVersion(repoRoot, to))
+            {
+                return false;
+            }
+            // A493 版本时刻——与版本号同批写（同轮恒定；InformationalVersion 的 '+' 后缀）
+            string stamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+            if (!WriteVersionStamp(repoRoot, stamp))
             {
                 return false;
             }

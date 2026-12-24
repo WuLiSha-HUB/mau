@@ -35,7 +35,7 @@ namespace CH4
         /// <summary>闸门上一次卡点出声时刻（TickCount64）</summary>
         private static long _gateWarnAtMs;
         /// <summary>
-        /// 重启闸门卡点明细——空串 = 全部就绪（可执行接力）；否则逐项列出未就绪判据（会话相位 / 工具组 Flow / OA 在途 / 视图待推）。
+        /// 重启闸门卡点明细——空串 = 全部就绪（可执行接力）；否则逐项列出未就绪判据（会话相位 / 工具组 Flow / OA 在途）。
         /// 判据单一出口：AllIdle 同源委托，避免「闸门判定」与「空闲判定」两套实现漂移（A262）。
         /// </summary>
         /// <returns>卡点描述（空串 = 无阻碍）</returns>
@@ -62,10 +62,6 @@ namespace CH4
             if (oaView.OpenCount > 0 || oaView.WorkCount > 0)
             {
                 AppendGateBlocker(sb, "OA 在途（待认领 " + oaView.OpenCount.ToString() + " / 执行中 " + oaView.WorkCount.ToString() + "）");
-            }
-            if (CatHostService.AnyViewPending())
-            {
-                AppendGateBlocker(sb, "视图推送仍有待推内容");
             }
             return sb.ToString();
         }

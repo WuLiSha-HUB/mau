@@ -11,6 +11,8 @@
     <AssemblyName Condition="'$(RuntimeIdentifier)' == 'linux-x64'">SetUp-linux</AssemblyName>
     <RootNamespace>SetUp</RootNamespace>
     <Version>0.6.0</Version>
+    <!-- 入口程序集——Version 保持 SetUp 独立 0.6.0，只吃 CH4VersionStamp 注入（A493） -->
+    <IsVersionedEntry>true</IsVersionedEntry>
     <!-- 单文件发布——框架依赖（需 .NET 10 runtime；runtime 缺失时 apphost 自带友好提示
          跟随 Git 发布：dotnet publish 后复制 SetUp.exe 到仓库根
          P4（design-ch4-platform §七）——去 WinForms GUI：单 TFM net10.0，无参打印帮助 -->

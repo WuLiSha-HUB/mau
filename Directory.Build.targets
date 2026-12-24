@@ -1,13 +1,28 @@
 <Project>
 
-  <!-- 编译时间戳注入（2026-09-03 SetUp 版本盲区补丁）：
-       InformationalVersion = 语义版本 + 编译时刻（yyyyMMddHHmmss）。
-       求值时机：Directory.Build.targets 在项目文件之后导入——$(Version) 此时已有项目值。
-       SDK 的 AddSourceRevisionToInformationalVersion 检测到 InformationalVersion 已含 '+' 时
-       以 '.' 追加 $(SourceRevisionId) → 最终格式 0.2.0+20260903161640.98c22eed...
-       → exe/dll 属性页「产品版本」一眼可见编译时间 + git commit hash。 -->
-  <PropertyGroup>
-    <InformationalVersion>$(Version)+$([System.DateTime]::Now.ToString("yyyyMMddHHmmss"))</InformationalVersion>
+  <!-- 版本注入面（A493，2026-12-24）——只注入入口程序集（csproj 声明 IsVersionedEntry=true）：
+       CatHome4.csproj（headless 入口）· CatHome4.Desktop.Win.csproj（桌面壳）· Mau.Cli.csproj（Mau.exe）·
+       SetUp.csproj（自带 Version 0.6.0）· 组翻译生成的 FL_<组>.csproj（MauGroupBuilder.WriteCsproj 写入）。
+       非入口项目（库 / 测试）不吃 CH4Version（SDK 默认 Version 1.0.0）→ 源码未变时 up-to-date 成立（增量构建可用）。
+       值来源 = Directory.Build.props 单点 CH4Version / CH4VersionStamp（段0 版本自增时同写，同轮恒定）。
+       InformationalVersion = $(Version)+$(CH4VersionStamp)（yyyyMMddHHmmss）——版本号 + 版本时刻；
+       VersionInfo.GetAssemblyBuildTime 按 '+' 后 14 位解析（SDK 再以 '.' 追加 SourceRevisionId）。
+       不再取 DateTime.Now——每次求值变 → up-to-date 永不成立（旧法已废）。
+       BuildInfo.g.cs → $(IntermediateOutputPath)：入口程序集自带的公开常量（const Version / Stamp，免反射）。 -->
+
+  <PropertyGroup Condition="'$(IsVersionedEntry)' == 'true'">
+    <InformationalVersion>$(Version)+$(CH4VersionStamp)</InformationalVersion>
   </PropertyGroup>
+
+  <Target Name="CH4BuildInfo" BeforeTargets="CoreCompile" Condition="'$(IsVersionedEntry)' == 'true'">
+    <PropertyGroup>
+      <CH4BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</CH4BuildInfoFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(CH4BuildInfoFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="// &lt;auto-generated/&gt; A493%0Anamespace Mau.Generated%0A{%0A    public static class BuildInfo%0A    {%0A        public const string Version = &quot;$(Version)&quot;%3B%0A        public const string Stamp = &quot;$(CH4VersionStamp)&quot;%3B%0A    }%0A}%0A" />
+    <ItemGroup>
+      <Compile Include="$(CH4BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

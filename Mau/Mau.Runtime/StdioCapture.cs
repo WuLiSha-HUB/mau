@@ -114,8 +114,9 @@ namespace Mau.Runtime
                 LogStore.Add(logTag, 2, "子进程输出未排空（收尾窗口 " + DrainGraceMs.ToString() + " ms 用尽）——本次输出可能不全", "SYS");
             }
             // [段3] 结果装配——截断判据与旧实现同口径（长度达上限即标记）
-            result.Stdout = outPump.Text;
-            result.Stderr = errPump.Text;
+            //   收尾（A490）：二进制遮蔽 + 截断提示行——三栈同一判据（集中在本单点实现）
+            result.Stdout = FinalizeStream(outPump, logTag);
+            result.Stderr = FinalizeStream(errPump, logTag);
             result.OutTruncated = outPump.Truncated;
             result.ErrTruncated = errPump.Truncated;
             result.ExitCode = -1;
@@ -132,6 +133,54 @@ namespace Mau.Runtime
             }
             result.ElapsedMs = Environment.TickCount64 - startMs;
             return result;
+        }
+
+        /// <summary>
+        /// 输出收尾（A490）——二进制遮蔽 + 截断提示行（三栈同判据，落在此单点）。
+        /// 二进制：含 NUL 字符即整块替换为占位串（原文不进前文）；截断：尾附提示行（对齐 text-read 口径）。
+        /// </summary>
+        /// <param name="pump">已完成采集的缓冲</param>
+        /// <param name="logTag">日志标签</param>
+        /// <returns>可进前文的文本</returns>
+        private static string FinalizeStream(Pump pump, string logTag)
+        {
+            string text = pump.Text;
+            if (text.Length == 0)
+            {
+                return text;
+            }
+            int nul = 0;
+            for (int i = 0; i < text.Length; i = i + 1)
+            {
+                if (text[i] == '\0')
+                {
+                    nul = nul + 1;
+                }
+            }
+            if (nul > 0)
+            {
+                long percent = (long)nul * 100 / text.Length;
+                LogStore.Add(logTag, 2, "子进程输出含二进制——已遮蔽（NUL " + nul.ToString() + " / " + text.Length.ToString() + " 字符，占 " + percent.ToString() + "%）", "SYS");
+                return "…[二进制输出已遮蔽: 共 " + text.Length.ToString() + " 字符，含 NUL 字符 " + nul.ToString() + " 个（占 " + percent.ToString() + "%）——原文不进前文]";
+            }
+            if (pump.Truncated == false)
+            {
+                return text;
+            }
+            int nl = 0;
+            for (int i = 0; i < text.Length; i = i + 1)
+            {
+                if (text[i] == '\n')
+                {
+                    nl = nl + 1;
+                }
+            }
+            string note = "截断于 line 1";
+            if (nl > 0)
+            {
+                note = "已完整读取 line 1-" + nl.ToString() + "，截断于 line " + (nl + 1).ToString();
+            }
+            return text + "\n…[截断: 共 " + pump.TotalChars.ToString() + " 字符，仅保留前 " + text.Length.ToString() + " 字符——" + note + "]";
         }
 
         /// <summary>
@@ -195,6 +244,12 @@ namespace Mau.Runtime
             /// <summary>是否已达上限被截断</summary>
             private bool _truncated = false;
 
+            /// <summary>累计读入的总字符数（含行间 \n；截断后继续累计）</summary>
+            private long _totalChars = 0;
+
+            /// <summary>累计读入的总行数（截断后继续累计）</summary>
+            private int _totalLines = 0;
+
             /// <summary>
             /// 构造——指定字符上限。
             /// </summary>
@@ -210,6 +265,18 @@ namespace Mau.Runtime
                 get
                 {
                     return _truncated;
+                }
+            }
+
+            /// <summary>累计读入的总字符数（含行间 \n；截断后继续累计）</summary>
+            public long TotalChars
+            {
+                get
+                {
+                    lock (_buffer)
+                    {
+                        return _totalChars;
+                    }
                 }
             }
 
@@ -233,6 +300,12 @@ namespace Mau.Runtime
             {
                 lock (_buffer)
                 {
+                    if (_totalLines > 0)
+                    {
+                        _totalChars = _totalChars + 1;
+                    }
+                    _totalChars = _totalChars + line.Length;
+                    _totalLines = _totalLines + 1;
                     if (_buffer.Length >= _cap)
                     {
                         _truncated = true;

@@ -69,23 +69,6 @@ namespace CH4
                 return _host != null;
             }
         }
-        /// <summary>
-        /// 是否仍有待推的**内容**——只读探测（不消耗）：持久区追加 / 全量待发 / 临时区变更任一置位即 true。
-        /// 🔴 不含状态段：state 段含运行时长 / 帧号等每帧变化的值，纳入即永久置位（闸门永不通过）。
-        /// 消费面 = 重启闸门（A206：业务 Idle ≠ 推送面清空——在途帧随进程退出被丢弃）。
-        /// 未接线（宿主推送面未附加）时恒 false——无推送面即无待推。
-        /// </summary>
-        public bool HasPendingContent
-        {
-            get
-            {
-                if (_host == null)
-                {
-                    return false;
-                }
-                return _fullPending || _pendingAppend.Count > 0 || _liveDirty;
-            }
-        }
 
         /// <summary>
         /// 附加宿主推送面——Bootstrap 段6 宿主 HTTP 启动后调用（SSE 转发面就位）。
@@ -168,19 +151,6 @@ namespace CH4
                 ("state", JsonUtil.Raw(StateJson())),
                 ("persist", JsonUtil.Raw(persistJson)),
                 ("live", JsonUtil.Raw(LiveJson())));
-        }
-        /// <summary>
-        /// 待推标记复位——宿主推送面随猫停机失效时调用（A297）。
-        /// 🔴 帧泵只在会话所属 HttpHost 的 PumpMainThread 里跑：宿主 Stop 后标记再无人取走，
-        /// `HasPendingContent` 恒真 → 重启闸门 `AnyViewPending` 永久阻塞。
-        /// 只清变更标记，不动内容（下次接新宿主由连接建立首帧 BuildFull 现取全量，不依赖本标记）。
-        /// </summary>
-        public void ResetPending()
-        {
-            _pendingAppend.Clear();
-            _liveDirty = false;
-            _stateDirty = false;
-            _fullPending = false;
         }
 
         /// <summary>

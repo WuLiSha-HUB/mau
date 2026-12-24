@@ -3,13 +3,17 @@
   <!-- 仓库级最小构建约定（Quality 轮 2026-08-21）：
        Deterministic——全配置确定性构建（默认仅 Release）；
        LangVersion——全项目统一语言版本（消除 SDK 默认值随 TFM 漂移）。
-       Version——A53 版本号单点（2026-09-15）：CH4 + Mau 全项目唯一事实源。
-       消费方：Directory.Build.targets 注入 InformationalVersion；SetUp ReadVersion 落盘 version.txt。
-       SetUp 独立——其 csproj 显式声明 Version 覆盖本值（csproj 后于本文件求值）。 -->
+       CH4Version / CH4VersionStamp——版本号 + 版本时刻单点（A53 2026-09-15 · A493 2026-12-24）：CH4 + Mau 唯一事实源。
+       消费方：入口程序集 csproj 以 <Version>$(CH4Version)</Version> 取版本；Directory.Build.targets 对 IsVersionedEntry=true
+       的入口注入 InformationalVersion = $(Version)+$(CH4VersionStamp) + BuildInfo 常量。
+       A493：非入口项目不吃版本（SDK 默认 1.0.0）→ 构建可增量；SetUp 段0 自增 CH4Version 时同写 CH4VersionStamp
+       （同轮恒定）；SetUp ReadVersion 落盘 version.txt。CH4VersionStamp 格式 yyyyMMddHHmmss。
+       SetUp 独立——其 csproj 显式声明 Version 0.6.0（不吃 CH4Version）。 -->
   <PropertyGroup>
     <Deterministic>true</Deterministic>
     <LangVersion>latest</LangVersion>
-    <Version>2.0.402</Version>
+    <CH4Version>2.0.407</CH4Version>
+    <CH4VersionStamp>20261224201036</CH4VersionStamp>
   </PropertyGroup>
 
 </Project>

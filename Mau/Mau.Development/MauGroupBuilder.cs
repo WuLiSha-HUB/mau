@@ -201,6 +201,9 @@ namespace Mau.Development
             sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
             sb.AppendLine("    <AssemblyName>FL_" + proj.Name + "</AssemblyName>");
             sb.AppendLine("    <RootNamespace>Mau.Generated</RootNamespace>");
+            // A493 版本注入面：FL 组产物同为入口程序集——吃 CH4Version / CH4VersionStamp（版本跟随自己编译那轮）
+            sb.AppendLine("    <IsVersionedEntry>true</IsVersionedEntry>");
+            sb.AppendLine("    <Version>$(CH4Version)</Version>");
             sb.AppendLine("    <OutputPath>" + "../../app/Flows/" + "</OutputPath>");
             sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
             sb.AppendLine("    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>");

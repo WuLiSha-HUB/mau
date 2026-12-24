@@ -8,6 +8,9 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>CH4</RootNamespace>
+    <!-- 入口程序集——吃 Directory.Build.props 的 CH4Version / CH4VersionStamp（A493 版本注入面只给入口） -->
+    <IsVersionedEntry>true</IsVersionedEntry>
+    <Version>$(CH4Version)</Version>
     <!-- 域子项目与出口目录排除——SDK 默认递归编译会包含子项目源码（CS0579 特性重复），必须显式排除 -->
     <DefaultItemExcludes>$(DefaultItemExcludes);CatHome4.Contracts\**;CatHome4.Core\**;CatHome4.Http\**;CatHome4.Admin\**;CatHome4.Observe\**;CatHome4.Core.Tests\**;CatHome4.Host\**;CatHome4.Desktop.Win\**;CatHome4.Platform\**</DefaultItemExcludes>
   </PropertyGroup>

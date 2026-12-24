@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using Xunit;
 
@@ -150,7 +151,8 @@ namespace Mau.Runtime.Tests
         }
 
         /// <summary>
-        /// 上限截断——达上限后置截断标记，内容不再增长（整行粒度，最多超出一行）。
+        /// 上限截断——达上限后置截断标记，内容不再增长（整行粒度，最多超出一行）；
+        /// 尾附截断提示行（A490），「共 N 字符」与宽上限全量采集的字符数一致。
         /// </summary>
         [Fact]
         public void DrainTruncatesAtCap()
@@ -158,7 +160,41 @@ namespace Mau.Runtime.Tests
             Process proc = StartShell(BuildEchoScript("abcdefghij", 50));
             StdioCaptureResult capture = StdioCapture.Drain(proc, 30000, 25, 25, KillAll, Tag);
             Assert.True(capture.OutTruncated, "达上限未标记截断");
-            Assert.True(capture.Stdout.Length <= 40, "截断后内容超量：" + capture.Stdout.Length.ToString());
+            string marker = "\n…[截断: 共 ";
+            int idx = capture.Stdout.IndexOf(marker, StringComparison.Ordinal);
+            Assert.True(idx > 0, "缺截断提示行：" + capture.Stdout);
+            string body = capture.Stdout.Substring(0, idx);
+            Assert.True(body.Length <= 40, "截断后正文超量：" + body.Length.ToString());
+            Assert.Contains("仅保留前 " + body.Length.ToString() + " 字符", capture.Stdout);
+            Assert.Contains("已完整读取 line ", capture.Stdout);
+            Process procFull = StartShell(BuildEchoScript("abcdefghij", 50));
+            StdioCaptureResult full = StdioCapture.Drain(procFull, 30000, WideCap, WideCap, KillAll, Tag);
+            Assert.Contains("共 " + full.Stdout.Length.ToString() + " 字符", capture.Stdout);
+        }
+
+        /// <summary>
+        /// 二进制遮蔽（A490）——输出含 NUL 字符即整块替换为占位串，NUL 不进正文。
+        /// </summary>
+        [Fact]
+        public void DrainShieldsBinaryOutput()
+        {
+            string path = Path.GetTempFileName();
+            File.WriteAllBytes(path, new byte[] { 0x41, 0x00, 0x42, 0x00, 0x0A, 0x43, 0x00 });
+            Process proc;
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                proc = StartShell("type " + path);
+            }
+            else
+            {
+                proc = StartShell("cat \"" + path + "\"");
+            }
+            StdioCaptureResult capture = StdioCapture.Drain(proc, 30000, WideCap, WideCap, KillAll, Tag);
+            File.Delete(path);
+            Assert.False(capture.Stdout.Contains('\0'), "NUL 进了 Stdout 正文");
+            Assert.Contains("二进制输出已遮蔽", capture.Stdout);
+            Assert.Contains("含 NUL 字符 3 个", capture.Stdout);
+            Assert.Contains("共 7 字符", capture.Stdout);
         }
 
         /// <summary>

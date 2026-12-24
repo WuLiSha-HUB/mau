@@ -106,7 +106,7 @@
 |:--|:--|
 | 提交信息 | `vX.Y: 变更摘要`（≤30 字，动词开头） |
 | 发布标签 | 重要版本打 `v<版本号>` 标签 |
-| 版本单点 | 仓库根 `Directory.Build.props` 的 `<Version>`——宿主与基座同一条版本线 |
+| 版本单点 | 仓库根 `Directory.Build.props` 的 `<CH4Version>` + `<CH4VersionStamp>`（A493）——只注入入口程序集（`IsVersionedEntry`）；库 / 测试固定 1.0.0 |
 | 双远程 | Gitee `origin`（日常推送）· GitHub 镜像（自动同步，不直接推） |
 
 ## 进阶：减少上下文膨胀（timeback）

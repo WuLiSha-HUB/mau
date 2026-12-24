@@ -5,6 +5,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Mau.Cli</RootNamespace>
     <AssemblyName>Mau</AssemblyName>
+    <!-- 入口程序集——吃 Directory.Build.props 的 CH4Version / CH4VersionStamp（A493 版本注入面只给入口） -->
+    <IsVersionedEntry>true</IsVersionedEntry>
+    <Version>$(CH4Version)</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>

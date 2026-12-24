@@ -65,30 +65,6 @@ namespace CatHome4.Admin
         }
 
         /// <summary>
-        /// 全部会话的视图推送面是否仍有待推内容——重启闸门第二判据（A206）。
-        /// 多猫下任一会话在途都要等：判据取「或」——只有全部会话的推送面都清空才放行重启。
-        /// </summary>
-        /// <returns>true=仍有待推内容</returns>
-        internal static bool AnyViewPending()
-        {
-            if (_chatBridge != null && _chatBridge.DefaultSession.ViewHasPendingContent)
-            {
-                return true;
-            }
-            for (int i = 0; i < _cats.Count; i = i + 1)
-            {
-                CatEntry cat = _cats[i];
-                // A297——只统计运行中的猫：已停猫的会话所属 HttpHost 已 Stop，帧泵不存在，
-                // 其待推标记永远无人取走；纳入聚合即让重启闸门永久置位（判例 2026-11-02）。
-                if (cat.Running && cat.Session != null && cat.Session.ViewHasPendingContent)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
         /// 轮末总结 LLM 配置解析——catKey → [endpoint, apikey, model]（apiConfigId → 配置池；缺则回落默认端点）。
         /// 供 ChatSessionServices.RoundSummaryLlmProvider 接线（Core 零配置面依赖）；不可用返回 null（调用方静默跳过）。
         /// </summary>
@@ -971,9 +947,6 @@ namespace CatHome4.Admin
             // A296 真停——会话内存释放（磁盘三面已物化：前文 jsonl / 视图 view.jsonl / 元数据 session.json）
             if (cat.Session != null)
             {
-                // A297——释放前复位待推标记：本猫 HttpHost 已 Stop，帧泵不再取帧，
-                // 不复位则全局重启闸门 AnyViewPending 被本猫永久阻塞
-                cat.Session.ResetViewPending();
                 _chatBridge.RemoveSession(cat.Session);
                 cat.Session = null;
             }
