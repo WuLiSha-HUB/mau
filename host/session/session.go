@@ -338,6 +338,8 @@ func (s *Session) ResetStats() {
 	s.contextTokens = 0
 	s.persistedContextTokens = 0
 	s.ctxCharsPerToken = 0
+	// 新会话——连续超限计数清零（旧会话的连击不带入）
+	s.contextOverCount = 0
 	s.sessionID = NewSessionID()
 	s.createdAt = nowMillis()
 	s.mu.Unlock()

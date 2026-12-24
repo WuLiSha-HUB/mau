@@ -34,6 +34,8 @@ func (s *Session) TruncateMessages(keepCount int) {
 	s.mu.Lock()
 	s.contextTokens = 0
 	s.persistedContextTokens = 0
+	// 截断后前文已变——连续超限计数清零（否则 over>=2 的兜底会把已回滚的会话永久拒死）
+	s.contextOverCount = 0
 	store := s.fullCtx
 	s.mu.Unlock()
 	// [段4] 留档对齐——截断后立即强制采集一次：留档是重建唯一源，不能保留已被回滚的消息

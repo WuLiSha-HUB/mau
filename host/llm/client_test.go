@@ -196,3 +196,52 @@ func TestClient_MaxTokensUnbounded(t *testing.T) {
 		}
 	}
 }
+
+// TestClient_ImagePromptTooLongDowngrade 带图请求 400 prompt_too_long → 摘图重发一次（图片通道自动回避②）。
+//
+// 判例（2026-12-24 上工-15）：视觉模型上下文上限 100000，带图请求撞 400 后 session 学了 limit
+// → 整条会话（无图 182859 也能过）被前置检查永久拒死。降级 = 摘图重发、不学 limit。
+func TestClient_ImagePromptTooLongDowngrade(t *testing.T) {
+	dir := t.TempDir()
+	path := writeSizedPNG(t, dir, "a.png", 20, 20)
+	var calls int32
+	var secondBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		builder := &strings.Builder{}
+		buf := make([]byte, 4096)
+		for {
+			n, err := r.Body.Read(buf)
+			builder.Write(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		body := builder.String()
+		if atomic.AddInt32(&calls, 1) == 1 {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"type":"invalid_request_error","message":"upstream prompt_too_long (http 400): prompt is too long: 100001 tokens > 100000 maximum（code 11115）"}}`))
+			return
+		}
+		secondBody = body
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	defer ImageChannelState.Reset()
+	client := newTestClient(t, server)
+	messages := []session.Message{{Role: session.RoleUser, Content: "看图", ImagesJSON: "[" + session.JSONString(path) + "]"}}
+	var events []Event
+	client.Stream(context.Background(), messages, nil, "cat", func(ev Event) {
+		events = append(events, ev)
+	})
+	if atomic.LoadInt32(&calls) != 2 {
+		t.Fatalf("带图 400 应摘图重发一次（共 2 次请求），实际 %d 次", calls)
+	}
+	if strings.Contains(secondBody, `"type":"image_url"`) {
+		t.Fatalf("重发请求不应再带图")
+	}
+	if got := kinds(events); got != "text,done" {
+		t.Fatalf("摘图重发应成功: %s", got)
+	}
+}

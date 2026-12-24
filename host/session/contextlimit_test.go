@@ -67,3 +67,27 @@ func TestContextOverLimitPreflight(t *testing.T) {
 		t.Fatalf("连续超限计数应 ≥2: %d", sess.ContextOverCount())
 	}
 }
+
+// TestRollbackResetsContextOverCount 回滚清连续超限计数——G44 的 over>=2 兜底不该把已回滚的会话永久拒死。
+//
+// 判例（2026-12-24 上工-15）：回滚后估算 95074 < 上限 100000 仍报 CONTEXT_OVER_LIMIT——
+// 因为 over 计数没清、条件 over>=2 无条件拒。
+func TestRollbackResetsContextOverCount(t *testing.T) {
+	dir := withSessionDirs(t)
+	s := newTestSessionInSessions(t, dir, "cat-rollback-over")
+	s.Context.SetSystemPrompt("系统词")
+	s.Context.AddUserMessage("问题一")
+	s.Context.AddAssistantMessage("回答一")
+	s.SetContextLimit(100000)
+	s.NoteContextOver()
+	s.NoteContextOver()
+	if got := s.ContextOverCount(); got != 2 {
+		t.Fatalf("计数应到 2: %d", got)
+	}
+	if got := s.Rollback(1); !strings.HasPrefix(got, "rollback | ") {
+		t.Fatalf("回滚应成功: %q", got)
+	}
+	if got := s.ContextOverCount(); got != 0 {
+		t.Fatalf("回滚后连续超限计数应清零: %d", got)
+	}
+}

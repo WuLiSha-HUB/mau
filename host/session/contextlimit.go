@@ -95,9 +95,14 @@ func (s *Session) EstimateContextTokens() int64 {
 
 // contextOverLimitText 超限回执正文（G44：① 明确数字 ② 可执行动作）。
 func contextOverLimitText(est, limit int64, count int) string {
-	if limit > 0 {
+	if limit > 0 && est > limit {
 		return "ERR|CONTEXT_OVER_LIMIT|预计 " + itoa64(est) + " tokens > 端点上限 " + itoa64(limit) +
 			"——请求未发出（同一会话连续第 " + itoa64(int64(count)) + " 次超限）。可执行动作：降 mount.level（少挂知识文件）/ 截断最旧工具结果 / 换端点。"
+	}
+	if limit > 0 {
+		// 估算未超上限但仍被拒——「连续超限 ≥2 次」兜底生效（估算是低估值，上轮同估算撞过 400）
+		return "ERR|CONTEXT_OVER_LIMIT|连续第 " + itoa64(int64(count)) + " 次超限——估算 " + itoa64(est) +
+			" tokens 未超上限 " + itoa64(limit) + "，同会话连续超限已停止重发。可执行动作：回滚 / 截断最旧工具结果 / 换端点。"
 	}
 	return "ERR|CONTEXT_OVER_LIMIT|上下文超出端点上限（上限未识别，估算 " + itoa64(est) +
 		" tokens）——连续第 " + itoa64(int64(count)) + " 次，已停止重发。可执行动作：降 mount.level / 截断最旧工具结果 / 换端点。"

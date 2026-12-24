@@ -403,6 +403,17 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 				return
 			}
 			httpError := ParseErrorText(status, string(raw))
+			// 图片通道自动回避②：带图请求 400 prompt_too_long → 摘图重发一次（不占重试）。
+			// 视觉模型上下文上限比主模型小（实测 100000；同会话无图 182859 可过）——
+			// 这里不学 contextLimit（那是视觉上限，学下去会把整条会话的普通请求也堵死）。
+			if sentWithImages && !imageDowngraded && isPromptTooLongError(httpError) {
+				imageDowngraded = true
+				ImageChannelState.Mark(httpError, imageChannelCooldown)
+				body, omittedImages, shrunkImages = BuildChatRequestBodyBudget(messages, tools, params, userID)
+				sentWithImages = false
+				logAt(2, "图片通道降级：带图请求 prompt too long，已摘图重发（省略 "+itoa(omittedImages)+" 张）")
+				continue
+			}
 			if failoverCount < maxFailovers && c.tryFailover(ctx, httpError, emit) {
 				failoverCount++
 				retryCount = 0
@@ -626,4 +637,13 @@ func closeBody(response *http.Response) {
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
 	}
+}
+
+// isPromptTooLongError 判错误文本是否「prompt 超长」（上游 prompt_too_long / prompt is too long）。
+//
+// 用途：带图请求撞视觉模型上下文上限（100000）时摘图重发（见 Stream 4xx 分支）；
+// 与 session.parseContextLimitFromError 的「学上限」分流——带图 400 不学 limit。
+func isPromptTooLongError(errorText string) bool {
+	lower := strings.ToLower(errorText)
+	return strings.Contains(lower, "prompt_too_long") || strings.Contains(lower, "prompt is too long")
 }
