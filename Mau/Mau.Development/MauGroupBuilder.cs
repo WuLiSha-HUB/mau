@@ -73,9 +73,30 @@ namespace Mau.Development
                     }
                 }
 
-                // [段4] 落盘——csproj + BRIKGROUP.cs + 各 FL_*.cs（确定性全量重写——陈旧窗口 0）
+                // [段4] 增量指纹（A494）——中间产物文本 + 引用 dll 字节的联合哈希；
+                // 与上次编译指纹一致 + dll 在 + 盘面中间产物一致 → 整组跳过（不落盘不编译，dll 停在上次编译那轮的版本）
+                List<string> generated = new List<string>();
+                for (int i = 0; i < group.Results.Count; i++)
+                {
+                    generated.Add(group.Results[i].GeneratedCode);
+                }
+                List<string> refs = ResolveGroupRefs(proj);
+                string csprojText = BuildCsprojText(proj, refs);
+                string fingerprint = ComputeFingerprint(csprojText, group.BrickGroupSource, flowNames, generated, refs);
+                string fingerprintPath = Path.Combine(srcDir, "fingerprint.txt");
+                string dllPath = Path.Combine(dllDir, "FL_" + proj.Name + ".dll");
+                if (IsUpToDate(srcDir, proj.Name, flowNames, csprojText, group.BrickGroupSource, generated, fingerprintPath, fingerprint, dllPath, doBuild))
+                {
+                    result.DllPath = dllPath;
+                    result.Skipped = true;
+                    result.Steps.Add("未变——跳过（指纹 " + fingerprint.Substring(0, 12) + "，不落盘、不编译）");
+                    result.Success = true;
+                    return result;
+                }
+
+                // [段5] 落盘——csproj + BRIKGROUP.cs + 各 FL_*.cs（确定性全量重写——陈旧窗口 0）
                 string csprojPath = Path.Combine(srcDir, proj.Name + ".csproj");
-                WriteCsproj(csprojPath, proj, group.Results.Count);
+                File.WriteAllText(csprojPath, csprojText, new UTF8Encoding(true));
                 result.Steps.Add("csproj 生成: " + csprojPath);
                 string brikgroupPath = Path.Combine(srcDir, "BRIKGROUP.cs");
                 File.WriteAllText(brikgroupPath, group.BrickGroupSource, Encoding.UTF8);
@@ -85,9 +106,29 @@ namespace Mau.Development
                     string outFile = Path.Combine(srcDir, "FL_" + flowNames[i] + ".cs");
                     File.WriteAllText(outFile, group.Results[i].GeneratedCode, Encoding.UTF8);
                 }
+                // 陈旧生成物清理（A494）——组目录不再整删：成员删减后旧 FL_*.cs 不清会随 FL_*.cs 通配一起编进来
+                string[] staleFl = Directory.GetFiles(srcDir, "FL_*.cs");
+                for (int i = 0; i < staleFl.Length; i++)
+                {
+                    string stem = Path.GetFileNameWithoutExtension(staleFl[i]);
+                    bool stillUsed = false;
+                    for (int k = 0; k < flowNames.Length; k++)
+                    {
+                        if (string.Equals(stem, "FL_" + flowNames[k], StringComparison.Ordinal))
+                        {
+                            stillUsed = true;
+                            break;
+                        }
+                    }
+                    if (!stillUsed)
+                    {
+                        File.Delete(staleFl[i]);
+                        result.Steps.Add("清理陈旧生成物: " + Path.GetFileName(staleFl[i]));
+                    }
+                }
                 result.Steps.Add("中间产物落盘: " + srcDir + "（" + (group.Results.Count + 1) + " 文件）");
 
-                // [段5] 可选 dotnet build——标准链（PDB/可调试）
+                // [段6] 可选 dotnet build——标准链（PDB/可调试）；成功后落指纹（= 已编译输入的戳）
                 if (doBuild)
                 {
                     bool ok = BuildWithDotnet(csprojPath, dllDir, proj.Name, result);
@@ -95,8 +136,16 @@ namespace Mau.Development
                     {
                         return result;
                     }
-                    result.DllPath = Path.Combine(dllDir, "FL_" + proj.Name + ".dll");
+                    result.DllPath = dllPath;
                     result.Steps.Add("构建成功: " + result.DllPath);
+                    try
+                    {
+                        File.WriteAllText(fingerprintPath, fingerprint, new UTF8Encoding(false));
+                    }
+                    catch (Exception ex)
+                    {
+                        result.Steps.Add("WARN 指纹落盘失败（下次将重编译）: " + ex.Message);
+                    }
                 }
                 result.Success = true;
                 return result;
@@ -169,63 +218,6 @@ namespace Mau.Development
                 sb.Append(tail);
             }
             return sb.ToString();
-        }
-
-        /// <summary>
-        /// 写组 csproj——SDK 项目头 + Reference Mau-public/ dll（引用源铁律 design-ch4-deploy.md §五）
-        /// </summary>
-        /// <param name="path">csproj 输出路径</param>
-        /// <param name="proj">mauproj 组声明</param>
-        /// <param name="fileCount">FL 生成物数量（不含 BRIKGROUP）</param>
-        private static void WriteCsproj(string path, MauProjFile proj, int fileCount)
-        {
-            // [段1] 引用解析——mauproj 引用: 声明 → Mau-public/ dll（默认基座自动带；缺失 WARN 不入 csproj）
-            string root = FindWorkspaceRoot() ?? Directory.GetCurrentDirectory();
-            string mauPublic = Path.Combine(root, "Mau-public");
-            List<string> refErrors;
-            List<string> refs = proj.ResolveReferences(mauPublic, out refErrors);
-            refs.Add(Path.Combine(mauPublic, "Mau.Runtime.dll"));
-            refs.Add(Path.Combine(mauPublic, "Mau.Contracts.dll"));
-            // 引用缺失留痕（R2-P3：原静默——编译失败时才暴露，缺失面不可观测）
-            for (int i = 0; i < refErrors.Count; i = i + 1)
-            {
-                Console.WriteLine("[mau proj] WARN 引用缺失: " + refErrors[i]);
-            }
-
-            // [段2] csproj 文本——相对 src/<组>/ 的 Mau-public/ 引用（../../.. 到仓库根）
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
-            sb.AppendLine("  <PropertyGroup>");
-            sb.AppendLine("    <TargetFramework>net10.0</TargetFramework>");
-            sb.AppendLine("    <Nullable>disable</Nullable>");
-            sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
-            sb.AppendLine("    <AssemblyName>FL_" + proj.Name + "</AssemblyName>");
-            sb.AppendLine("    <RootNamespace>Mau.Generated</RootNamespace>");
-            // A493 版本注入面：FL 组产物同为入口程序集——吃 CH4Version / CH4VersionStamp（版本跟随自己编译那轮）
-            sb.AppendLine("    <IsVersionedEntry>true</IsVersionedEntry>");
-            sb.AppendLine("    <Version>$(CH4Version)</Version>");
-            sb.AppendLine("    <OutputPath>" + "../../app/Flows/" + "</OutputPath>");
-            sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
-            sb.AppendLine("    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>");
-            sb.AppendLine("  </PropertyGroup>");
-            sb.AppendLine("  <ItemGroup>");
-            sb.AppendLine("    <Compile Include=\"BRIKGROUP.cs\" />");
-            sb.AppendLine("    <Compile Include=\"FL_*.cs\" />");
-            sb.AppendLine("  </ItemGroup>");
-            sb.AppendLine("  <ItemGroup>");
-            for (int i = 0; i < refs.Count; i++)
-            {
-                string name = Path.GetFileNameWithoutExtension(refs[i]);
-                // HintPath 相对 csproj 所在目录（public/src/<组>/）——仓库根为 ../../..
-                string hint = Path.Combine("../../..", "Mau-public", name + ".dll");
-                sb.AppendLine("    <Reference Include=\"" + name + "\">");
-                sb.AppendLine("      <HintPath>" + hint + "</HintPath>");
-                sb.AppendLine("      <Private>false</Private>");
-                sb.AppendLine("    </Reference>");
-            }
-            sb.AppendLine("  </ItemGroup>");
-            sb.AppendLine("</Project>");
-            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
         }
 
         /// <summary>
@@ -315,6 +307,164 @@ namespace Mau.Development
             }
             return sb.ToString();
         }
+        /// <summary>
+        /// 解析组引用清单——mauproj 引用: 声明 + 基座 duo（Mau.Runtime / Mau.Contracts）；缺失引用留痕（WARN 出声）。
+        /// </summary>
+        /// <param name="proj">mauproj 组声明</param>
+        /// <returns>引用 dll 绝对路径清单（含缺失项——指纹侧记 missing）</returns>
+        private static List<string> ResolveGroupRefs(MauProjFile proj)
+        {
+            string root = FindWorkspaceRoot() ?? Directory.GetCurrentDirectory();
+            string mauPublic = Path.Combine(root, "Mau-public");
+            List<string> refErrors;
+            List<string> refs = proj.ResolveReferences(mauPublic, out refErrors);
+            refs.Add(Path.Combine(mauPublic, "Mau.Runtime.dll"));
+            refs.Add(Path.Combine(mauPublic, "Mau.Contracts.dll"));
+            for (int i = 0; i < refErrors.Count; i = i + 1)
+            {
+                Console.WriteLine("[mau proj] WARN 引用缺失: " + refErrors[i]);
+            }
+            return refs;
+        }
+        /// <summary>
+        /// 组 csproj 文本——SDK 项目头 + Reference Mau-public/ dll（引用源铁律 design-ch4-deploy.md §五；A493 版本注入面）。
+        /// </summary>
+        /// <param name="proj">mauproj 组声明</param>
+        /// <param name="refs">引用 dll 路径清单（ResolveGroupRefs 的同一名单）</param>
+        /// <returns>csproj 全文</returns>
+        private static string BuildCsprojText(MauProjFile proj, List<string> refs)
+        {
+            // csproj 文本——相对 src/<组>/ 的 Mau-public/ 引用（../../.. 到仓库根）
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
+            sb.AppendLine("  <PropertyGroup>");
+            sb.AppendLine("    <TargetFramework>net10.0</TargetFramework>");
+            sb.AppendLine("    <Nullable>disable</Nullable>");
+            sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
+            sb.AppendLine("    <AssemblyName>FL_" + proj.Name + "</AssemblyName>");
+            sb.AppendLine("    <RootNamespace>Mau.Generated</RootNamespace>");
+            // A493 版本注入面：FL 组产物同为入口程序集——吃 CH4Version / CH4VersionStamp（版本跟随自己编译那轮）
+            sb.AppendLine("    <IsVersionedEntry>true</IsVersionedEntry>");
+            sb.AppendLine("    <Version>$(CH4Version)</Version>");
+            sb.AppendLine("    <OutputPath>../../app/Flows/</OutputPath>");
+            sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
+            sb.AppendLine("    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>");
+            sb.AppendLine("  </PropertyGroup>");
+            sb.AppendLine("  <ItemGroup>");
+            sb.AppendLine("    <Compile Include=\"BRIKGROUP.cs\" />");
+            sb.AppendLine("    <Compile Include=\"FL_*.cs\" />");
+            sb.AppendLine("  </ItemGroup>");
+            sb.AppendLine("  <ItemGroup>");
+            for (int i = 0; i < refs.Count; i++)
+            {
+                string name = Path.GetFileNameWithoutExtension(refs[i]);
+                // HintPath 相对 csproj 所在目录（public/src/<组>/）——仓库根为 ../../..
+                string hint = Path.Combine("../../..", "Mau-public", name + ".dll");
+                sb.AppendLine("    <Reference Include=\"" + name + "\">");
+                sb.AppendLine("      <HintPath>" + hint + "</HintPath>");
+                sb.AppendLine("      <Private>false</Private>");
+                sb.AppendLine("    </Reference>");
+            }
+            sb.AppendLine("  </ItemGroup>");
+            sb.AppendLine("</Project>");
+            return sb.ToString();
+        }
+        /// <summary>
+        /// 增量指纹（A494）——上次编译输入的联合 SHA-256：中间产物文本（csproj / BRIKGROUP.cs / 各 FL_*.cs）+ 引用 dll 字节。
+        /// 引用 dll 变（基座刷新）→ 指纹变 → 该组重编；翻译器 / 积木改动由产物文本体现，不另列入输入面。
+        /// </summary>
+        /// <param name="csprojText">csproj 全文</param>
+        /// <param name="brickGroupSource">BRIKGROUP.cs 全文</param>
+        /// <param name="flowNames">各 FL 流程名（与 generated 同序）</param>
+        /// <param name="generated">各 FL_*.cs 全文</param>
+        /// <param name="refs">引用 dll 路径清单</param>
+        /// <returns>64 位十六进制指纹（大写）</returns>
+        private static string ComputeFingerprint(string csprojText, string brickGroupSource, string[] flowNames, List<string> generated, List<string> refs)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("csproj\n").Append(csprojText).Append("\n");
+            sb.Append("brikgroup\n").Append(brickGroupSource).Append("\n");
+            for (int i = 0; i < generated.Count; i = i + 1)
+            {
+                sb.Append("fl:").Append(flowNames[i]).Append("\n").Append(generated[i]).Append("\n");
+            }
+            for (int i = 0; i < refs.Count; i = i + 1)
+            {
+                sb.Append("ref:").Append(Path.GetFileName(refs[i])).Append(":");
+                if (File.Exists(refs[i]))
+                {
+                    byte[] bytes = File.ReadAllBytes(refs[i]);
+                    sb.Append(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+                }
+                else
+                {
+                    sb.Append("missing");
+                }
+                sb.Append("\n");
+            }
+            return Mau.Runtime.HashUtil.ComputeSha256(sb.ToString());
+        }
+        /// <summary>
+        /// 增量跳过判据（A494）——四者全成立才跳过：上次编译指纹 == 本次指纹 · dll 存在（doBuild 时）·
+        /// 盘面中间产物与本次生成内容一致（手改即失去跳过资格）。
+        /// </summary>
+        /// <param name="srcDir">中间产物目录</param>
+        /// <param name="groupName">组名</param>
+        /// <param name="flowNames">各 FL 流程名</param>
+        /// <param name="csprojText">csproj 全文</param>
+        /// <param name="brickGroupSource">BRIKGROUP.cs 全文</param>
+        /// <param name="generated">各 FL_*.cs 全文</param>
+        /// <param name="fingerprintPath">指纹文件路径</param>
+        /// <param name="fingerprint">本次指纹</param>
+        /// <param name="dllPath">组 dll 路径</param>
+        /// <param name="doBuild">本次是否要编译</param>
+        /// <returns>true=跳过（不落盘、不编译）</returns>
+        private static bool IsUpToDate(string srcDir, string groupName, string[] flowNames, string csprojText, string brickGroupSource, List<string> generated, string fingerprintPath, string fingerprint, string dllPath, bool doBuild)
+        {
+            if (doBuild && !File.Exists(dllPath))
+            {
+                return false;
+            }
+            if (!File.Exists(fingerprintPath))
+            {
+                return false;
+            }
+            string last = File.ReadAllText(fingerprintPath).Trim();
+            if (!string.Equals(last, fingerprint, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            if (!FileContentEquals(Path.Combine(srcDir, groupName + ".csproj"), csprojText))
+            {
+                return false;
+            }
+            if (!FileContentEquals(Path.Combine(srcDir, "BRIKGROUP.cs"), brickGroupSource))
+            {
+                return false;
+            }
+            for (int i = 0; i < generated.Count; i = i + 1)
+            {
+                if (!FileContentEquals(Path.Combine(srcDir, "FL_" + flowNames[i] + ".cs"), generated[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        /// <summary>
+        /// 盘面文件内容与给定文本是否一致（缺文件 = 不一致）。
+        /// </summary>
+        /// <param name="path">文件路径</param>
+        /// <param name="text">期望文本</param>
+        /// <returns>true=一致</returns>
+        private static bool FileContentEquals(string path, string text)
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+            return string.Equals(File.ReadAllText(path), text, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -346,6 +496,10 @@ namespace Mau.Development
         /// dotnet build 成功的产物——Flows/FL_&lt;组&gt;.dll 绝对路径（未构建为空）
         /// </summary>
         public string DllPath = "";
+        /// <summary>
+        /// 增量跳过（A494）——true=指纹未变，未落盘未编译（DllPath 为既有产物）
+        /// </summary>
+        public bool Skipped;
 
         /// <summary>
         /// dotnet build 尾部输出（≤15 行；未构建为空）

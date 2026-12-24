@@ -2,7 +2,7 @@
 
   <!-- 版本注入面（A493，2026-12-24）——只注入入口程序集（csproj 声明 IsVersionedEntry=true）：
        CatHome4.csproj（headless 入口）· CatHome4.Desktop.Win.csproj（桌面壳）· Mau.Cli.csproj（Mau.exe）·
-       SetUp.csproj（自带 Version 0.6.0）· 组翻译生成的 FL_<组>.csproj（MauGroupBuilder.WriteCsproj 写入）。
+       SetUp.csproj（自带 Version 0.6.0）· 组翻译生成的 FL_<组>.csproj（MauGroupBuilder.BuildCsprojText 写入）。
        非入口项目（库 / 测试）不吃 CH4Version（SDK 默认 Version 1.0.0）→ 源码未变时 up-to-date 成立（增量构建可用）。
        值来源 = Directory.Build.props 单点 CH4Version / CH4VersionStamp（段0 版本自增时同写，同轮恒定）。
        InformationalVersion = $(Version)+$(CH4VersionStamp)（yyyyMMddHHmmss）——版本号 + 版本时刻；

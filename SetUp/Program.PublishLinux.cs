@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using CatHome4.Platform;
 
 namespace SetUp
@@ -49,18 +50,34 @@ namespace SetUp
                     return Fail("步1 dotnet build Mau.sln 失败——构建未通过，中止。");
                 }
 
-                // [段2] 步2：全量测试（Mau 三项目 + 宿主两项目）
-                stepMs = Environment.TickCount64;
-                stepOk = RunProcess("dotnet", "test Mau.sln", repoRoot);
-                _steps.Add(new StepReport() { Step = 2, Name = "dotnet test Mau.sln", Ok = stepOk, Ms = Environment.TickCount64 - stepMs });
-                if (!stepOk)
+                // [段2] 步2：全量测试（Mau 三项目 + 宿主两项目）——A492 并发：双 test 并行 · Mau 复用步1 编译（--no-build）
+                bool mauTestOk = false;
+                bool hostTestOk = false;
+                long mauTestMs = 0;
+                long hostTestMs = 0;
+                Thread mauTestThread = new Thread(() =>
+                {
+                    long t0 = Environment.TickCount64;
+                    mauTestOk = RunProcess("dotnet", "test Mau.sln --no-build", repoRoot);
+                    mauTestMs = Environment.TickCount64 - t0;
+                });
+                Thread hostTestThread = new Thread(() =>
+                {
+                    long t0 = Environment.TickCount64;
+                    hostTestOk = RunProcess("dotnet", "test CatHome4.sln", repoRoot);
+                    hostTestMs = Environment.TickCount64 - t0;
+                });
+                mauTestThread.Start();
+                hostTestThread.Start();
+                mauTestThread.Join();
+                hostTestThread.Join();
+                _steps.Add(new StepReport() { Step = 2, Name = "dotnet test Mau.sln", Ok = mauTestOk, Ms = mauTestMs });
+                _steps.Add(new StepReport() { Step = 2, Name = "dotnet test CatHome4.sln", Ok = hostTestOk, Ms = hostTestMs });
+                if (!mauTestOk)
                 {
                     return Fail("步2 dotnet test Mau.sln 失败——测试未通过，中止。");
                 }
-                stepMs = Environment.TickCount64;
-                stepOk = RunProcess("dotnet", "test CatHome4.sln", repoRoot);
-                _steps.Add(new StepReport() { Step = 2, Name = "dotnet test CatHome4.sln", Ok = stepOk, Ms = Environment.TickCount64 - stepMs });
-                if (!stepOk)
+                if (!hostTestOk)
                 {
                     return Fail("步2 dotnet test CatHome4.sln 失败——宿主测试未通过，中止。");
                 }
@@ -86,27 +103,6 @@ namespace SetUp
                 {
                     return Fail("步4 前置缺失：corpus/ch4 目录不存在——语料堆未就位。");
                 }
-                string[] purgeTargets = new string[]
-                {
-                    Path.Combine(repoRoot, "public", "app", "Flows"),
-                    Path.Combine(repoRoot, "public", "src")
-                };
-                for (int p = 0; p < purgeTargets.Length; p = p + 1)
-                {
-                    if (!Directory.Exists(purgeTargets[p]))
-                    {
-                        continue;
-                    }
-                    try
-                    {
-                        Directory.Delete(purgeTargets[p], true);
-                        Console.WriteLine("[SetUp] 步4 前置清理：" + purgeTargets[p]);
-                    }
-                    catch (Exception ex)
-                    {
-                        return Fail("步4 前置清理失败：" + purgeTargets[p] + " —— " + ex.Message);
-                    }
-                }
                 // 组扫描规则与 prepare 段4 同源（扫描式——新增 Flow 零 SetUp 改动）
                 string[] groupDirs = Directory.GetDirectories(corpusDir);
                 Array.Sort(groupDirs, StringComparer.OrdinalIgnoreCase);
@@ -127,19 +123,28 @@ namespace SetUp
                 {
                     return Fail("步4 无任何可构建组——corpus\\ch4 下未发现 .mauproj。");
                 }
+                // 孤儿清理（A494）——只清 Flows 孤儿与 src 非全集组（不动 public/app 非 Flows 区——Windows 桌面壳产物要保留给本地 incr）
+                long cleanMs = Environment.TickCount64;
+                string cleanDetail = "";
+                try
+                {
+                    cleanDetail = CleanOrphanArtifacts(repoRoot, groupBuilds, false);
+                }
+                catch (Exception ex)
+                {
+                    return Fail("步4 前置清理失败：" + ex.Message);
+                }
+                Console.WriteLine("[SetUp] 步4 孤儿清理：" + cleanDetail);
+                _steps.Add(new StepReport() { Step = 4, Name = "步4 前置清理（孤儿清理）", Ok = true, Ms = Environment.TickCount64 - cleanMs, Detail = cleanDetail });
+
+                // A492 并发：组翻译并发（组间写面独立——与 prepare 段4 共用 RunGroupBuildsParallel）
+                List<StepReport> groupReports = RunGroupBuildsParallel(groupBuilds, mauExe, repoRoot);
+                _steps.AddRange(groupReports);
                 for (int i = 0; i < groupBuilds.Count; i = i + 1)
                 {
-                    string proj = groupBuilds[i][0];
-                    string groupName = groupBuilds[i][1];
-                    string outDir = Path.Combine("public", "src", groupName);
-                    string args = "proj " + proj + " -o " + outDir + " --build";
-                    Console.WriteLine("[SetUp] 步4/" + (i + 1).ToString() + "/" + groupBuilds.Count.ToString() + "：" + groupName);
-                    long groupMs = Environment.TickCount64;
-                    bool groupOk = RunProcess(mauExe, args, repoRoot);
-                    _steps.Add(new StepReport() { Step = 4, Name = "mau proj " + groupName + " --build", Ok = groupOk, Ms = Environment.TickCount64 - groupMs });
-                    if (!groupOk)
+                    if (!groupReports[i].Ok)
                     {
-                        return Fail("步4 组翻译失败：" + groupName + "——中止。");
+                        return Fail("步4 组翻译失败：" + groupBuilds[i][1] + "——中止。");
                     }
                 }
 
