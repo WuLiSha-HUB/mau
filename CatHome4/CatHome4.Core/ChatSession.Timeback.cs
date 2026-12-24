@@ -79,9 +79,6 @@ namespace CH4
         /// <summary>timeback 未闭合自动拉起计数——同域累计（A229；达上限后放行本轮结束——防模型不回收导致的无限空转）。</summary>
         private int _timebackPullCount;
 
-        /// <summary>归档实例——懒建（首次使用时按本猫路径构造）。</summary>
-        private TimebackArchive _timebackArchive;
-
         /// <summary>
         /// timeback 活跃态——start 之后至 back 回收完成。
         /// 消费方：QQ 转发豁免（不消费来源 / 不推进游标）· 工具锁定（Note / sleep / timer）· 观测面。
@@ -227,11 +224,7 @@ namespace CH4
             scope.TokensAtOpen = ContextTokensKnown;
             // A104 新机制——取号 = 全局计数落盘（count.json；跨猫 / 跨重启递增）；不再写 open 行
             // （回收时一次成档：首行 meta + info 快照 + 被删前文消息）；开了不回 = 号已耗而无文件
-            TimebackArchive archive = ResolveTimebackArchive();
-            if (archive != null)
-            {
-                scope.Id = archive.NextId();
-            }
+            scope.Id = _persistence.NextTimebackId();
             _timebackScope = scope;
             // [段6] 浏览器实例预热——**按域类型**（design-ch4-timeback-type §五）：仅名单含浏览器族的 type 预热；
             // 其余 type 不起进程（免「每次开域起一个浏览器后台」）。域 = 浏览器进程容器：开锚即起，锚关即关（CloseCat）；
@@ -452,31 +445,6 @@ namespace CH4
             msg.CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             return msg;
         }
-
-        /// <summary>
-        /// 归档实例解析——懒建（首次使用时按归档目录构造）；provider 未接线或目录为空 → null（归档不可用，功能不阻断）。
-        /// </summary>
-        /// <returns>归档实例（null=不可用）</returns>
-        private TimebackArchive ResolveTimebackArchive()
-        {
-            if (_timebackArchive != null)
-            {
-                return _timebackArchive;
-            }
-            if (_services.TimebackArchiveDirProvider == null)
-            {
-                LogStore.Add("CatHome4", 2, "timeback 归档目录提供者未接线——本次不落档", "TIMEBACK");
-                return null;
-            }
-            string dir = _services.TimebackArchiveDirProvider(_catKey);
-            if (dir == null || dir.Length == 0)
-            {
-                LogStore.Add("CatHome4", 2, "timeback 归档目录解析为空——本次不落档", "TIMEBACK");
-                return null;
-            }
-            _timebackArchive = new TimebackArchive(dir);
-            return _timebackArchive;
-        }
         /// <summary>
         /// 归档写出一一一次回收一个文件（A104）：首行 meta + 该猫 info 快照 + 被删前文消息。
         /// 文件名 &lt;编号&gt;-&lt;回收时刻&gt;.jsonl；失败不阻断回收（记 L3 + 写面标志）。
@@ -490,11 +458,6 @@ namespace CH4
         /// <returns>true=已落盘</returns>
         private bool WriteTimebackArchiveFile(TimebackScope scope, int removed, List<LlmMessage> removedMessages, string infoJson, long nowMs, long seconds)
         {
-            TimebackArchive archive = ResolveTimebackArchive();
-            if (archive == null)
-            {
-                return false;
-            }
             TimebackScopeRecord record = new TimebackScopeRecord();
             record.Id = scope.Id;
             record.CatKey = _catKey;
@@ -510,13 +473,7 @@ namespace CH4
             record.Released = scope.PendingCollapsed;
             record.Findings = scope.PendingFindings;
             record.Writes = scope.WriteLog;
-            string path = "";
-            bool ok = archive.WriteScopeFile(record, infoJson, removedMessages.ToArray(), out path);
-            if (ok)
-            {
-                LogStore.Add("CatHome4", 1, "timeback #" + scope.Id.ToString() + " 归档落档: " + path, "TIMEBACK");
-            }
-            return ok;
+            return _persistence.WriteTimebackArchive(record, infoJson, removedMessages);
         }
         /// <summary>采集本猫 info 快照——归档文件第二行的现场记录。采集前临时设本会话猫上下文（provider 经 ToolCatContext 解析猫级 roots / 端点 / llm）；批后段不在工具执行上下文内，缺此步 info 即空心。provider 未接线 / 采集失败 = 空串，不阻断回收。</summary>
         /// <returns>info JSON（单行；不可用=空串）</returns>

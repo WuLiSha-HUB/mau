@@ -62,7 +62,7 @@ namespace CatHome4.Core.Tests
             CH4.ChatSessionServices missServices = new CH4.ChatSessionServices();
             missServices.SessionMetaPathProvider = delegate (string catId) { return TempPath("miss", ".session.json"); };
             ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "池面") };
-            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, missServices);
+            ToolSpec[] got = CH4.SessionPersistence.ResolveSessionTools("tool-snap", pool, missServices);
             Assert.Same(pool, got);
         }
 
@@ -75,7 +75,7 @@ namespace CatHome4.Core.Tests
             CH4.ChatSessionServices services = new CH4.ChatSessionServices();
             services.SessionMetaPathProvider = delegate (string catId) { return path; };
             ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面"), Spec("cs-read", "新面"), Spec("cs-build", "新增") };
-            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            ToolSpec[] got = CH4.SessionPersistence.ResolveSessionTools("tool-snap", pool, services);
             Assert.Equal(2, got.Length);
             Assert.Equal("text-read", got[0].Name);
             Assert.Equal("旧面", got[0].Description);
@@ -91,7 +91,7 @@ namespace CatHome4.Core.Tests
             CH4.ChatSessionServices services = new CH4.ChatSessionServices();
             services.SessionMetaPathProvider = delegate (string catId) { return path; };
             ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
-            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            ToolSpec[] got = CH4.SessionPersistence.ResolveSessionTools("tool-snap", pool, services);
             Assert.Single(got);
             Assert.Equal("text-read", got[0].Name);
         }
@@ -105,7 +105,7 @@ namespace CatHome4.Core.Tests
             CH4.ChatSessionServices services = new CH4.ChatSessionServices();
             services.SessionMetaPathProvider = delegate (string catId) { return path; };
             ToolSpec[] pool = new ToolSpec[] { Spec("text-read", "新面") };
-            ToolSpec[] got = CH4.ChatSession.ResolveSessionTools("tool-snap", pool, services);
+            ToolSpec[] got = CH4.SessionPersistence.ResolveSessionTools("tool-snap", pool, services);
             Assert.Same(pool, got);
         }
 
@@ -132,7 +132,7 @@ namespace CatHome4.Core.Tests
             WriteSnapshot(path, new CH4.SessionToolSpec[] { Item("text-read", ""), Item("retired-tool", "") });
             CH4.ChatSessionServices services = new CH4.ChatSessionServices();
             services.SessionMetaPathProvider = delegate (string catId) { return path; };
-            string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap", services);
+            string[] names = CH4.SessionPersistence.LoadPersistedToolNames("tool-snap", services);
             Assert.NotNull(names);
             Assert.Equal(2, names.Length);
             Assert.Equal("text-read", names[0]);
@@ -146,7 +146,7 @@ namespace CatHome4.Core.Tests
         {
             CH4.ChatSessionServices services = new CH4.ChatSessionServices();
             services.SessionMetaPathProvider = delegate (string catId) { return TempPath("namesmiss", ".session.json"); };
-            string[] names = CH4.ChatSession.LoadPersistedToolNames("tool-snap", services);
+            string[] names = CH4.SessionPersistence.LoadPersistedToolNames("tool-snap", services);
             Assert.Null(names);
         }
     }

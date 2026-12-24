@@ -34,12 +34,6 @@ namespace CH4
         /// <summary>前文总字符数——轮末 / 恢复时刷新（state 段读此缓存，不逐帧重算）</summary>
         private long _contextChars;
 
-        /// <summary>元数据落盘器——按 Provider 路径构造（空 Provider = 不持久化）</summary>
-        private SessionMetaStore _metaStore;
-
-        /// <summary>元数据落盘器解析标志——区分「未解析」与「解析后为空」</summary>
-        private bool _metaStoreResolved;
-
         /// <summary>会话实例 ID——显示用（不参与 LLM 请求身份）</summary>
         public string SessionInstanceId
         {
@@ -78,8 +72,7 @@ namespace CH4
         /// </summary>
         public void LoadMeta()
         {
-            SessionMetaStore store = ResolveMetaStore();
-            SessionMeta meta = store == null ? null : store.Load();
+            SessionMeta meta = _persistence.LoadMeta();
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (meta == null)
             {
@@ -128,8 +121,7 @@ namespace CH4
         /// </summary>
         private void SaveMeta()
         {
-            SessionMetaStore store = ResolveMetaStore();
-            if (store == null)
+            if (!_persistence.HasMetaStore)
             {
                 return;
             }
@@ -168,7 +160,7 @@ namespace CH4
             meta.Note = BuildPersistedNote();
             // A221 工具面快照——与 system prompt 同命：随会话落盘，重启原样恢复
             meta.Tools = BuildPersistedTools();
-            store.Save(meta);
+            _persistence.SaveMeta(meta);
         }
 
         /// <summary>
@@ -201,30 +193,6 @@ namespace CH4
                 }
             }
             return total;
-        }
-
-        /// <summary>
-        /// 元数据落盘器解析——按 Provider 路径构造（一次解析缓存；Provider 空 = 不持久化）。
-        /// </summary>
-        /// <returns>落盘器；未接线 = null</returns>
-        private SessionMetaStore ResolveMetaStore()
-        {
-            if (_metaStoreResolved)
-            {
-                return _metaStore;
-            }
-            _metaStoreResolved = true;
-            if (_services.SessionMetaPathProvider == null || _id == null || _id.Length == 0)
-            {
-                return null;
-            }
-            string path = _services.SessionMetaPathProvider(_id);
-            if (path == null || path.Length == 0)
-            {
-                return null;
-            }
-            _metaStore = new SessionMetaStore(path);
-            return _metaStore;
         }
 
         /// <summary>
@@ -308,114 +276,6 @@ namespace CH4
                 tools[i] = item;
             }
             return tools;
-        }
-
-        /// <summary>
-        /// 解析会话工具面——**构造前**调用（A221）：持久化快照优先，无快照（旧档 / 首建）回落池面。
-        /// 🔴 语义 = 会话工具头与 system prompt 同命——仅 session.new 时更换，重启不改面。
-        /// 快照中池已不存在的工具名剔除并出声（工具退役——失败可见，不静默）。
-        /// </summary>
-        /// <param name="catId">猫 key（元数据路径寻址）</param>
-        /// <param name="poolSpecs">当前池面（回落源）</param>
-        /// <param name="services">对外依赖集合（A485——元数据落点解析取自 SessionMetaPathProvider）</param>
-        /// <returns>本次会话使用的工具面</returns>
-        public static ToolSpec[] ResolveSessionTools(string catId, ToolSpec[] poolSpecs, ChatSessionServices services)
-        {
-            SessionToolSpec[] persisted = LoadPersistedTools(catId, services);
-            if (persisted == null || persisted.Length == 0)
-            {
-                return poolSpecs;
-            }
-            List<ToolSpec> list = new List<ToolSpec>();
-            int dropped = 0;
-            for (int i = 0; i < persisted.Length; i = i + 1)
-            {
-                if (PoolHasName(poolSpecs, persisted[i].Name))
-                {
-                    list.Add(new ToolSpec(persisted[i].Name, persisted[i].Description, persisted[i].ParametersJson));
-                }
-                else
-                {
-                    dropped = dropped + 1;
-                }
-            }
-            if (dropped > 0)
-            {
-                LogStore.Add("CatHome4", 2, "会话工具面快照剔除非本猫当前工具面项 " + dropped.ToString() + " 个（快照 ∩ 当前授权）: " + catId, "TOOL");
-            }
-            if (list.Count == 0)
-            {
-                return poolSpecs;
-            }
-            return list.ToArray();
-        }
-
-        /// <summary>
-        /// 读取持久化工具面快照——路径经 SessionMetaPathProvider 解析（未接线 / 无文件 = null）。
-        /// </summary>
-        /// <param name="catId">猫 key</param>
-        /// <param name="services">对外依赖集合（A485）</param>
-        /// <returns>快照；缺失 = null</returns>
-        private static SessionToolSpec[] LoadPersistedTools(string catId, ChatSessionServices services)
-        {
-            if (services == null || services.SessionMetaPathProvider == null || catId == null || catId.Length == 0)
-            {
-                return null;
-            }
-            string path = services.SessionMetaPathProvider(catId);
-            if (path == null || path.Length == 0)
-            {
-                return null;
-            }
-            SessionMeta meta = new SessionMetaStore(path).Load();
-            if (meta == null)
-            {
-                return null;
-            }
-            return meta.Tools;
-        }
-        /// <summary>
-        /// 读取持久化工具面快照的工具名集——info 漂移判定左值（磁盘面 = 前文工具头事实，A323）。
-        /// 快照缺失 / 未接线 = null——调用方回落会话内存面，不静默成空集。
-        /// </summary>
-        /// <param name="catId">猫 key</param>
-        /// <param name="services">对外依赖集合（A485）</param>
-        /// <returns>快照工具名数组；无快照 = null</returns>
-        public static string[] LoadPersistedToolNames(string catId, ChatSessionServices services)
-        {
-            SessionToolSpec[] persisted = LoadPersistedTools(catId, services);
-            if (persisted == null || persisted.Length == 0)
-            {
-                return null;
-            }
-            string[] names = new string[persisted.Length];
-            for (int i = 0; i < persisted.Length; i = i + 1)
-            {
-                names[i] = persisted[i].Name;
-            }
-            return names;
-        }
-
-        /// <summary>
-        /// 池面名字命中——快照条目是否仍在当前池中（退役剔除判据）。
-        /// </summary>
-        /// <param name="poolSpecs">池面</param>
-        /// <param name="name">工具名</param>
-        /// <returns>true = 仍在池中</returns>
-        private static bool PoolHasName(ToolSpec[] poolSpecs, string name)
-        {
-            if (poolSpecs == null || name == null)
-            {
-                return false;
-            }
-            for (int i = 0; i < poolSpecs.Length; i = i + 1)
-            {
-                if (string.Equals(poolSpecs[i].Name, name, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }

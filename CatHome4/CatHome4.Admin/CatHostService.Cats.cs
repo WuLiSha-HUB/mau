@@ -1276,7 +1276,7 @@ namespace CatHome4.Admin
                 ILlmRuntime catRuntime = new DeepSeekLlmRuntime(apiStore, cat.ApiConfigId, globalConfig, cat.ReasoningEffort);
                 SessionViewStore viewStore = new SessionViewStore(Path.Combine(_dataRoot, "Data", "sessions", id, id + ".view.jsonl"));
                 // A221 工具面解析——持久化快照优先（会话工具头与 system prompt 同命；重启不改面）
-                ToolSpec[] sessionTools = ChatSession.ResolveSessionTools(id, cat.ToolSpecs, AdminService.SessionServices);
+                ToolSpec[] sessionTools = SessionPersistence.ResolveSessionTools(id, cat.ToolSpecs, AdminService.SessionServices);
                 ChatSession session = new ChatSession(id, cat.DisplayName, context, store, catRuntime, _oa, sessionTools, ExecuteTool, viewStore, AdminService.SessionServices);
                 // M4e 猫级白名单——多猫启用根（cat.cfg enabledRoots；缺省全量）+ 工具执行猫上下文
                 session.SetCatKey(id);

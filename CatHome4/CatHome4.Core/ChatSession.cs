@@ -360,7 +360,7 @@ namespace CH4
         /// <summary>
         /// 待处理消息实体——内容 + 来源（user=人发送/system=系统自动）。
         /// </summary>
-        private sealed class PendingMessage
+        internal sealed class PendingMessage
         {
             /// <summary>消息内容</summary>
             public string Content;
@@ -409,6 +409,8 @@ namespace CH4
         private readonly ChatSessionServices _services;
         /// <summary>轮末总结服务——轮末调度 / 工单回收 / 播报（A486 · R3a 自本类抽出）</summary>
         private readonly RoundSummaryService _roundSummary;
+        /// <summary>会话持久化协作者——元数据 / 待处理消息 / timeback 归档落盘面（A488 · R3d 自本类抽出）</summary>
+        private readonly SessionPersistence _persistence;
 
         /// <summary>对外依赖集合读面——跨类消费（ChatBridge 的 session.new 显示名刷新）</summary>
         internal ChatSessionServices Services
@@ -607,6 +609,8 @@ namespace CH4
             _oa = oa;
             // A486——轮末总结服务（R3a 抽出）：OA / 视图存储 / 依赖集合 / 猫 key·显示名读取（调用时点取值）
             _roundSummary = new RoundSummaryService(_oa, _viewStore, _services, delegate () { return _catKey; }, delegate () { return _displayName; });
+            // A488——会话持久化协作者（R3d 抽出）：元数据 / pending / timeback 归档落盘
+            _persistence = new SessionPersistence(_services, delegate () { return _id; }, delegate () { return _catKey; });
             _tools = FilterPrivilegedSpecs(tools);
             _executeTool = executeTool;
             _dogs = new List<ToolOrderDog>();
@@ -1236,14 +1240,6 @@ namespace CH4
             _sysPending.Clear();
             LogStore.Add("CatHome4", 2, "宿主重启停机态——丢弃在途系统注入 " + sysCount.ToString() + " 条", "RESTART");
         }
-        /// <summary>待处理消息合并排序键——入队序号升序（到达序）。</summary>
-        /// <param name="a">条目 A</param>
-        /// <param name="b">条目 B</param>
-        /// <returns>比较结果</returns>
-        private static int ComparePendingBySeq(PendingMessage a, PendingMessage b)
-        {
-            return a.Seq.CompareTo(b.Seq);
-        }
         /// <summary>两队列按到达时间序合并取尽（user / sys 平行路径）。</summary>
         /// <param name="includeUser">true=取人工队列（Idle 启动 / 未开启空闲注入）；false=仅取 sys 队列</param>
         /// <returns>按入队序升序的消息清单</returns>
@@ -1264,7 +1260,7 @@ namespace CH4
             {
                 all.Add(_sysPending.Dequeue());
             }
-            all.Sort(ComparePendingBySeq);
+            all.Sort(SessionPersistence.ComparePendingBySeq);
             // A232——消费即移除（人工队列被取走即重写落盘；仅本趟真取走人工条目时写——空队列零写）
             if (tookUser)
             {
@@ -2284,7 +2280,7 @@ namespace CH4
         public string BuildPendingFragment()
         {
             List<PendingMessage> list = new List<PendingMessage>(_pending);
-            list.Sort(ComparePendingBySeq);
+            list.Sort(SessionPersistence.ComparePendingBySeq);
             List<string> items = new List<string>();
             for (int i = 0; i < list.Count; i = i + 1)
             {

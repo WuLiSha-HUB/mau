@@ -506,7 +506,7 @@ namespace CH4
             if (session != null)
             {
                 // A323 左值取磁盘持久化快照——前文工具头落盘事实；无快照回落会话内存面（不静默空集）
-                string[] declaredNames = ChatSession.LoadPersistedToolNames(catKey, session.Services);
+                string[] declaredNames = SessionPersistence.LoadPersistedToolNames(catKey, session.Services);
                 if (declaredNames == null)
                 {
                     declaredNames = session.DeclaredToolNames;
