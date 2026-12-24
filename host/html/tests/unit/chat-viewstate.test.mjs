@@ -942,6 +942,21 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         window.vmAltLiveApply('empty', '');
     });
 
+    it('实时尾块：工具决策流（toolcallsse）显示工具名与字符数 + 参数尾巴', () => {
+        window.viewModeSwap('core');
+        window.vmAltLiveApply('toolcallsse', JSON.stringify({
+            calls: [{ name: 'text-write', chars: 5000, tail: '{"path":"a.js","content":"line1' }]
+        }));
+        const live = altBox().querySelector('.vm-live');
+        expect(live).not.toBeNull();
+        expect(live.textContent).toContain('工具决策');
+        expect(live.textContent).toContain('text-write');
+        expect(live.textContent).toContain('5000');
+        expect(live.textContent).toContain('line1');
+        window.vmAltLiveApply('empty', '');
+        expect(altBox().querySelector('.vm-live')).toBeNull();
+    });
+
     it('代码档实时——思考只取代码段；回复按「代码 + 叙述」有序（v3.2 · v6 · v8）', () => {
         codeMode(false, false, false);
         // 纯叙述思考：代码档不显示（Think 只放代码——v8 旧两档恢复）

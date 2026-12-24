@@ -6,8 +6,8 @@
 //
 // 契约：
 //   persist item = { type, ts, msgIndex, round, payload }
-//   live    seg  = { type, context }（A196 状态投影：type ∈ toolrun / thinksse / replysse / empty；
-//                   context = 该 type 当前整段内容——思考全文 / 回复全文 / 未完成工具卡数组 JSON / 空串）
+//   live    seg  = { type, context }（A196 状态投影：type ∈ toolrun / thinksse / replysse / toolcallsse / empty；
+//                   context = 该 type 当前整段内容——思考全文 / 回复全文 / 未完成工具卡数组 JSON / 工具决策增量 JSON / 空串）
 //
 // 两族渲染函数形态（见各素材头注）：
 //   persist 族：function(payload, item) → 行元素（返回即完，挂载由 persist.js 承担；
@@ -41,6 +41,7 @@ var BLOCK_DECL = {
     'roundsummary': { form: 'bubble', row: 'assistant summary', tick: 'sum', body: 'roundsummary' },
     'replysse': { form: 'plain', row: 'assistant', tick: 'reply', body: 'streaming' },
     'thinksse': { form: 'bubble', row: 'assistant reason', tick: 'think' },
+    'toolcallsse': { form: 'bubble', row: 'assistant tool', tick: 'tool' },
     'toolrun': { form: 'plain', row: 'assistant tool', tick: 'tool' }
 };
 
@@ -105,5 +106,6 @@ var PERSIST_RENDERERS = {
 /// `buildToolBlock(card, null, 'toolrun')`（第三参 = 行身份；工具卡两区同源，不另设 live 件）——故不入本表
 var LIVE_RENDERERS = {
     'replysse': liveReplySse,
-    'thinksse': liveThinkSse
+    'thinksse': liveThinkSse,
+    'toolcallsse': liveToolCallsSse
 };

@@ -152,3 +152,47 @@ func TestStream_ResponseHeaderTimeout(t *testing.T) {
 		t.Fatalf("超时文案应保持「请求发出后 60 秒无回应」: %s", last.Text)
 	}
 }
+
+// TestStream_ToolCallsArgumentsDeltaKeepsAlive 工具决策流 arguments 增量算有效输出——
+// 长 arguments 流（每帧只发 tool_calls 增量、无 text / reasoning）不应被静默监控取消。
+// 判例 2026-12-24：上工-11 每 attempt 750 KB / 60 s 的 tool_calls arguments 流被判「静默」→ 无限续传。
+func TestStream_ToolCallsArgumentsDeltaKeepsAlive(t *testing.T) {
+	withIdleGuard(t, 80*time.Millisecond, 50*time.Millisecond)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		// 20 帧 × 20 ms = 400 ms（> window + probe = 130 ms）——只发 tool_calls arguments 增量
+		for i := 0; i < 20; i++ {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"text-write\",\"arguments\":\"x%02d\"}}]}}]}\n\n", i)
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	events := collectClient(newDefaultStreamClient(t, server))
+	if got := kinds(events); strings.Contains(got, "error") || !strings.Contains(got, "done") {
+		t.Fatalf("tool_calls arguments 流不应被静默取消: %s", got)
+	}
+	deltaCount := 0
+	for _, ev := range events {
+		if ev.Kind == EventToolCallsDelta {
+			deltaCount++
+		}
+	}
+	if deltaCount != 20 {
+		t.Fatalf("每帧 tool_calls 增量应各产一条 toolcallsdelta，实际 %d", deltaCount)
+	}
+}
+
+// TestIsEffectiveOutput_ToolCallsDelta 有效输出判据覆盖工具决策流增量。
+func TestIsEffectiveOutput_ToolCallsDelta(t *testing.T) {
+	if !isEffectiveOutput(Event{Kind: EventToolCallsDelta}) {
+		t.Fatal("EventToolCallsDelta 应算有效输出（否则长 arguments 流期间 60+5 秒被取消）")
+	}
+	if isEffectiveOutput(Event{Kind: EventError}) {
+		t.Fatal("EventError 不应算有效输出")
+	}
+}

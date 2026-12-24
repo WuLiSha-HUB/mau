@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // EventKind 是流式事件类别——与 C# LlmStreamKind 一一对应。
@@ -34,6 +36,10 @@ const (
 	EventFailover
 	// EventError 错误（ERR| 前缀）
 	EventError
+	// EventToolCallsDelta 工具决策流增量（tool_calls arguments 分片——每帧一条）
+	//
+	// 作用：① 静默监控的有效输出判据（长 arguments 流也能不断 touch）；② 会话层 toolcallsse live 投影数据源。
+	EventToolCallsDelta
 )
 
 // Event 是一条流式事件。
@@ -44,7 +50,55 @@ type Event struct {
 	Text string
 }
 
-// TranslateSSE 逐帧翻译 SSE 流——增量事件按到达序回调（流式语义，不缓存整段）。
+// SSEStats 是流读层的观测计数（含心跳注释行与原始字节）——供静默取消时的现场诊断读。
+//
+// 判据（streamIdleGuard 取消时读 Snapshot）：
+//   - bytes == 0            → 上游一个字节都没发（真静默）
+//   - comments > 0          → 收到的是 `:` 心跳注释行（不在有效事件白名单里）
+//   - lastAgo ≈ 窗口+复核窗 → 静默窗内没有收到任何字节
+type SSEStats struct {
+	bytes    atomic.Int64
+	lines    atomic.Int64
+	comments atomic.Int64
+	lastNano atomic.Int64
+}
+
+// Snapshot 读快照：字节数 / 行数 / 注释行数 / 距最后一次字节的时长（从未收到 = -1）。
+func (s *SSEStats) Snapshot() (bytes, lines, comments int64, lastAgo time.Duration) {
+	bytes = s.bytes.Load()
+	lines = s.lines.Load()
+	comments = s.comments.Load()
+	last := s.lastNano.Load()
+	if last == 0 {
+		return bytes, lines, comments, -1
+	}
+	return bytes, lines, comments, time.Since(time.Unix(0, last))
+}
+
+// observeLine 记一行原始读入（注释行单独计数）。
+func (s *SSEStats) observeLine(line string, comment bool) {
+	if s == nil {
+		return
+	}
+	s.bytes.Add(int64(len(line)))
+	s.lines.Add(1)
+	if comment {
+		s.comments.Add(1)
+	}
+	s.lastNano.Store(time.Now().UnixNano())
+}
+
+// TranslateSSE 逐帧翻译 SSE 流——同 TranslateSSEStats，不记读层计数。
+func TranslateSSE(r io.Reader, emit func(Event)) {
+	translateSSE(r, emit, nil)
+}
+
+// TranslateSSEStats 同 TranslateSSE，同时把读层计数（字节 / 行 / 注释心跳 / 最后字节时刻）记入 stats。
+func TranslateSSEStats(r io.Reader, emit func(Event), stats *SSEStats) {
+	translateSSE(r, emit, stats)
+}
+
+// translateSSE 逐帧翻译 SSE 流——增量事件按到达序回调（流式语义，不缓存整段）。
 //
 // 语义与 C# TranslateSse 逐条对齐：
 //   - [DONE] 为唯一可信终止（忽略余帧）
@@ -52,8 +106,8 @@ type Event struct {
 //   - 帧内产出序 Reasoning → Text；首个 tool_calls 增量帧产一次 ToolCallsStart
 //   - 未以 [DONE] 结束 → STREAM_CLOSED 错误事件，且不再产 Finish/Usage/ToolCalls
 //   - 正常结束：Finish（若有）→ Usage（若有）→ ToolCalls（若有）→ Done
-func TranslateSSE(r io.Reader, emit func(Event)) {
-	drain := newSSEDrainer(r)
+func translateSSE(r io.Reader, emit func(Event), stats *SSEStats) {
+	drain := newSSEDrainer(r, stats)
 	done := false
 	lastFinishReason := ""
 	lastUsage := ""
@@ -84,9 +138,12 @@ func TranslateSSE(r io.Reader, emit func(Event)) {
 				emit(Event{Kind: EventText, Text: text})
 			}
 			before := agg.count()
-			agg.accumulate(data)
+			deltas := agg.accumulate(data)
 			if agg.count() > before {
 				emit(Event{Kind: EventToolCallsStart, Text: ""})
+			}
+			if len(deltas) > 0 {
+				emit(Event{Kind: EventToolCallsDelta, Text: encodeToolCallDeltas(deltas)})
 			}
 		}
 	}
@@ -115,11 +172,13 @@ type sseDrainer struct {
 	done   bool
 	// readErr 底层读错误（EOF 除外）——流未以 [DONE] 结束时给出中断原因
 	readErr error
+	// stats 读层观测计数（可 nil）——每读一行（含注释）记一次
+	stats *SSEStats
 }
 
 // newSSEDrainer 建立解析器（64 KiB 单行上限——工具参数分片可能较长）。
-func newSSEDrainer(r io.Reader) *sseDrainer {
-	return &sseDrainer{reader: bufio.NewReaderSize(r, 64*1024)}
+func newSSEDrainer(r io.Reader, stats *SSEStats) *sseDrainer {
+	return &sseDrainer{reader: bufio.NewReaderSize(r, 64*1024), stats: stats}
 }
 
 // next 取下一帧 data 载荷——ok=false 表示流结束。
@@ -131,6 +190,9 @@ func (d *sseDrainer) next() (string, bool) {
 	hasData := false
 	for {
 		line, err := d.reader.ReadString('\n')
+		if len(line) > 0 {
+			d.stats.observeLine(line, strings.HasPrefix(strings.TrimRight(line, "\r\n"), ":"))
+		}
 		if err != nil {
 			d.done = true
 			if err != io.EOF {
@@ -288,8 +350,18 @@ func newToolCallAggregator() *toolCallAggregator {
 // count 聚合条目数。
 func (a *toolCallAggregator) count() int { return len(a.order) }
 
-// accumulate 吸收一帧的 tool_calls 增量（畸形帧跳过）。
-func (a *toolCallAggregator) accumulate(data string) {
+// toolCallDelta 单帧 tool_calls 增量——index + name（首帧有）+ arguments 分片（EventToolCallsDelta 的载荷元素）。
+type toolCallDelta struct {
+	// Index tool_calls 数组下标
+	Index int
+	// Name 函数名（仅首帧非空）
+	Name string
+	// Arguments 参数分片
+	Arguments string
+}
+
+// accumulate 吸收一帧的 tool_calls 增量（畸形帧跳过）；返回本帧增量（供 EventToolCallsDelta 下发）。
+func (a *toolCallAggregator) accumulate(data string) []toolCallDelta {
 	var root struct {
 		Choices []struct {
 			Delta struct {
@@ -306,11 +378,12 @@ func (a *toolCallAggregator) accumulate(data string) {
 	}
 	if err := json.Unmarshal([]byte(data), &root); err != nil {
 		logAt(2, "SSE 畸形帧跳过: "+err.Error())
-		return
+		return nil
 	}
 	if len(root.Choices) == 0 {
-		return
+		return nil
 	}
+	var deltas []toolCallDelta
 	for _, call := range root.Choices[0].Delta.ToolCalls {
 		if call.Index == nil {
 			continue
@@ -333,7 +406,29 @@ func (a *toolCallAggregator) accumulate(data string) {
 		if call.Function.Arguments != "" {
 			builder.WriteString(call.Function.Arguments)
 		}
+		deltas = append(deltas, toolCallDelta{Index: index, Name: call.Function.Name, Arguments: call.Function.Arguments})
 	}
+	return deltas
+}
+
+// encodeToolCallDeltas tool_calls 增量数组 → JSON 文本（EventToolCallsDelta 载荷）。
+func encodeToolCallDeltas(deltas []toolCallDelta) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, d := range deltas {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`{"index":`)
+		b.WriteString(itoa(d.Index))
+		b.WriteString(`,"name":`)
+		b.WriteString(JSONString(d.Name))
+		b.WriteString(`,"arguments":`)
+		b.WriteString(JSONString(d.Arguments))
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // build 聚合结果 → tool_calls JSON 数组（arguments 空串补 "{}"）。

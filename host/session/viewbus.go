@@ -6,8 +6,8 @@ import (
 	"sync"
 )
 
-// liveTypes 临时区 type 白名单（四值）。
-var liveTypes = []string{TypeToolrun, TypeThinksse, TypeReplysse, TypeEmpty}
+// liveTypes 临时区 type 白名单（五值）。
+var liveTypes = []string{TypeToolrun, TypeThinksse, TypeReplysse, TypeToolcallsse, TypeEmpty}
 
 // ViewBus 是会话视图出口——chat 快照协议 v2（state / persist / live 三段）。
 //

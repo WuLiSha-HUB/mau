@@ -196,6 +196,10 @@ function persistAppend(items, auto) {
     if (typeof thinkLiveRaise === 'function') {
         thinkLiveRaise();
     }
+    // 工具决策流临时块同保持末尾（语义同 thinkLiveRaise——本轮最新内容排在已落块之后）
+    if (typeof toolcallsLiveRaise === 'function') {
+        toolcallsLiveRaise();
+    }
     tbScopeMark();
     if (follow) {
         scrollFollow();

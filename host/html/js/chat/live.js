@@ -17,8 +17,9 @@
 // 切换开关：本件每帧把当前 type 标到输入区容器上（`#chatinput` 的 `data-live`）——开关流式页签色
 //           与临时区气泡描边同源（chat.css `--ch-live-color`），有内容时描边呼吸高亮。
 //
-// 语义（A196 · 契约 §12.5）：type ∈ {thinksse, replysse, toolrun, empty}
+// 语义（A196 · 契约 §12.5）：type ∈ {thinksse, replysse, toolcallsse, toolrun, empty}
 //   thinksse / replysse——context = 该流当前全文（文本，直接投给对应渲染件）
+//   toolcallsse——context = 工具决策流增量 JSON（name / chars / tail——与思考流同落点：消息流末尾临时宿主）
 //   toolrun——context = 未完成工具卡数组 JSON（逐卡复用持久区工具卡渲染件）
 //   empty——链路正常、内容为空：不产元素（面板无内容即零高，不占位）
 // ═══════════════════════════════════════════
@@ -83,6 +84,38 @@ function thinkLiveRaise() {
     }
 }
 
+/// 工具决策流临时宿主——消息流末尾（#chatMsgs 内）；固定 id 便于自愈（同 chatThinkLiveHost）
+function toolcallsLiveHost() {
+    var msgs = document.getElementById('chatMsgs');
+    if (!msgs) {
+        return null;
+    }
+    var host = document.getElementById('chatToolcallsLiveHost');
+    if (!host) {
+        host = el('div', 'chat-toolcalls-live');
+        host.id = 'chatToolcallsLiveHost';
+        msgs.appendChild(host);
+    }
+    return host;
+}
+
+/// 工具决策流临时块摘除——离开 toolcallsse（换他件 / empty / 断线）时调用
+function toolcallsLiveClear() {
+    var host = document.getElementById('chatToolcallsLiveHost');
+    if (host && host.parentNode) {
+        host.parentNode.removeChild(host);
+    }
+}
+
+/// 工具决策流临时块保持末尾——持久块追加后调用（语义同 thinkLiveRaise）
+function toolcallsLiveRaise() {
+    var host = document.getElementById('chatToolcallsLiveHost');
+    var msgs = document.getElementById('chatMsgs');
+    if (host && msgs && host.parentNode === msgs) {
+        msgs.appendChild(host);
+    }
+}
+
 /// 流式态标记——把当前 live type 写到输入区容器上（`#chatinput` 的 `data-live`）：
 /// 色映射归 chat.css 单一色源 `--ch-live-color`——切换开关流式页签 / 滑块与临时区气泡描边共用，本件不碰色值
 function liveMarkType(type) {
@@ -96,6 +129,11 @@ function liveMarkType(type) {
 function liveApply(seg) {
     var type = seg ? (seg.type || 'empty') : 'empty';
     var ctx = seg ? ((seg.context === undefined || seg.context === null) ? '' : String(seg.context)) : '';
+    // 离开工具决策流（换他件 / empty / 迟到回放）——消息流内临时块摘除（与 thinksse 的持久块驱动摘除不同，
+    // toolcallsse 的收口点是 live 段换型：toolrun / empty / 其它）
+    if (type !== 'toolcallsse') {
+        toolcallsLiveClear();
+    }
     // 已落块的思考段（迟到 / 同批回放帧）——主消息流与替代视图都不重建临时块（同一段思考只留一份）
     // 2026-11-15 v7：守卫必须在 vmAltLiveApply 之前——否则迟到帧先复活替代视图的实时段，等 empty 到达又消失
     if (type === 'thinksse' && thinkSealedCovered(ctx)) {
@@ -143,6 +181,25 @@ function liveApply(seg) {
             streamFlush();
         }
         streamReset();
+    }
+
+    // ②b 工具决策流——直接映射到消息流内（临时宿主 #chatToolcallsLiveHost）；整段替换（无打字机——
+    //     context 是「尾巴窗口」，前缀随窗口滑动漂移，不适用 stream.js 的前缀增量）
+    if (type === 'toolcallsse') {
+        var tcPanel = liveContainer();
+        if (tcPanel) {
+            tcPanel.textContent = '';
+        }
+        var tcHost = toolcallsLiveHost();
+        if (tcHost) {
+            tcHost.textContent = '';
+            try {
+                liveRender(type, ctx, tcHost);
+            } catch (e) {
+                tcHost.appendChild(buildRenderErrorBlock({ type: type, payload: { text: ctx } }, e));
+            }
+        }
+        return;
     }
 
     var box = liveContainer();
@@ -197,6 +254,7 @@ function liveRender(type, ctx, box) {
 function chatLiveAbort() {
     streamReset();
     thinkLiveClear();
+    toolcallsLiveClear();
     var box = liveContainer();
     if (box) {
         box.textContent = '';

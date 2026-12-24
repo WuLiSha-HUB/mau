@@ -340,6 +340,12 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-think .ct-body.streaming::after { content: '▌'; color: var(--ch-ok); animation: chatblink 1s infinite; }
 /* A231 轻量 md——think 正文行内标签最小样式（<code> 底色；<strong>/<em> 用浏览器默认） */
 .chat-think .ct-body code { background: var(--ch-bg-chip); border-radius: 3px; padding: 0 3px; }
+/* 工具决策流（live · toolcallsse）——消息流内临时气泡：头行「工具决策 · <名> · N 字符」+ 参数尾巴正文（等宽 · 限高滚动） */
+.chat-toolcalls { font-size: var(--ch-fs-tag); color: var(--ch-chat-tool-fg); font-family: var(--ch-font-content); }
+.chat-toolcalls .tc-head { display: flex; gap: 6px; align-items: baseline; }
+.chat-toolcalls .tc-label { color: var(--ch-tool-name); }
+.chat-toolcalls .tc-stat { color: var(--ch-chat-tool-fg); }
+.chat-toolcalls .tc-body { margin-top: 3px; white-space: pre-wrap; word-break: break-all; max-height: 240px; overflow: auto; }
 /* 系统注入块（2026-10-11 莎定）——独立渲染：结构照搬 Think 两档（压缩档默认 / 点击头行切展开档），类独立（不引用 .chat-think） */
 .chat-sys { font-size: var(--ch-fs-tag); color: var(--ch-chat-ai-fg); }
 .chat-sys:not(:first-child) { margin-top: 6px; }
@@ -497,6 +503,7 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 #chatinput { --ch-live-color: var(--ch-fg-weak); }   /* 未标记 / empty——灰 */
 #chatinput[data-live="thinksse"] { --ch-live-color: var(--ch-state-think); }
 #chatinput[data-live="toolrun"] { --ch-live-color: var(--ch-state-tool); }
+#chatinput[data-live="toolcallsse"] { --ch-live-color: var(--ch-state-tool); }
 #chatinput[data-live="replysse"] { --ch-live-color: var(--ch-state-reply); }
 #chatinput[data-live="empty"] { --ch-live-color: var(--ch-fg-weak); }
 /* 输入区（2026-09-22）——三列网格：左预留带 | 内容列 | 右预留带（1fr）

@@ -416,13 +416,15 @@ func (c *Client) Stream(ctx context.Context, messages []session.Message, tools [
 			ImageChannelState.Reset()
 		}
 		// 流内静默监控：60 秒无有效输出 → 再观察 5 秒，仍无有效输出才取消本次请求
-		guard := newStreamIdleGuard(attemptCancel)
-		TranslateSSE(response.Body, func(ev Event) {
+		// stats：读层计数（字节 / 注释心跳）——取消日志附现场（静默窗内有没有字节）
+		stats := &SSEStats{}
+		guard := newStreamIdleGuard(attemptCancel, stats)
+		TranslateSSEStats(response.Body, func(ev Event) {
 			if isEffectiveOutput(ev) {
 				guard.touch()
 			}
 			emit(ev)
-		})
+		}, stats)
 		guard.stop()
 		attemptCancel()
 		closeBody(response)

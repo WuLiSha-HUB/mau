@@ -36,6 +36,8 @@ const (
 	StreamFailover
 	// StreamError 错误
 	StreamError
+	// StreamToolCallsDelta 工具决策流增量（tool_calls arguments 分片——每帧一条；数值对齐 llm.EventToolCallsDelta）
+	StreamToolCallsDelta
 )
 
 // StreamEvent 是一条流式事件。
@@ -174,6 +176,8 @@ type roundState struct {
 	reasonAccum strings.Builder
 	// llmToolCallsJSON 聚合后的 tool_calls
 	llmToolCallsJSON string
+	// toolCallsLive 工具决策流实时累积（arguments 分片）——live toolcallsse 投影（每次请求起点重置）
+	toolCallsLive *toolCallsLive
 	// llmError 错误标志
 	llmError bool
 	// llmErrorText 错误原文
@@ -635,6 +639,7 @@ func (s *Session) launchLlm() {
 	r.reasonAccum.Reset()
 	r.reasonDurMs = 0
 	r.llmToolCallsJSON = ""
+	r.toolCallsLive = nil
 	r.contentSealed = false
 	r.reasonPersisted = false
 	r.llmError = false
@@ -653,6 +658,9 @@ func (s *Session) launchLlm() {
 	cacheUserID := r.cacheUserID
 	tools := s.ToolSpecs()
 	r.mu.Unlock()
+	// 新请求起点——上一段流式投影（thinksse / replysse / toolcallsse）作废，临时区归空
+	// （续传重发时旧段的 live 不应留在屏上；内容由 preservePausedContent 落持久区承载）
+	s.ViewBus.SetLive(TypeEmpty, "")
 
 	// G44 前置比较：已知端点上限且估算前文超限（或本会话已连续超限 ≥2 次）→ 不发请求，走错误收尾。
 	if limit, over := s.ContextLimit(), s.ContextOverCount(); limit > 0 || over >= 2 {
@@ -741,6 +749,29 @@ func (s *Session) consumeStreamEvent(ev StreamEvent) {
 		r.mu.Lock()
 		r.llmToolCallsJSON = ev.Text
 		r.mu.Unlock()
+	case StreamToolCallsDelta:
+		// 工具决策流增量（arguments 分片）——live toolcallsse 投影（整段覆盖：name / 总字符数 / 尾巴）
+		r.mu.Lock()
+		resolved := false
+		if r.sawRetry {
+			r.sawRetry = false
+			resolved = true
+		}
+		if r.toolCallsLive == nil {
+			r.toolCallsLive = newToolCallsLive()
+		}
+		changed := r.toolCallsLive.apply(ev.Text)
+		context := ""
+		if changed {
+			context = r.toolCallsLive.contextJSON()
+		}
+		r.mu.Unlock()
+		if resolved {
+			s.pushRetryView("resolved")
+		}
+		if changed {
+			s.ViewBus.SetLive(TypeToolcallsse, context)
+		}
 	case StreamRetryResume:
 		s.enterPhase(PhaseLink)
 	case StreamRetrying:
@@ -1143,6 +1174,8 @@ func (s *Session) retryStreamClosed() {
 // abortRoundError 错误中止收尾——保留断点上下文 + 错误气泡；不 roundsum。
 func (s *Session) abortRoundError() {
 	s.sealReasonStream()
+	// 错误中止——临时区收口（toolcallsse / replysse 等流式残影不留屏）
+	s.ViewBus.SetLive(TypeEmpty, "")
 	s.phaseSettle()
 	r := s.roundState()
 	r.mu.Lock()
@@ -1308,6 +1341,8 @@ func (s *Session) pauseFinalize() {
 	s.preservePausedContent(reasoning, text, toolCalls, sealed)
 	// A196 临时区——中断收尾写空态（内容已由持久区承载）
 	s.sealReasonStream()
+	// 无思考可收口时 sealReasonStream 提前返回——临时区（replysse / toolcallsse）在此兜底归空
+	s.ViewBus.SetLive(TypeEmpty, "")
 	s.resetRetryView()
 	// 用户中止不是重启——现场清掉，下次启动不自动续跑被打断的轮
 	s.ClearPendingRound()

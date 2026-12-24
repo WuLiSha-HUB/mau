@@ -343,3 +343,48 @@ describe('统计出口口径（2026-10-06 微调 · 莎定）', () => {
         expect(st.chars).toBe(0);
     });
 });
+
+describe('工具决策流——toolcallsse（消息流内临时块 · 2026-12-24）', () => {
+    /// toolcallsse 上下文（与后端 toolCallsLive.contextJSON 同形）
+    function tcCtx(name, chars, tail) {
+        return JSON.stringify({ calls: [{ name: name, chars: chars, tail: tail }] });
+    }
+
+    it('liveApply toolcallsse → #chatToolcallsLiveHost：头行含工具名 / 字符数，正文是参数尾巴', () => {
+        window.liveApply({ type: 'toolcallsse', context: tcCtx('text-write', 1234, '{"path":"a.txt","content":"hello') });
+        const host = document.getElementById('chatToolcallsLiveHost');
+        expect(host, '临时宿主在').toBeTruthy();
+        expect(host.parentNode).toBe(document.getElementById('chatMsgs'));
+        expect(host.textContent).toContain('工具决策');
+        expect(host.textContent).toContain('text-write');
+        expect(host.textContent).toContain('1234');
+        expect(host.textContent).toContain('hello');
+        expect(document.getElementById('chatLivePanel').textContent, '底部面板不出现内容').toBe('');
+    });
+
+    it('换型 / empty → 临时块摘除（toolrun / empty 都收）', () => {
+        window.liveApply({ type: 'toolcallsse', context: tcCtx('time', 2, '{}') });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeTruthy();
+        window.liveApply({ type: 'empty', context: '' });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeNull();
+        window.liveApply({ type: 'toolcallsse', context: tcCtx('time', 2, '{}') });
+        window.liveApply({ type: 'toolrun', context: TOOLRUN_ONE });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeNull();
+    });
+
+    it('尾巴截断提示 + 非法 JSON 不抛', () => {
+        window.liveApply({ type: 'toolcallsse', context: tcCtx('text-write', 5000, 'abcdef') });
+        const host = document.getElementById('chatToolcallsLiveHost');
+        expect(host.textContent).toContain('省略');
+        expect(host.textContent).toContain('abcdef');
+        window.liveApply({ type: 'toolcallsse', context: 'not-json' });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeTruthy();
+    });
+
+    it('chatLiveAbort 连带摘除（断线不留残影）', () => {
+        window.liveApply({ type: 'toolcallsse', context: tcCtx('time', 2, '{}') });
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeTruthy();
+        window.chatLiveAbort();
+        expect(document.getElementById('chatToolcallsLiveHost')).toBeNull();
+    });
+});

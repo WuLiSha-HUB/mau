@@ -34,6 +34,8 @@ const (
 	TypeThinksse = "thinksse"
 	// TypeReplysse 流式回复（临时族——不进持久表）
 	TypeReplysse = "replysse"
+	// TypeToolcallsse 流式工具决策（临时族——不进持久表；tool_calls arguments 增量投影）
+	TypeToolcallsse = "toolcallsse"
 	// TypeToolrun 未完成工具（临时族——不进持久表）
 	TypeToolrun = "toolrun"
 	// TypeEmpty 段级全空占位（不入本表）

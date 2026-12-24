@@ -2018,8 +2018,8 @@ function vmAltLiveApply(type, context) {
     vmLiveStepBase = now;
     vmLiveStepsDone = 0;
     vmLiveDueAt = now + VM_LIVE_DRAIN_MS;
-    if (viewMode === 'all' || t === 'toolrun') {
-        // 全档零打扰（只记账、切档即全量）；工具行是 JSON 投影不是文本流——不吐字，整批上屏
+    if (viewMode === 'all' || t === 'toolrun' || t === 'toolcallsse') {
+        // 全档零打扰（只记账、切档即全量）；工具行 / 工具决策流是 JSON 投影不是文本流——不吐字，整批上屏
         vmLiveShown = next.length;
         vmLiveText = next;
         if (viewMode === 'all') {
@@ -2327,8 +2327,8 @@ function vmAltLivePaint() {
     if (active && !isCmd && spec && spec.hideThinkLive && vmLiveType === 'thinksse') {
         active = false;   // 非 cmd 档的思考屏蔽（保留位）
     }
-    if (active && isCmd && !cmdWithTools && vmLiveType === 'toolrun') {
-        active = false;   // 纯代码档只放代码——工具运行行归带工具的档
+    if (active && isCmd && !cmdWithTools && (vmLiveType === 'toolrun' || vmLiveType === 'toolcallsse')) {
+        active = false;   // 纯代码档只放代码——工具运行行 / 工具决策流归带工具的档
     }
     if (!active) {
         if (node && node.parentNode) {
@@ -2355,6 +2355,22 @@ function vmAltLivePaint() {
     var body = node.lastChild;
     // 代码档流式已在上面的 vmCmdLivePaint 收口（不再写 .vm-live 监视块）
 
+    if (vmLiveType === 'toolcallsse') {
+        var tcd = (typeof toolCallsLiveDigest === 'function')
+            ? toolCallsLiveDigest(vmLiveText)
+            : { names: [], chars: 0, body: '' };
+        var tcHead = '⚒ 工具决策';
+        if (tcd.names.length > 0) {
+            tcHead = tcHead + ' · ' + tcd.names.join(' / ');
+        }
+        tag.textContent = tcHead + ' · ' + tcd.chars + ' 字符' + vmLiveDurSuffix();
+        vmLiveTextInto(body, tcd.body);
+        body.style.display = (tcd.body.length > 0) ? '' : 'none';
+        if ((typeof followWanted === 'function') ? followWanted(box) : (box.scrollHeight - box.scrollTop - box.clientHeight < 80)) {
+            box.scrollTop = box.scrollHeight;
+        }
+        return;
+    }
     if (vmLiveType === 'toolrun') {
         var cards = [];
         try {

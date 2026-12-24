@@ -7,9 +7,12 @@ import (
 )
 
 // isEffectiveOutput 该流事件是否算「真实有效输出」——心跳 / 空帧 / 注释行不算。
+//
+// 工具决策流增量（EventToolCallsDelta）必须在内：长 arguments 流期间只有这一种事件（判例 2026-12-24：
+// 上工-11 每 attempt 750 KB / 60 s 的 tool_calls arguments 流被 60+5 s 静默监控取消 → 无限续传）。
 func isEffectiveOutput(ev Event) bool {
 	switch ev.Kind {
-	case EventReasoning, EventText, EventToolCallsStart, EventToolCalls, EventUsage, EventFinish:
+	case EventReasoning, EventText, EventToolCallsStart, EventToolCallsDelta, EventToolCalls, EventUsage, EventFinish:
 		return true
 	}
 	return false
@@ -34,11 +37,13 @@ type streamIdleGuard struct {
 	done chan struct{}
 	// closed 停止幂等标记
 	closed atomic.Bool
+	// stats 读层观测计数（可 nil）——取消时把「静默窗内有没有字节 / 心跳」打进日志
+	stats *SSEStats
 }
 
-// newStreamIdleGuard 启动一个静默监控（起点 = 现在）。
-func newStreamIdleGuard(cancel context.CancelFunc) *streamIdleGuard {
-	guard := &streamIdleGuard{cancel: cancel, done: make(chan struct{})}
+// newStreamIdleGuard 启动一个静默监控（起点 = 现在）。stats 可 nil。
+func newStreamIdleGuard(cancel context.CancelFunc, stats *SSEStats) *streamIdleGuard {
+	guard := &streamIdleGuard{cancel: cancel, done: make(chan struct{}), stats: stats}
 	guard.last.Store(time.Now().UnixNano())
 	go guard.watch()
 	return guard
@@ -91,7 +96,16 @@ func (g *streamIdleGuard) watch() {
 				continue
 			}
 			if now.Sub(probeSince) >= probe {
-				logAt(2, "SSE 流静默超过阈值（"+window.String()+" + "+probe.String()+"）——取消本次请求")
+				extra := ""
+				if g.stats != nil {
+					bytes, lines, comments, ago := g.stats.Snapshot()
+					age := "从未收到"
+					if ago >= 0 {
+						age = ago.Round(time.Millisecond).String() + " 前"
+					}
+					extra = " | 读层：字节 " + itoa64(bytes) + " · 行 " + itoa64(lines) + " · 注释 " + itoa64(comments) + " · 上次字节 " + age
+				}
+				logAt(2, "SSE 流静默超过阈值（"+window.String()+" + "+probe.String()+"）——取消本次请求"+extra)
 				g.cancel()
 				return
 			}
