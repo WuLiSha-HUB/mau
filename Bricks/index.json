@@ -1,6 +1,6 @@
 ﻿{
   "version": 3,
-  "generatedAt": "2026-12-25T09:48:50Z",
+  "generatedAt": "2026-12-25T12:00:25Z",
   "packages": ["Microsoft.CodeAnalysis.CSharp@4.11.0"],
   "bricks": [
     {"id":"BRIK-BROWSER-001","name":"browser.open","category":"BROWSER","path":"BROWSER/BRIK-BROWSER-001_browser.open.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.BrowserOpenBrick.Open","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
@@ -18,6 +18,7 @@
     {"id":"BRIK-DB-006","name":"dbAdmin.delete","category":"DB","path":"DB/BRIK-DB-006_dbAdmin.delete.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.DbAdminDeleteBrick.Delete","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-DB-007","name":"dbAdmin.libs","category":"DB","path":"DB/BRIK-DB-007_dbAdmin.libs.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.DbAdminLibsBrick.Lists","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-DB-010","name":"dbAdmin.stats","category":"DB","path":"DB/BRIK-DB-010_dbAdmin.stats.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.DbAdminStatsBrick.Stats","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
+    {"id":"BRIK-DB-011","name":"dbAdmin.reindex","category":"DB","path":"DB/BRIK-DB-011_dbAdmin.reindex.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.DbAdminReindexBrick.Reindex","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-FILE-001","name":"file.tree","category":"FILE","path":"FILE/BRIK-FILE-001_file.tree.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.FileTreeBrick.Tree","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-FILE-002","name":"file.find","category":"FILE","path":"FILE/BRIK-FILE-002_file.find.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.FileFindBrick.Find","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},
     {"id":"BRIK-FILE-003","name":"file.move","category":"FILE","path":"FILE/BRIK-FILE-003_file.move.cs","dependencies":[],"packages":[],"status":"active","contract":{"implementation":"Mau.Bricks.FileMoveBrick.Move","inputs":[{"name":"argsJson","type":"string"}],"outputs":[{"name":"result","type":"string"}]},"return":"Bool","duration":"Sync","thread":"main"},

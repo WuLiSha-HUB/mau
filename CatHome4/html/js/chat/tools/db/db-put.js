@@ -7,10 +7,12 @@
 toolDecl('db-put', {
     icon: '➕',
     inputLines: function (a) {
-        return ['写入库 ' + ovText(a.lib), '标题 ' + ovPeek(a.title), '正文 ' + ovSize(a.body)];
+        var title = (typeof a.title === 'string' && a.title.length > 0) ? ovPeek(a.title) : '（无标题）';
+        return ['写入库 ' + ovText(a.lib), '标题 ' + title, '正文 ' + ovSize(a.body)];
     },
     headline: function (a, r) {
-        var head = '写入 ' + ovText(a.lib) + ' · ' + ovPeek(a.title);
+        var title = (typeof a.title === 'string' && a.title.length > 0) ? ovPeek(a.title) : '（无标题）';
+        var head = '写入 ' + ovText(a.lib) + ' · ' + title;
         if (r === undefined) {
             return head + ' · 处理中';
         }

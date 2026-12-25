@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════
-// chat/tools/db/db-get.js —— db-get / 条目库读取单条全文（DbCat）
-// 声明：专属图标 📖 + 输入意图行（库名 / 定位模式 + 键）+ 折叠行（标题 / 版本）
+// chat/tools/db/db-get.js —— db-get / 条目库按 ID 取单条全文（DbCat）
+// 声明：专属图标 📖 + 输入意图行（库名 / 条目 ID）+ 折叠行（#ID / 版本）
 //       + 输出「标题 / 版本时间 / 正文规模」表头 + 正文；段结构归骨架 `file`。
 // 回执形态（DbService.ToToolText）：结构化头 {ok,tool,target[,badLines]} + 摘要行 + 载荷 {id,title,body,v,createdAt,updatedAt}
 // ═══════════════════════════════════════════
@@ -8,12 +8,10 @@
 toolDecl('db-get', {
     icon: '📖',
     inputLines: function (a) {
-        var mode = (a.mode === 'id') ? 'ID' : '标题';
-        return ['读取库 ' + ovText(a.lib) + ' · ' + mode + ' ' + ovPeek(a.key)];
+        return ['读取库 ' + ovText(a.lib) + ' · ID ' + ovText(a.id)];
     },
     headline: function (a, r) {
-        var keyText = ((a.mode === 'id') ? 'ID ' : '标题 ') + ovPeek(a.key);
-        var head = '读取 ' + ovText(a.lib) + ' · ' + keyText;
+        var head = '读取 ' + ovText(a.lib) + ' · ID ' + ovText(a.id);
         if (r === undefined) {
             return head + ' · 处理中';
         }

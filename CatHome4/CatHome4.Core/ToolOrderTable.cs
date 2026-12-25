@@ -54,7 +54,7 @@ namespace CH4
             "browser-open", "browser-read", "browser-shot",
             "majordomo-catinfo",
             "py-list",
-            "db-query", "db-get", "dbAdmin-libs",
+            "db-search", "db-get", "dbAdmin-libs", "dbAdmin-stats",
             "host-flows", "info", "time", "random", "pack", "Note",
             "group-info", "group-inbox", "group-catinfo", "group-catcfg-get",
             "ts-check", "ts-list", "ts-read", "ts-find-ref", "ts-info", "ts-lint",
@@ -70,8 +70,7 @@ namespace CH4
             "image-inject", "image-insert",
             "browser-eval", "browser-tabs",
             "web-fetch", "web-fetch-jobs",
-            "db-put", "db-update", "db-delete",
-            "dbAdmin-create", "dbAdmin-drop",
+            "db-put", "dbAdmin-update", "dbAdmin-delete", "dbAdmin-reindex",
             "group-post", "group-delegate", "group-catcfg-set"
         };
 

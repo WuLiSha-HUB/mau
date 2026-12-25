@@ -12,6 +12,10 @@
     <ProjectReference Include="..\Mau.Contracts\Mau.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="2.0.0" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Mau.Runtime.Tests" />
   </ItemGroup>
 

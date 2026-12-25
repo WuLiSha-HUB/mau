@@ -1,10 +1,10 @@
 ﻿// db_admin.mau —— DbAdmin 语料（库级管理面工具组——dbAdmin-* 四件独立 Flow）
-// 角色：工具组 Flow——认领 TOOL 域 dbAdmin-* 4 工具（libs/stats/update/delete）
+// 角色：工具组 Flow——认领 TOOL 域 dbAdmin-* 5 工具（libs/stats/update/delete/reindex）
 // 与 DbCat 的分工：查询面三件（put/search/get）归 DbCat；本组管库级明细 / 统计与条目改删
 // 载荷协议：officeName = 工具名；载荷 key "args" = 整包工具参数 JSON（宿主发单落盒）
 // 线程模型（A48）：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行
 // 服务面：积木经 DataBox.TryResolve<DbService>（宿主 S2 段绑定；未注入即 ERR|DB_NO_SERVICE）
-// 授权：四件均带 catId → DbAccessPolicy 判定（未授权库 DB_LIB_DENIED）；建议只勾给管理猫
+// 授权：五件均带 catId → DbAccessPolicy 判定（未授权库 DB_LIB_DENIED）；建议只勾给管理猫
 // 说明：建库 / 删库走控制台配置面（HTTP）——本组不含 create / drop
 
 // ── 状态机（4 线——每线独立生命周期）──
@@ -12,12 +12,14 @@
 § 'S_Stats' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Update' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 § 'S_Delete' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Reindex' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 
 // ── 主动传感器壳——4 线各自探测（纯只读判断积木 → bool 落盒）──
 § 'P_LibsOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-libs"] > @lbOpen
 § 'P_StatsOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-stats"] > @stOpen
 § 'P_UpdateOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-update"] > @upOpen
 § 'P_DeleteOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-delete"] > @dlOpen
+§ 'P_ReindexOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-reindex"] > @rxOpen
 
 // ══════════════ dbAdmin-libs 线 ══════════════
 § 'T_LibsClaim' : @lbOpen & 'S_Libs' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-libs"] > @lbOffice | 'S_Libs' = 'Claimed' | 'S_Libs' = 'Idle'
@@ -46,3 +48,10 @@
 § 'T_DeleteExec' [t=1200, par] : 'S_Delete' = 'Ready' → 'dbAdmin.delete'[@dlArgs] > @dlRes | 'S_Delete' = 'Done' | 'S_Delete' = 'Failed'
 § 'T_DeleteReply' : 'S_Delete' = 'Done' → 'oa.complete_str'[@dlOffice, @dlRes] | 'self.desc'["空闲待命", "", ""] | 'S_Delete' = 'Idle' | 'S_Delete' = 'Idle'
 § 'T_DeleteAbort' : 'S_Delete' = 'Failed' → 'oa.complete_str'[@dlOffice, @dlRes] | 'S_Delete' = 'Idle' | 'S_Delete' = 'Idle'
+
+// ══════════════ dbAdmin-reindex 线 ══════════════
+§ 'T_ReindexClaim' : @rxOpen & 'S_Reindex' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-reindex"] > @rxOffice | 'S_Reindex' = 'Claimed' | 'S_Reindex' = 'Idle'
+§ 'T_ReindexArgs' : 'S_Reindex' = 'Claimed' → 'oa.get_str'[@rxOffice, "args"] > @rxArgs | 'self.desc'["dbAdmin-reindex 执行中", "", ""] | 'S_Reindex' = 'Ready' | 'S_Reindex' = 'Failed'
+§ 'T_ReindexExec' [t=1200, par] : 'S_Reindex' = 'Ready' → 'dbAdmin.reindex'[@rxArgs] > @rxRes | 'S_Reindex' = 'Done' | 'S_Reindex' = 'Failed'
+§ 'T_ReindexReply' : 'S_Reindex' = 'Done' → 'oa.complete_str'[@rxOffice, @rxRes] | 'self.desc'["空闲待命", "", ""] | 'S_Reindex' = 'Idle' | 'S_Reindex' = 'Idle'
+§ 'T_ReindexAbort' : 'S_Reindex' = 'Failed' → 'oa.complete_str'[@rxOffice, @rxRes] | 'S_Reindex' = 'Idle' | 'S_Reindex' = 'Idle'

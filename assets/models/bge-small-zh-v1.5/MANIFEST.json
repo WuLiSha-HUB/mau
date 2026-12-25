@@ -1,0 +1,27 @@
+{
+  "ModelId": "bge-small-zh-v1.5",
+  "Source": "https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main",
+  "FetchedAt": "2026-09-30 17:01:48",
+  "Files": [
+    {
+      "Name": "model.onnx",
+      "Size": 24010842,
+      "Sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
+    },
+    {
+      "Name": "tokenizer.json",
+      "Size": 439125,
+      "Sha256": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"
+    },
+    {
+      "Name": "vocab.txt",
+      "Size": 109540,
+      "Sha256": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
+    },
+    {
+      "Name": "config.json",
+      "Size": 716,
+      "Sha256": "d4193ead3a810fd694fa8a31d7fc72fbaebc0668b603e398734bf2f6538ff42f"
+    }
+  ]
+}

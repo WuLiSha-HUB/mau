@@ -476,5 +476,97 @@ namespace Mau.Runtime.Tests
                 SafeDelete(root);
             }
         }
+        /// <summary>
+        /// 向量化——reindex 建向量表后 db-search 融合打分（vector:true）；无向量表时降级纯词通道（vector:false）。
+        /// </summary>
+        [Fact]
+        public void Vector_ReindexAndFusionSearch()
+        {
+            string root = NewRoot();
+            try
+            {
+                string modelDir = FindModelDir();
+                Assert.True(modelDir.Length > 0, "模型目录缺失（assets/models/bge-small-zh-v1.5）");
+                EmbeddingService embedding = new EmbeddingService(modelDir, EmbeddingService.DefaultModelId);
+                DbService db = new DbService(root, embedding);
+                Assert.True(db.Create("vec", "").Ok);
+                Assert.True(db.Put("vec", "时间门禁", "域类型门禁的正文说明", "").Ok);
+                Assert.True(db.Put("vec", "无关标题", "今天天气很好适合出门散步", "").Ok);
+                // 无向量表——降级纯词通道
+                DbResult before = db.Search("vec", "门禁", 10, 0, "", "");
+                Assert.True(before.Ok);
+                Assert.Equal(1, ReadInt(before.Data, "matched"));
+                Assert.Contains("\"vector\":false", before.Data);
+                // reindex → 向量表落盘
+                DbResult reindex = db.Reindex("vec", "");
+                Assert.True(reindex.Ok);
+                Assert.Equal(2, ReadInt(reindex.Data, "entries"));
+                Assert.Equal(512, ReadInt(reindex.Data, "dim"));
+                Assert.True(File.Exists(DbVectorStore.VectorPath(Path.Combine(root, "vec"))));
+                // 融合检索——vector:true；词命中条目分高
+                DbResult after = db.Search("vec", "门禁", 10, 0, "", "");
+                Assert.True(after.Ok);
+                Assert.Contains("\"vector\":true", after.Data);
+                using (JsonDocument doc = JsonUtil.ParseStrict(after.Data, "test.db"))
+                {
+                    JsonElement items = doc.RootElement.GetProperty("items");
+                    Assert.True(items.GetArrayLength() >= 1);
+                    Assert.Equal(1, items[0].GetProperty("id").GetInt32());
+                }
+                // 语义检索——无词命中的查询也能召回（向量通道）
+                DbResult semantic = db.Search("vec", "天气晴朗外出", 10, 0, "", "");
+                Assert.True(semantic.Ok);
+                Assert.Contains("\"vector\":true", semantic.Data);
+            }
+            finally
+            {
+                SafeDelete(root);
+            }
+        }
+        /// <summary>
+        /// 向量化——模型缺失时 reindex 报 MODEL_NOT_FOUND（不静默成功）。
+        /// </summary>
+        [Fact]
+        public void Vector_ModelMissing_ReindexFails()
+        {
+            string root = NewRoot();
+            try
+            {
+                EmbeddingService embedding = new EmbeddingService(Path.Combine(root, "no-model"), EmbeddingService.DefaultModelId);
+                DbService db = new DbService(root, embedding);
+                Assert.True(db.Create("vec2", "").Ok);
+                Assert.True(db.Put("vec2", "标题", "正文", "").Ok);
+                DbResult reindex = db.Reindex("vec2", "");
+                Assert.False(reindex.Ok);
+                Assert.Equal("MODEL_NOT_FOUND", reindex.Code);
+            }
+            finally
+            {
+                SafeDelete(root);
+            }
+        }
+        /// <summary>
+        /// 找仓库根下的模型目录——从测试程序集目录向上找 assets/models/bge-small-zh-v1.5。
+        /// </summary>
+        /// <returns>模型目录绝对路径；未找到为空串</returns>
+        private static string FindModelDir()
+        {
+            string dir = AppContext.BaseDirectory;
+            for (int i = 0; i < 8 && dir.Length > 0; i = i + 1)
+            {
+                string candidate = Path.Combine(Path.Combine(Path.Combine(dir, "assets"), "models"), EmbeddingService.DefaultModelId);
+                if (File.Exists(Path.Combine(candidate, "model.onnx")))
+                {
+                    return candidate;
+                }
+                DirectoryInfo parent = Directory.GetParent(dir);
+                if (parent == null)
+                {
+                    break;
+                }
+                dir = parent.FullName;
+            }
+            return "";
+        }
     }
 }

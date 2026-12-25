@@ -1,20 +1,21 @@
 // ═══════════════════════════════════════════
-// chat/tools/db/db-query.js —— db-query / 条目库查询（DbCat）
-// 声明：专属图标 🔍 + 输入意图行（库名 / 关键词 / 上限）+ 折叠行读三数（total / matched / shown）
-//       + 输出逐条列（ID / 标题 / 更新时间）；段结构归骨架 `listing`。
-// 回执形态（DbService.ToToolText）：结构化头 {ok,tool,target[,badLines]} + 摘要行 + 载荷 {total,matched,shown,items[]}
+// chat/tools/db/db-search.js —— db-search / 条目库检索（DbCat）
+// 声明：专属图标 🔍 + 输入意图行（库名 / 关键词组 / 上限 / 排序）+ 折叠行读三数（matched / total）
+//       + 输出逐条列（ID / 标题 / 分数 / 更新时间）；段结构归骨架 `listing`。
+// 回执形态（DbService.ToToolText）：结构化头 {ok,tool,target[,badLines]} + 摘要行 + 载荷 {total,matched,shown,offset,hasMore,nextOffset,items[]}
 // ═══════════════════════════════════════════
 
-toolDecl('db-query', {
+toolDecl('db-search', {
     icon: '🔍',
     inputLines: function (a) {
-        var kw = (typeof a.keyword === 'string' && a.keyword.length > 0) ? ('关键词 ' + ovPeek(a.keyword)) : '全库列表';
+        var kw = (typeof a.keyword === 'string' && a.keyword.length > 0) ? ('关键词组 ' + ovPeek(a.keyword)) : '全库列表';
         var lim = (a.limit === undefined) ? '默认上限' : ('上限 ' + ovText(a.limit));
-        return ['查询库 ' + ovText(a.lib) + ' · ' + kw + ' · ' + lim];
+        var ord = (a.order === undefined) ? '相关度' : ('排序 ' + ovText(a.order));
+        return ['检索库 ' + ovText(a.lib) + ' · ' + kw + ' · ' + lim + ' · ' + ord];
     },
     headline: function (a, r) {
         var kw = (typeof a.keyword === 'string' && a.keyword.length > 0) ? ('「' + ovPeek(a.keyword) + '」') : '全库';
-        var head = '查询 ' + ovText(a.lib) + ' · ' + kw;
+        var head = '检索 ' + ovText(a.lib) + ' · ' + kw;
         if (r === undefined) {
             return head + ' · 处理中';
         }
@@ -44,7 +45,7 @@ toolDecl('db-query', {
         for (var i = 0; i < items.length; i = i + 1) {
             var it = items[i];
             var id = ovMetaNum(it, 'id', 0);
-            var line = '#' + id + ' · ' + ovMetaStr(it, 'title');
+            var line = '#' + id + ' · ' + ovMetaStr(it, 'title') + ' · 分 ' + ovMetaNum(it, 'score', 0);
             var when = ovMetaStr(it, 'updatedAt');
             if (when.length > 0) {
                 line = line + ' · ' + when;

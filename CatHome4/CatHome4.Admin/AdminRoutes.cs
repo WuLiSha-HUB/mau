@@ -74,9 +74,10 @@ namespace CatHome4.Admin
             // [段10] 音频资产——轮末总结拼接音频取回（A265；与图片面分离）
             sink.MapGet("/api/v1/audio/{**file}", (Delegate)AdminService.HandleAudioGet);
 
-            // [段11] 数据库（Smriti）——库清单 / 新建库 / 条目查询 / 条目全文（写入走 db-* 工具面）
+            // [段11] 数据库（Smriti）——库清单 / 新建库 / 删库 / 条目查询 / 条目全文（写入走 db-* 工具面）
             sink.MapGet("/api/v1/db/libs", (Delegate)AdminService.HandleDbLibsGet);
             sink.MapPost("/api/v1/db/libs", (Delegate)AdminService.HandleDbLibsPost);
+            sink.MapPost("/api/v1/db/libs/delete", (Delegate)AdminService.HandleDbLibsDelete);
             sink.MapGet("/api/v1/db/libs/{lib}/entries", (Delegate)AdminService.HandleDbEntriesGet);
             sink.MapGet("/api/v1/db/libs/{lib}/entries/{entryId}", (Delegate)AdminService.HandleDbEntryGet);
 

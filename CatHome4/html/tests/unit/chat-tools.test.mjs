@@ -43,10 +43,10 @@ const POOL = [
     // PyCat 12（A438 执行面四件 pyrun 前缀族 + A443 书写工具面八件）
     'py-run', 'py-run-async', 'py-run-list', 'py-run-get',
     'py-info', 'py-check', 'py-list', 'py-read', 'py-find-ref', 'py-patch', 'py-docstring', 'py-lint',
-    // DbCat 5（A274）
-    'db-put', 'db-query', 'db-get', 'db-update', 'db-delete',
-    // DbAdmin 3（库级管理——明细分列 / 建库 / 删库）
-    'dbAdmin-libs', 'dbAdmin-create', 'dbAdmin-drop',
+    // DbCat 3（A274 · v2 A500）
+    'db-put', 'db-search', 'db-get',
+    // DbAdmin 5（库级管理——明细 / 统计 / 改 / 删 / 向量表重建）
+    'dbAdmin-libs', 'dbAdmin-stats', 'dbAdmin-update', 'dbAdmin-delete', 'dbAdmin-reindex',
     // TsCat 9（A294 五件 + A332 工程质量面四件）
     'ts-check', 'ts-list', 'ts-read', 'ts-find-ref', 'ts-patch',
     'ts-info', 'ts-lint', 'ts-test', 'ts-format',
@@ -419,67 +419,57 @@ describe('组消息清空（A396）', () => {
     });
 });
 
-describe('DbCat——库名与条目摘要（A274）', () => {
+describe('DbCat——库名与条目摘要（A274 · v2 A500）', () => {
     /** 成功回执三段：结构化头 + 摘要行 + JSON 载荷 */
     function dbResult(tool, lib, summary, payload) {
         return '{"ok":true,"tool":"' + tool + '","target":"' + lib + '"}\n' + summary + '\n' + payload;
     }
 
-    it('db-query——三数进折叠行，条目逐条列出（ID / 标题 / 更新时间）', () => {
-        const res = dbResult('db-query', 'smriti', '命中 2 / 活跃 5',
-            '{"total":5,"matched":2,"shown":2,"items":[{"id":7,"title":"甲","updatedAt":"2026-10-20 22:10:00"},{"id":3,"title":"乙","updatedAt":"2026-10-19 09:00:00"}]}');
-        const node = window.buildToolBlock(card('db-query', { lib: 'smriti', keyword: '甲' }, res), 'toolcard');
+    it('db-search——三数进折叠行，条目逐条列出（ID / 标题 / 分数 / 更新时间）', () => {
+        const res = dbResult('db-search', 'smriti', '命中 2 / 活跃 5（本页 2 · 偏移 0）',
+            '{"total":5,"matched":2,"shown":2,"offset":0,"hasMore":false,"nextOffset":2,"items":[{"id":7,"title":"甲","updatedAt":"2026-10-20 22:10:00","score":2},{"id":3,"title":"乙","updatedAt":"2026-10-19 09:00:00","score":1}]}');
+        const node = window.buildToolBlock(card('db-search', { lib: 'smriti', keyword: '甲' }, res), 'toolcard');
         const text = node.textContent;
-        expect(text).toContain('查询 smriti · 「甲」');
-        expect(text).toContain('查询库 smriti · 关键词 甲');
+        expect(text).toContain('检索 smriti · 「甲」');
+        expect(text).toContain('检索库 smriti · 关键词组 甲');
         expect(text).toContain('命中 2 / 活跃 5');
-        expect(text).toContain('#7 · 甲 · 2026-10-20 22:10:00');
-        expect(text).toContain('#3 · 乙');
+        expect(text).toContain('#7 · 甲 · 分 2 · 2026-10-20 22:10:00');
+        expect(text).toContain('#3 · 乙 · 分 1');
     });
 
-    it('db-query——无命中显式占位，截断时标「仅列前 N 条」', () => {
-        const empty = dbResult('db-query', 'smriti', '命中 0 / 活跃 5', '{"total":5,"matched":0,"shown":0,"items":[]}');
-        expect(window.buildToolBlock(card('db-query', { lib: 'smriti' }, empty), 'toolcard').textContent).toContain('（无命中条目）');
-        const cut = dbResult('db-query', 'smriti', '命中 9 / 活跃 20',
-            '{"total":20,"matched":9,"shown":1,"items":[{"id":1,"title":"甲","updatedAt":"2026-10-20 22:10:00"}]}');
-        expect(window.buildToolBlock(card('db-query', { lib: 'smriti' }, cut), 'toolcard').textContent).toContain('仅列前 1 条（命中 9）');
+    it('db-search——无命中显式占位，截断时标「仅列前 N 条」', () => {
+        const empty = dbResult('db-search', 'smriti', '命中 0 / 活跃 5', '{"total":5,"matched":0,"shown":0,"items":[]}');
+        expect(window.buildToolBlock(card('db-search', { lib: 'smriti' }, empty), 'toolcard').textContent).toContain('（无命中条目）');
+        const cut = dbResult('db-search', 'smriti', '命中 9 / 活跃 20',
+            '{"total":20,"matched":9,"shown":1,"items":[{"id":1,"title":"甲","updatedAt":"2026-10-20 22:10:00","score":1}]}');
+        expect(window.buildToolBlock(card('db-search', { lib: 'smriti' }, cut), 'toolcard').textContent).toContain('仅列前 1 条（命中 9）');
     });
 
-    it('db-get——版本时间行 + 正文段', () => {
+    it('db-get——版本时间行 + 正文段（按 ID）', () => {
         const res = dbResult('db-get', 'smriti', '条目 #7',
             '{"id":7,"title":"甲","body":"单行正文","v":2,"createdAt":"2026-10-18 10:00:00","updatedAt":"2026-10-20 22:10:00"}');
-        const node = window.buildToolBlock(card('db-get', { lib: 'smriti', key: '甲' }, res), 'toolcard');
+        const node = window.buildToolBlock(card('db-get', { lib: 'smriti', id: 7 }, res), 'toolcard');
         const text = node.textContent;
-        expect(text).toContain('读取 smriti · 标题 甲 · #7 v2');
+        expect(text).toContain('读取 smriti · ID 7 · #7 v2');
         expect(text).toContain('#7 · v2');
         expect(text).toContain('更新 2026-10-20 22:10:00');
         expect(text).toContain('正文 · 1 行');
         expect(text).toContain('单行正文');
     });
 
-    it('db-get——按 ID 定位时折叠行标 ID 前缀', () => {
-        const res = dbResult('db-get', 'smriti', '条目 #7',
-            '{"id":7,"title":"甲","body":"单行正文","v":1,"createdAt":"2026-10-18 10:00:00","updatedAt":"2026-10-20 22:10:00"}');
-        const node = window.buildToolBlock(card('db-get', { lib: 'smriti', mode: 'id', key: '7' }, res), 'toolcard');
-        expect(node.textContent).toContain('读取 smriti · ID 7');
-    });
-
-    it('db-put / db-update / db-delete——摘要带库名与条目 ID', () => {
+    it('db-put——摘要带库名与条目 ID；title 可空显式「（无标题）」', () => {
         const put = window.buildToolBlock(card('db-put', { lib: 'smriti', title: '甲', body: 'x' },
             dbResult('db-put', 'smriti', '条目已写入: #7', '{"id":7,"v":1}')), 'toolcard');
         expect(put.textContent).toContain('库 smriti · 条目 #7（v1）已写入');
-        const upd = window.buildToolBlock(card('db-update', { lib: 'smriti', title: '甲', body: 'y' },
-            dbResult('db-update', 'smriti', '条目已更新: #7 v2', '{"id":7,"v":2}')), 'toolcard');
-        expect(upd.textContent).toContain('条目 #7 已更新至 v2');
-        const del = window.buildToolBlock(card('db-delete', { lib: 'smriti', title: '甲' },
-            dbResult('db-delete', 'smriti', '条目已删除（墓碑保留）: #7', '{"id":7}')), 'toolcard');
-        expect(del.textContent).toContain('条目 #7 已删除（墓碑保留，可审计）');
+        const noTitle = window.buildToolBlock(card('db-put', { lib: 'smriti', body: 'x' },
+            dbResult('db-put', 'smriti', '条目已写入: #8', '{"id":8,"v":1}')), 'toolcard');
+        expect(noTitle.textContent).toContain('写入 smriti · （无标题）');
     });
 
     it('失败态——回落骨架原文，机器码可见', () => {
         const node = window.buildToolBlock(card('db-put', { lib: 'smriti', title: '甲', body: 'x' },
-            'ERR|DB_TITLE_EXISTS|标题已存在: 甲'), 'toolcard');
-        expect(node.textContent).toContain('DB_TITLE_EXISTS');
+            'ERR|DB_BODY_TOO_LONG|正文超长: 50001'), 'toolcard');
+        expect(node.textContent).toContain('DB_BODY_TOO_LONG');
         expect(node.querySelector('.chat-tool').classList.contains('err')).toBe(true);
     });
 });
@@ -511,29 +501,41 @@ describe('DbAdmin——库级管理渲染', () => {
         expect(window.buildToolBlock(card('dbAdmin-libs', {}, res), 'toolcard').textContent).toContain('（授权内无库）');
     });
 
-    it('dbAdmin-create——库名与创建时刻自然语言化', () => {
-        const res = adminResult('dbAdmin-create', 'smriti2', '库已建立: smriti2',
-            '{"id":"smriti2","createdAt":"2026-10-21 15:30:00"}');
-        const node = window.buildToolBlock(card('dbAdmin-create', { lib: 'smriti2' }, res), 'toolcard');
-        expect(node.textContent).toContain('新建库 smriti2 · 已建立');
-        expect(node.textContent).toContain('库 smriti2 已建立');
-        expect(node.textContent).toContain('创建时刻 · 2026-10-21 15:30:00');
+    it('dbAdmin-stats——活跃 / 墓碑 / 坏行 / 字节一行', () => {
+        const res = adminResult('dbAdmin-stats', 'a502-test', '统计 a502-test：活跃 2 / 墓碑 1 / 坏行 0 / 字节 986',
+            '{"lib":"a502-test","entries":2,"tombstones":1,"badLines":0,"bytes":986}');
+        const node = window.buildToolBlock(card('dbAdmin-stats', { lib: 'a502-test' }, res), 'toolcard');
+        const text = node.textContent;
+        expect(text).toContain('统计 a502-test · 活跃 2 / 墓碑 1');
+        expect(text).toContain('活跃 2 · 墓碑 1 · 坏行 0 · 986 B');
     });
 
-    it('dbAdmin-drop——确认串入输入段，回收路径可见（可恢复）', () => {
-        const res = adminResult('dbAdmin-drop', 'tmpdb', '库已移入回收区: tmpdb',
-            '{"id":"tmpdb","trash":"C:/db/_trash/tmpdb-20261021_153000"}');
-        const node = window.buildToolBlock(card('dbAdmin-drop', { lib: 'tmpdb', confirm: 'tmpdb' }, res), 'toolcard');
-        expect(node.textContent).toContain('删除库 tmpdb · 已移入回收区');
-        expect(node.textContent).toContain('确认串 tmpdb');
-        expect(node.textContent).toContain('已移入回收区（可恢复）');
-        expect(node.textContent).toContain('回收路径 · C:/db/_trash/tmpdb-20261021_153000');
+    it('dbAdmin-update——按 ID 改条目，版本号可见', () => {
+        const res = adminResult('dbAdmin-update', 'smriti', '条目已更新: #7 v2', '{"id":7,"v":2}');
+        const node = window.buildToolBlock(card('dbAdmin-update', { lib: 'smriti', id: 7, body: 'y' }, res), 'toolcard');
+        expect(node.textContent).toContain('更新 smriti · #7 · v2');
+        expect(node.textContent).toContain('条目 #7 已更新至 v2');
+    });
+
+    it('dbAdmin-delete——按 ID 删除（墓碑保留）', () => {
+        const res = adminResult('dbAdmin-delete', 'smriti', '条目已删除（墓碑保留）: #7', '{"id":7}');
+        const node = window.buildToolBlock(card('dbAdmin-delete', { lib: 'smriti', id: 7 }, res), 'toolcard');
+        expect(node.textContent).toContain('删除 smriti · #7');
+        expect(node.textContent).toContain('条目 #7 已删除（墓碑保留，可审计）');
+    });
+
+    it('dbAdmin-reindex——条目数 / 模型 / 维度 / 耗时一行', () => {
+        const res = adminResult('dbAdmin-reindex', 'smriti', '向量表已重建 smriti：条目 3 · 模型 bge-small-zh-v1.5 · 512 维 · 120ms',
+            '{"lib":"smriti","entries":3,"model":"bge-small-zh-v1.5","dim":512,"ms":120}');
+        const node = window.buildToolBlock(card('dbAdmin-reindex', { lib: 'smriti' }, res), 'toolcard');
+        expect(node.textContent).toContain('重建向量表 smriti · 条目 3 · 512 维');
+        expect(node.textContent).toContain('库 smriti · 条目 3 · 模型 bge-small-zh-v1.5 · 512 维 · 120ms');
     });
 
     it('失败态——授权面拒绝落 err 块且机器码可见（不空白）', () => {
-        const node = window.buildToolBlock(card('dbAdmin-create', { lib: 'x1' },
-            'ERR|TOOL_FORBIDDEN|工具不在当前授权面: dbAdmin-create'), 'toolcard');
-        expect(node.textContent).toContain('TOOL_FORBIDDEN');
+        const node = window.buildToolBlock(card('dbAdmin-stats', { lib: 'x1' },
+            'ERR|DB_LIB_DENIED|库未授权（x1 不在猫的 dbLibs 白名单）'), 'toolcard');
+        expect(node.textContent).toContain('DB_LIB_DENIED');
         expect(node.querySelector('.chat-tool').classList.contains('err')).toBe(true);
     });
 });

@@ -22,6 +22,7 @@
 | BRIK-DB-006 | dbAdmin.delete | DB | DB/BRIK-DB-006_dbAdmin.delete.cs | 无 | active |  |
 | BRIK-DB-007 | dbAdmin.libs | DB | DB/BRIK-DB-007_dbAdmin.libs.cs | 无 | active |  |
 | BRIK-DB-010 | dbAdmin.stats | DB | DB/BRIK-DB-010_dbAdmin.stats.cs | 无 | active |  |
+| BRIK-DB-011 | dbAdmin.reindex | DB | DB/BRIK-DB-011_dbAdmin.reindex.cs | 无 | active |  |
 | BRIK-FILE-001 | file.tree | FILE | FILE/BRIK-FILE-001_file.tree.cs | 无 | active |  |
 | BRIK-FILE-002 | file.find | FILE | FILE/BRIK-FILE-002_file.find.cs | 无 | active |  |
 | BRIK-FILE-003 | file.move | FILE | FILE/BRIK-FILE-003_file.move.cs | 无 | active |  |

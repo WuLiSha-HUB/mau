@@ -1,15 +1,17 @@
 // CH4 外观层——panel-db.js：数据库（Smriti）浏览面（A269 · design-ch4-db.md §六.4）
-// 数据源：GET /api/v1/db/libs（库清单）· POST /api/v1/db/libs（新建库）
-//         GET /api/v1/db/libs/{lib}/entries?keyword=&limit=（条目列表，与 db-query 同语义）
+// 数据源：GET /api/v1/db/libs（库清单）· POST /api/v1/db/libs（新建库）· POST /api/v1/db/libs/delete（删库）
+//         GET /api/v1/db/libs/{lib}/entries?keyword=&limit=&order=（条目列表，与 db-search 同语义）
 //         GET /api/v1/db/libs/{lib}/entries/{id}（条目全文，与 db-get 按 ID 同语义）
-// 边界：本页只读 + 建库一个动作——写入（增/改/删）一律走 db-* 工具面，不做第二套写路径。
+// 边界：本页只读 + 建库 / 删库两个动作——写入（增/改/删条目）一律走 db-* 工具面，不做第二套写路径。
 
 var dbLibSelectEl = document.getElementById('dbLibSelect');
 var dbLibRefreshBtn = document.getElementById('dbLibRefresh');
 var dbLibNewEl = document.getElementById('dbLibNew');
 var dbLibNewBtn = document.getElementById('dbLibNewBtn');
+var dbLibDeleteBtn = document.getElementById('dbLibDeleteBtn');
 var dbKeywordEl = document.getElementById('dbKeyword');
 var dbLimitEl = document.getElementById('dbLimit');
+var dbOrderEl = document.getElementById('dbOrder');
 var dbQueryBtn = document.getElementById('dbQueryBtn');
 var dbInfoEl = document.getElementById('dbInfo');
 var dbListEl = document.getElementById('dbList');
@@ -35,6 +37,10 @@ function buildDbRow(item) {
     titleEl.style.cssText = 'flex:1;min-width:0;color:var(--ch-ok);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
     titleEl.addEventListener('click', function () { loadDbEntry(item.id); });
     row.appendChild(titleEl);
+    var scoreEl = document.createElement('span');
+    scoreEl.textContent = '分 ' + (item.score || 0);
+    scoreEl.style.cssText = 'flex:0 0 auto;color:var(--ch-fg-faint);font-size:var(--ch-fs-tag);white-space:nowrap';
+    row.appendChild(scoreEl);
     var timeEl = document.createElement('span');
     timeEl.textContent = item.updatedAt || '';
     timeEl.style.cssText = 'flex:0 0 auto;color:var(--ch-fg-weak);font-size:var(--ch-fs-tag);white-space:nowrap';
@@ -125,7 +131,42 @@ function createDbLib() {
         .then(function () { dbLibNewBtn.disabled = false; });
 }
 
-// 条目列表——GET /api/v1/db/libs/{lib}/entries?keyword=&limit=
+// 删库——POST /api/v1/db/libs/delete（body: {"id":"<libId>","confirm":"<libId>"}）
+// 确认串须与库名完全一致（服务端精确比对）；目录移入回收区（可恢复）
+function deleteDbLib() {
+    var lib = currentDbLib();
+    if (!lib) {
+        if (dbInfoEl) { dbInfoEl.textContent = '未选库——先选择要删除的库'; }
+        return;
+    }
+    var confirmText = window.prompt('删除库「' + lib + '」——输入库名确认（移入回收区，可恢复）');
+    if (confirmText === null) { return; }
+    if (confirmText !== lib) {
+        if (dbInfoEl) { dbInfoEl.textContent = '确认串与库名不一致——未删除'; }
+        return;
+    }
+    fetch('/api/v1/db/libs/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: lib, confirm: confirmText })
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || d.ok !== true) {
+                if (dbInfoEl) { dbInfoEl.textContent = '删库失败：' + dbErrText(d); }
+                return;
+            }
+            if (dbInfoEl) { dbInfoEl.textContent = '库已移入回收区：' + lib; }
+            if (dbListEl) { dbListEl.textContent = ''; }
+            if (dbPreviewEl) { dbPreviewEl.textContent = ''; }
+            loadDbLibs();
+        })
+        .catch(function () {
+            if (dbInfoEl) { dbInfoEl.textContent = '删库请求失败——宿主未运行？'; }
+        });
+}
+
+// 条目列表——GET /api/v1/db/libs/{lib}/entries?keyword=&limit=&order=
 function queryDbEntries() {
     var lib = currentDbLib();
     if (!lib) {
@@ -134,7 +175,8 @@ function queryDbEntries() {
     }
     var keyword = dbKeywordEl ? dbKeywordEl.value : '';
     var limit = dbLimitEl ? dbLimitEl.value : '';
-    var url = '/api/v1/db/libs/' + encodeURIComponent(lib) + '/entries?keyword=' + encodeURIComponent(keyword) + '&limit=' + encodeURIComponent(limit);
+    var order = dbOrderEl ? dbOrderEl.value : 'score';
+    var url = '/api/v1/db/libs/' + encodeURIComponent(lib) + '/entries?keyword=' + encodeURIComponent(keyword) + '&limit=' + encodeURIComponent(limit) + '&order=' + encodeURIComponent(order);
     if (dbListEl) { dbListEl.textContent = ''; }
     if (dbPreviewEl) { dbPreviewEl.textContent = ''; }
     fetch(url)
@@ -201,6 +243,9 @@ if (dbLibRefreshBtn) {
 }
 if (dbLibNewBtn) {
     dbLibNewBtn.addEventListener('click', function () { createDbLib(); });
+}
+if (dbLibDeleteBtn) {
+    dbLibDeleteBtn.addEventListener('click', function () { deleteDbLib(); });
 }
 if (dbQueryBtn) {
     dbQueryBtn.addEventListener('click', function () { queryDbEntries(); });

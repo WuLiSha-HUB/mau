@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -73,6 +74,11 @@ namespace Mau.Runtime
         /// 串行保护复合写操作（追加行与注册表更新）
         /// </summary>
         private readonly object _writeGate;
+
+        /// <summary>
+        /// 嵌入服务（null = 未注入——向量通道不可用，降级纯词通道）
+        /// </summary>
+        private readonly EmbeddingService? _embedding;
         /// <summary>
         /// 删库回收目录名（库根下；不进注册表，不参与库扫描）
         /// </summary>
@@ -82,7 +88,8 @@ namespace Mau.Runtime
         /// 建立库服务——库根不存在则创建。
         /// </summary>
         /// <param name="dbRoot">库根目录绝对路径</param>
-        public DbService(string dbRoot)
+        /// <param name="embedding">嵌入服务（null = 未注入——向量通道不可用，降级纯词通道）</param>
+        public DbService(string dbRoot, EmbeddingService? embedding = null)
         {
             if (string.IsNullOrWhiteSpace(dbRoot))
             {
@@ -91,6 +98,7 @@ namespace Mau.Runtime
             _dbRoot = PathBoundary.NormalizeRoot(dbRoot);
             Directory.CreateDirectory(_dbRoot);
             _writeGate = new object();
+            _embedding = embedding;
         }
 
         /// <summary>
@@ -390,19 +398,59 @@ namespace Mau.Runtime
                     active.Add(all[i]);
                 }
             }
-            Dictionary<int, int> scores = new Dictionary<int, int>();
+            // [段2] 词通道——逐词子串命中打分（body +1 / title +2）
+            Dictionary<int, int> wordScores = new Dictionary<int, int>();
+            int maxWordScore = 0;
+            if (words.Count > 0)
+            {
+                for (int i = 0; i < active.Count; i = i + 1)
+                {
+                    int score = ScoreEntry(active[i], words);
+                    wordScores[active[i].Id] = score;
+                    if (score > maxWordScore)
+                    {
+                        maxWordScore = score;
+                    }
+                }
+            }
+            // [段3] 向量通道——向量表存在且模型可用时融合打分（design-ch4-db.md §12.5）
+            Dictionary<int, double> vectorScores = new Dictionary<int, double>();
+            bool vectorUsed = false;
+            string vectorNote = "";
+            if (words.Count > 0)
+            {
+                vectorUsed = TryVectorScores(libId, active, keywordText, vectorScores, out vectorNote);
+            }
+            // [段4] 融合——词归一 + 向量分（等权）；无向量时 score = 词分原值
+            Dictionary<int, double> scores = new Dictionary<int, double>();
             List<DbEntry> matched = new List<DbEntry>();
             for (int i = 0; i < active.Count; i = i + 1)
             {
-                int score = 0;
-                if (words.Count > 0)
+                DbEntry entry = active[i];
+                if (words.Count == 0)
                 {
-                    score = ScoreEntry(active[i], words);
+                    scores[entry.Id] = 0;
+                    matched.Add(entry);
+                    continue;
                 }
-                if (words.Count == 0 || score > 0)
+                int wordScore = 0;
+                wordScores.TryGetValue(entry.Id, out wordScore);
+                double score = 0;
+                if (vectorUsed)
                 {
-                    scores[active[i].Id] = score;
-                    matched.Add(active[i]);
+                    double wordNorm = (maxWordScore > 0) ? ((double)wordScore / (double)maxWordScore) : 0;
+                    double vectorScore = 0;
+                    vectorScores.TryGetValue(entry.Id, out vectorScore);
+                    score = Math.Round(wordNorm + vectorScore, 3);
+                }
+                else
+                {
+                    score = wordScore;
+                }
+                if (score > 0)
+                {
+                    scores[entry.Id] = score;
+                    matched.Add(entry);
                 }
             }
             if (useOrder == "id")
@@ -435,8 +483,13 @@ namespace Mau.Runtime
             }
             bool hasMore = fetchFrom + shown < matched.Count;
             int nextOffset = fetchFrom + shown;
-            string payload = JsonUtil.Object(("total", active.Count), ("matched", matched.Count), ("shown", shown), ("offset", fetchFrom), ("hasMore", hasMore), ("nextOffset", nextOffset), ("items", JsonUtil.RawArray(items.ToArray())));
-            return DbResult.Success("命中 " + matched.Count.ToString() + " / 活跃 " + active.Count.ToString() + "（本页 " + shown.ToString() + " · 偏移 " + fetchFrom.ToString() + "）", payload, badLines);
+            string payload = JsonUtil.Object(("total", active.Count), ("matched", matched.Count), ("shown", shown), ("offset", fetchFrom), ("hasMore", hasMore), ("nextOffset", nextOffset), ("vector", vectorUsed), ("items", JsonUtil.RawArray(items.ToArray())));
+            string summary = "命中 " + matched.Count.ToString() + " / 活跃 " + active.Count.ToString() + "（本页 " + shown.ToString() + " · 偏移 " + fetchFrom.ToString() + "）";
+            if (vectorNote.Length > 0)
+            {
+                summary = summary + " · " + vectorNote;
+            }
+            return DbResult.Success(summary, payload, badLines);
         }
 
         /// <summary>
@@ -1247,6 +1300,166 @@ namespace Mau.Runtime
                 return DbResult.Success("库已移入回收区: " + lib, JsonUtil.Object(("id", lib), ("trash", trashPath)));
             }
         }
+        /// <summary>
+        /// 重建向量表——按活跃条目逐条嵌入并写 derived/vectors.bin（design-ch4-db.md §12.4）。
+        /// </summary>
+        /// <param name="libId">库名</param>
+        /// <param name="catId">猫 key（空=无猫上下文放行）</param>
+        /// <returns>结果（载荷含 lib / entries / model / dim / ms）</returns>
+        public DbResult Reindex(string libId, string catId)
+        {
+            if (_embedding == null)
+            {
+                return DbResult.Fail("MODEL_NOT_FOUND", "嵌入服务未注入——向量化不可用");
+            }
+            List<DbEntry> all = new List<DbEntry>();
+            int badLines = 0;
+            DbResult? openFail = OpenLib(catId, libId, all, ref badLines);
+            if (openFail != null)
+            {
+                return openFail;
+            }
+            List<DbEntry> active = new List<DbEntry>();
+            for (int i = 0; i < all.Count; i = i + 1)
+            {
+                if (all[i].Del == 0)
+                {
+                    active.Add(all[i]);
+                }
+            }
+            long startMs = Environment.TickCount64;
+            string[] texts = new string[active.Count];
+            for (int i = 0; i < active.Count; i = i + 1)
+            {
+                texts[i] = active[i].Title + "\n" + active[i].Body;
+            }
+            float[][] vectors;
+            string embedError;
+            if (!_embedding.TryEmbed(texts, false, out vectors, out embedError))
+            {
+                return DbResult.Fail("MODEL_NOT_FOUND", embedError);
+            }
+            if (vectors.Length != active.Count)
+            {
+                return DbResult.Fail("DB_VECTOR_FAIL", "嵌入行数不符（条目 " + active.Count.ToString() + " / 向量 " + vectors.Length.ToString() + "）");
+            }
+            DbVectorTable table = new DbVectorTable();
+            table.ModelId = _embedding.ModelId;
+            table.Dimension = (vectors.Length > 0) ? vectors[0].Length : 0;
+            for (int i = 0; i < active.Count; i = i + 1)
+            {
+                DbVectorRow row = new DbVectorRow();
+                row.Id = active[i].Id;
+                row.Hash = EntryHash(active[i]);
+                row.Vector = vectors[i];
+                table.Rows.Add(row);
+            }
+            string lib = NormalizeLibId(libId);
+            string libDir = Path.Combine(_dbRoot, lib);
+            try
+            {
+                DbVectorStore.Write(libDir, table);
+            }
+            catch (Exception ex)
+            {
+                return DbResult.Fail("DB_VECTOR_FAIL", "向量表写入失败: " + ex.GetType().Name + ": " + ex.Message);
+            }
+            long ms = Environment.TickCount64 - startMs;
+            string payload = JsonUtil.Object(("lib", lib), ("entries", active.Count), ("model", table.ModelId), ("dim", table.Dimension), ("ms", ms));
+            return DbResult.Success("向量表已重建 " + lib + "：条目 " + active.Count.ToString() + " · 模型 " + table.ModelId + " · " + table.Dimension.ToString() + " 维 · " + ms.ToString() + "ms", payload, badLines);
+        }
+        /// <summary>
+        /// 向量通道打分——读向量表 + 查询嵌入 + 余弦；不可用返回 false（note 出声）。
+        /// </summary>
+        /// <param name="libId">库名</param>
+        /// <param name="active">活跃条目</param>
+        /// <param name="keywordText">查询文本</param>
+        /// <param name="vectorScores">输出：条目 ID → 余弦（截 0）</param>
+        /// <param name="note">输出：不可用原因（可用为空串）</param>
+        /// <returns>true = 向量通道可用</returns>
+        private bool TryVectorScores(string libId, List<DbEntry> active, string keywordText, Dictionary<int, double> vectorScores, out string note)
+        {
+            note = "";
+            if (_embedding == null)
+            {
+                note = "向量通道未启用（未注入嵌入服务）";
+                return false;
+            }
+            string lib = NormalizeLibId(libId);
+            string libDir = Path.Combine(_dbRoot, lib);
+            DbVectorTable? table;
+            try
+            {
+                table = DbVectorStore.Read(libDir);
+            }
+            catch (InvalidDataException ex)
+            {
+                note = "向量表损坏（" + ex.Message + "）";
+                return false;
+            }
+            if (table == null)
+            {
+                note = "向量未建（dbAdmin-reindex）";
+                return false;
+            }
+            if (!string.Equals(table.ModelId, _embedding.ModelId, StringComparison.Ordinal))
+            {
+                note = "向量表模型不符（表 " + table.ModelId + " / 当前 " + _embedding.ModelId + "）——需 dbAdmin-reindex";
+                return false;
+            }
+            float[][] queryVectors;
+            string embedError;
+            if (!_embedding.TryEmbed(new string[] { keywordText }, true, out queryVectors, out embedError))
+            {
+                note = "向量通道不可用（" + embedError + "）";
+                return false;
+            }
+            if (queryVectors.Length != 1 || queryVectors[0].Length != table.Dimension)
+            {
+                note = "向量维度不符（查询 " + ((queryVectors.Length > 0) ? queryVectors[0].Length.ToString() : "0") + " / 表 " + table.Dimension.ToString() + "）——需 dbAdmin-reindex";
+                return false;
+            }
+            Dictionary<int, DbVectorRow> byId = new Dictionary<int, DbVectorRow>();
+            for (int i = 0; i < table.Rows.Count; i = i + 1)
+            {
+                byId[table.Rows[i].Id] = table.Rows[i];
+            }
+            for (int i = 0; i < active.Count; i = i + 1)
+            {
+                DbEntry entry = active[i];
+                DbVectorRow? row;
+                if (!byId.TryGetValue(entry.Id, out row))
+                {
+                    continue;
+                }
+                if (!string.Equals(row.Hash, EntryHash(entry), StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                double dot = 0;
+                for (int d = 0; d < table.Dimension; d = d + 1)
+                {
+                    dot = dot + (queryVectors[0][d] * row.Vector[d]);
+                }
+                if (dot < 0)
+                {
+                    dot = 0;
+                }
+                vectorScores[entry.Id] = dot;
+            }
+            return true;
+        }
+        /// <summary>
+        /// 条目内容哈希——body 的 SHA256 前 16 位（小写十六进制；向量失效判据）。
+        /// </summary>
+        /// <param name="entry">条目</param>
+        /// <returns>16 位十六进制哈希</returns>
+        private static string EntryHash(DbEntry entry)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(entry.Body);
+            byte[] hash = SHA256.HashData(bytes);
+            return Convert.ToHexString(hash).ToLowerInvariant().Substring(0, 16);
+        }
     }
 
     /// <summary>
@@ -1427,13 +1640,13 @@ namespace Mau.Runtime
         /// <summary>
         /// 条目 ID → 相关度分
         /// </summary>
-        private readonly Dictionary<int, int> _scores;
+        private readonly Dictionary<int, double> _scores;
 
         /// <summary>
         /// 构造。
         /// </summary>
         /// <param name="scores">条目 ID → 相关度分</param>
-        public DbScoreComparer(Dictionary<int, int> scores)
+        public DbScoreComparer(Dictionary<int, double> scores)
         {
             _scores = scores;
         }
@@ -1458,8 +1671,8 @@ namespace Mau.Runtime
             {
                 return -1;
             }
-            int leftScore = _scores[left.Id];
-            int rightScore = _scores[right.Id];
+            double leftScore = _scores[left.Id];
+            double rightScore = _scores[right.Id];
             if (leftScore != rightScore)
             {
                 return rightScore.CompareTo(leftScore);

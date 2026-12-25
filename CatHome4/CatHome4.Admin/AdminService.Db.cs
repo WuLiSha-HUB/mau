@@ -95,6 +95,57 @@ namespace CatHome4.Admin
                 badLines = result.BadLines
             });
         }
+        /// <summary>
+        /// 删除库——POST /api/v1/db/libs/delete（body: {"id":"&lt;libId&gt;","confirm":"&lt;libId&gt;"}）。
+        /// 目录移入库根 _trash（可恢复），注册表摘除；confirm 须与库名完全一致（防误删）。
+        /// </summary>
+        /// <param name="ctx">HTTP 上下文</param>
+        /// <returns>回执 JSON——ok + data.id / data.trash</returns>
+        internal static async Task<IResult> HandleDbLibsDelete(HttpContext ctx)
+        {
+            DbService service = ResolveDbService();
+            if (service == null)
+            {
+                return DbServiceUnavailable();
+            }
+            string body = await ReadBodyText(ctx);
+            string libId = "";
+            string confirm = "";
+            try
+            {
+                using (JsonDocument doc = JsonUtil.ParseStrict(body))
+                {
+                    libId = GetJsonString(doc.RootElement, "id");
+                    confirm = GetJsonString(doc.RootElement, "confirm");
+                }
+            }
+            catch (Exception ex)
+            {
+                return Results.Json(new
+                {
+                    ok = false,
+                    code = "BAD_ARGS",
+                    message = "请求体解析失败: " + ex.Message
+                });
+            }
+            DbResult result = service.DropLib(libId, confirm, "");
+            if (!result.Ok)
+            {
+                return DbServiceFail(result);
+            }
+            JsonElement payload;
+            if (!TryReadDbPayload(result.Data, out payload))
+            {
+                return DbPayloadBroken();
+            }
+            return Results.Json(new
+            {
+                ok = true,
+                message = result.Message,
+                data = payload,
+                badLines = result.BadLines
+            });
+        }
 
         /// <summary>
         /// 条目列表——GET /api/v1/db/libs/{lib}/entries?keyword=&amp;limit=（与 db-search 同语义；可选 offset 与 order=score|updated|id）。

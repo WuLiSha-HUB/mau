@@ -256,13 +256,64 @@ namespace CH4
             }
             if (dbRoot.Length > 0)
             {
-                DataBox.Bind<DbService>(new DbService(dbRoot));
+                EmbeddingService embedding = BindEmbeddingService(dataRoot);
+                DataBox.Bind<DbService>(new DbService(dbRoot, embedding));
             }
             else
             {
                 BootLog.Add("S2", "db 服务 | 未绑定：受控根 db 缺失");
             }
             ctx.WorkspaceReady = true;
+        }
+
+        /// <summary>
+        /// 嵌入服务绑定——模型目录 Data/models/bge-small-zh-v1.5；缺件时从部署区 assets/models/ 播种（design-ch4-db.md §12.2）。
+        /// </summary>
+        /// <param name="dataRoot">数据根（Data 的父目录）</param>
+        /// <returns>嵌入服务实例（模型缺失时 IsAvailable=false——调用方降级）</returns>
+        private static EmbeddingService BindEmbeddingService(string dataRoot)
+        {
+            string modelId = EmbeddingService.DefaultModelId;
+            string modelDir = Path.Combine(Path.Combine(Path.Combine(dataRoot, "Data"), "models"), modelId);
+            string sourceDir = Path.Combine(Path.Combine(Path.Combine(AppContext.BaseDirectory, "assets"), "models"), modelId);
+            string[] required = new string[] { "model.onnx", "tokenizer.json", "vocab.txt", "config.json" };
+            bool missing = false;
+            for (int i = 0; i < required.Length; i = i + 1)
+            {
+                if (!File.Exists(Path.Combine(modelDir, required[i])))
+                {
+                    missing = true;
+                    break;
+                }
+            }
+            if (missing)
+            {
+                if (Directory.Exists(sourceDir))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(modelDir);
+                        for (int i = 0; i < required.Length; i = i + 1)
+                        {
+                            string src = Path.Combine(sourceDir, required[i]);
+                            if (File.Exists(src))
+                            {
+                                File.Copy(src, Path.Combine(modelDir, required[i]), true);
+                            }
+                        }
+                        BootLog.Add("S2", "嵌入模型 | 已从部署区播种: " + modelDir);
+                    }
+                    catch (Exception ex)
+                    {
+                        BootLog.Add("S2", "嵌入模型 | 播种失败: " + ex.Message);
+                    }
+                }
+                else
+                {
+                    BootLog.Add("S2", "嵌入模型 | 源缺失（部署区 assets/models/" + modelId + "）——向量通道不可用");
+                }
+            }
+            return new EmbeddingService(modelDir, modelId);
         }
 
         /// <summary>

@@ -141,16 +141,16 @@ var TOOL_SKELETONS = {
     // web-fetch——资产下载（WebCat）
     'web-fetch': 'text',
     'web-fetch-jobs': 'json',
-    // db——条目库（DbCat · A274）
+    // db——条目库（DbCat · A274 · v2 A500）
     'db-put': 'text',
-    'db-query': 'listing',
+    'db-search': 'listing',
     'db-get': 'file',
-    'db-update': 'text',
-    'db-delete': 'text',
-    // dbAdmin——库级管理（DbAdmin）
+    // dbAdmin——库级管理（DbAdmin · v2 A500）
     'dbAdmin-libs': 'listing',
-    'dbAdmin-create': 'text',
-    'dbAdmin-drop': 'text',
+    'dbAdmin-stats': 'text',
+    'dbAdmin-update': 'text',
+    'dbAdmin-delete': 'text',
+    'dbAdmin-reindex': 'text',
     // group——群聊 / 派单回执（GroupCat · A306）
     'group-info': 'listing',
     'group-inbox': 'listing',
