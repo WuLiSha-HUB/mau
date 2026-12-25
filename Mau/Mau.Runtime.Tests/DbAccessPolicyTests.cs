@@ -147,13 +147,13 @@ namespace Mau.Runtime.Tests
                 DbResult put = db.Put("liba", "标题", "正文", "cat-d");
                 Assert.False(put.Ok);
                 Assert.Equal("DB_LIB_DENIED", put.Code);
-                DbResult query = db.Query("liba", "", 10, "cat-d");
+                DbResult query = db.Search("liba", "", 10, 0, "", "cat-d");
                 Assert.Equal("DB_LIB_DENIED", query.Code);
-                DbResult get = db.Get("liba", "id", "1", "cat-d");
+                DbResult get = db.Get("liba", 1, "cat-d");
                 Assert.Equal("DB_LIB_DENIED", get.Code);
-                DbResult update = db.Update("liba", "标题", "正文", "cat-d");
+                DbResult update = db.Update("liba", 1, "正文", null, "cat-d");
                 Assert.Equal("DB_LIB_DENIED", update.Code);
-                DbResult delete = db.Delete("liba", "标题", "cat-d");
+                DbResult delete = db.Delete("liba", 1, "cat-d");
                 Assert.Equal("DB_LIB_DENIED", delete.Code);
                 Assert.True(db.Put("libb", "标题", "正文", "cat-d").Ok);
             }

@@ -13,7 +13,7 @@ namespace Mau.Runtime.Tests
     public sealed class DbServiceTests
     {
         /// <summary>
-        /// 六用例主链——建库 / 增 / 查 / 读（标题与 ID 同源）/ 改（v+1）/ 删（墓碑保留、标题释放）。
+        /// 六用例主链——建库 / 增 / 查 / 读（按 ID）/ 改（v+1，可改标题）/ 删（墓碑保留、ID 不复用）。
         /// </summary>
         [Fact]
         public void SixUseCases_FullChain()
@@ -26,24 +26,22 @@ namespace Mau.Runtime.Tests
                 DbResult put = db.Put("liba", "时间back 域类型门禁", "正文一", "");
                 Assert.True(put.Ok);
                 Assert.Equal(1, ReadInt(put.Data, "id"));
-                DbResult query = db.Query("liba", "门禁", 10, "");
+                DbResult query = db.Search("liba", "门禁", 10, 0, "", "");
                 Assert.True(query.Ok);
                 Assert.Equal(1, ReadInt(query.Data, "total"));
                 Assert.Equal(1, ReadInt(query.Data, "matched"));
                 Assert.Equal(1, ReadInt(query.Data, "shown"));
-                DbResult byTitle = db.Get("liba", "title", "时间back 域类型门禁", "");
-                DbResult byId = db.Get("liba", "id", "1", "");
-                Assert.True(byTitle.Ok);
+                DbResult byId = db.Get("liba", 1, "");
                 Assert.True(byId.Ok);
-                Assert.Equal(ReadStr(byTitle.Data, "body"), ReadStr(byId.Data, "body"));
-                DbResult update = db.Update("liba", "时间back 域类型门禁", "正文二", "");
+                Assert.Equal("正文一", ReadStr(byId.Data, "body"));
+                DbResult update = db.Update("liba", 1, "正文二", null, "");
                 Assert.True(update.Ok);
                 Assert.Equal(2, ReadInt(update.Data, "v"));
-                Assert.Equal("正文二", ReadStr(db.Get("liba", "id", "1", "").Data, "body"));
-                DbResult delete = db.Delete("liba", "时间back 域类型门禁", "");
+                Assert.Equal("正文二", ReadStr(db.Get("liba", 1, "").Data, "body"));
+                DbResult delete = db.Delete("liba", 1, "");
                 Assert.True(delete.Ok);
-                Assert.Equal(0, ReadInt(db.Query("liba", "", 10, "").Data, "total"));
-                DbResult gone = db.Get("liba", "id", "1", "");
+                Assert.Equal(0, ReadInt(db.Search("liba", "", 10, 0, "", "").Data, "total"));
+                DbResult gone = db.Get("liba", 1, "");
                 Assert.False(gone.Ok);
                 Assert.Equal("DB_ENTRY_NOT_FOUND", gone.Code);
                 Assert.Equal(4, File.ReadAllLines(EntriesPath(root, "liba")).Length);
@@ -71,12 +69,12 @@ namespace Mau.Runtime.Tests
                     Assert.True(put.Ok);
                 }
                 Assert.Equal(101, File.ReadAllLines(EntriesPath(root, "bulk")).Length);
-                DbResult all = db.Query("bulk", "", 200, "");
+                DbResult all = db.Search("bulk", "", 200, 0, "", "");
                 Assert.True(all.Ok);
                 Assert.Equal(100, ReadInt(all.Data, "total"));
                 Assert.Equal(100, ReadInt(all.Data, "matched"));
                 Assert.Equal(100, ReadInt(all.Data, "shown"));
-                DbResult page = db.Query("bulk", "", 10, "");
+                DbResult page = db.Search("bulk", "", 10, 0, "", "");
                 Assert.Equal(10, ReadInt(page.Data, "shown"));
                 Assert.Equal(100, ReadInt(page.Data, "matched"));
             }
@@ -87,10 +85,10 @@ namespace Mau.Runtime.Tests
         }
 
         /// <summary>
-        /// 唯一键与不存在——同标题重复增 → DB_TITLE_EXISTS；改 / 删不存在标题 → DB_TITLE_NOT_FOUND。
+        /// 标题不唯一——同名可并存（各自独立 ID）；改 / 删未命中 ID → DB_ENTRY_NOT_FOUND。
         /// </summary>
         [Fact]
-        public void TitleKeyConflicts()
+        public void TitleNotUnique_IdIsKey()
         {
             string root = NewRoot();
             try
@@ -99,12 +97,12 @@ namespace Mau.Runtime.Tests
                 Assert.True(db.Create("keys", "").Ok);
                 Assert.True(db.Put("keys", "同名", "一", "").Ok);
                 DbResult dup = db.Put("keys", "同名", "二", "");
-                Assert.False(dup.Ok);
-                Assert.Equal("DB_TITLE_EXISTS", dup.Code);
-                DbResult upd = db.Update("keys", "没有这条", "正文", "");
-                Assert.Equal("DB_TITLE_NOT_FOUND", upd.Code);
-                DbResult del = db.Delete("keys", "没有这条", "");
-                Assert.Equal("DB_TITLE_NOT_FOUND", del.Code);
+                Assert.True(dup.Ok);
+                Assert.Equal(2, ReadInt(dup.Data, "id"));
+                DbResult upd = db.Update("keys", 99, "正文", null, "");
+                Assert.Equal("DB_ENTRY_NOT_FOUND", upd.Code);
+                DbResult del = db.Delete("keys", 99, "");
+                Assert.Equal("DB_ENTRY_NOT_FOUND", del.Code);
             }
             finally
             {
@@ -113,7 +111,7 @@ namespace Mau.Runtime.Tests
         }
 
         /// <summary>
-        /// 硬限拒写——标题 51 字符 / 正文 5001 字符具名出声；50 与 5000 边界放行。
+        /// 硬限拒写——标题 51 字符 / 正文 50001 字符具名出声；50 与 50000 边界放行。
         /// </summary>
         [Fact]
         public void TooLong_Rejected()
@@ -126,10 +124,10 @@ namespace Mau.Runtime.Tests
                 DbResult longTitle = db.Put("limits", new string('标', 51), "正文", "");
                 Assert.False(longTitle.Ok);
                 Assert.Equal("DB_TITLE_TOO_LONG", longTitle.Code);
-                DbResult longBody = db.Put("limits", "标题", new string('文', 5001), "");
+                DbResult longBody = db.Put("limits", "标题", new string('文', 50001), "");
                 Assert.False(longBody.Ok);
                 Assert.Equal("DB_BODY_TOO_LONG", longBody.Code);
-                Assert.True(db.Put("limits", new string('标', 50), new string('文', 5000), "").Ok);
+                Assert.True(db.Put("limits", new string('标', 50), new string('文', 50000), "").Ok);
             }
             finally
             {
@@ -150,7 +148,7 @@ namespace Mau.Runtime.Tests
                 Assert.True(db.Create("bad", "").Ok);
                 Assert.True(db.Put("bad", "好条目", "正文", "").Ok);
                 File.AppendAllText(EntriesPath(root, "bad"), "这不是 JSON\n");
-                DbResult query = db.Query("bad", "", 10, "");
+                DbResult query = db.Search("bad", "", 10, 0, "", "");
                 Assert.True(query.Ok);
                 Assert.Equal(1, query.BadLines);
                 Assert.Equal(1, ReadInt(query.Data, "total"));
@@ -176,7 +174,7 @@ namespace Mau.Runtime.Tests
                 string[] lines = File.ReadAllLines(path);
                 lines[0] = "{\"_\":\"db.entries\",\"fmt\":9,\"lib\":\"fmtlib\"}";
                 File.WriteAllLines(path, lines);
-                DbResult query = db.Query("fmtlib", "", 10, "");
+                DbResult query = db.Search("fmtlib", "", 10, 0, "", "");
                 Assert.False(query.Ok);
                 Assert.Equal("DB_FORMAT_UNSUPPORTED", query.Code);
             }
@@ -196,12 +194,12 @@ namespace Mau.Runtime.Tests
             try
             {
                 DbService db = new DbService(root);
-                Assert.Equal("DB_LIB_NOT_FOUND", db.Query("nope", "", 10, "").Code);
+                Assert.Equal("DB_LIB_NOT_FOUND", db.Search("nope", "", 10, 0, "", "").Code);
                 Assert.Equal("BAD_ARGS", db.Create("A", "").Code);
                 Assert.True(db.Create("ok-lib", "").Ok);
                 Assert.Equal("DB_LIB_EXISTS", db.Create("ok-lib", "").Code);
                 Directory.CreateDirectory(Path.Combine(root, "ghost"));
-                Assert.Equal("DB_LIB_NOT_FOUND", db.Query("ghost", "", 10, "").Code);
+                Assert.Equal("DB_LIB_NOT_FOUND", db.Search("ghost", "", 10, 0, "", "").Code);
             }
             finally
             {
@@ -210,10 +208,10 @@ namespace Mau.Runtime.Tests
         }
 
         /// <summary>
-        /// 标题释放——删除后同标题可再建，得到新 ID（墓碑占位不复用）。
+        /// ID 不复用——删除后同标题可再建，得到新 ID（墓碑占位不复用）。
         /// </summary>
         [Fact]
-        public void TitleReleasedAfterDelete_NewId()
+        public void IdNotReusedAfterDelete()
         {
             string root = NewRoot();
             try
@@ -222,11 +220,11 @@ namespace Mau.Runtime.Tests
                 Assert.True(db.Create("release", "").Ok);
                 DbResult first = db.Put("release", "可复用标题", "一", "");
                 Assert.True(first.Ok);
-                Assert.True(db.Delete("release", "可复用标题", "").Ok);
+                Assert.True(db.Delete("release", 1, "").Ok);
                 DbResult second = db.Put("release", "可复用标题", "二", "");
                 Assert.True(second.Ok);
                 Assert.Equal(2, ReadInt(second.Data, "id"));
-                Assert.Equal(1, ReadInt(db.Query("release", "", 10, "").Data, "total"));
+                Assert.Equal(1, ReadInt(db.Search("release", "", 10, 0, "", "").Data, "total"));
             }
             finally
             {
@@ -303,10 +301,10 @@ namespace Mau.Runtime.Tests
             }
         }
         /// <summary>
-        /// 口径边界——标题归一（Trim 后比较 + 忽略大小写）与标题控制字符拒绝。
+        /// 口径边界——标题 Trim 后存储、可空、可重名；标题控制字符拒绝。
         /// </summary>
         [Fact]
-        public void Contract_TitleNormalization()
+        public void Contract_TitleRules()
         {
             string root = NewRoot();
             try
@@ -314,16 +312,10 @@ namespace Mau.Runtime.Tests
                 DbService db = new DbService(root);
                 Assert.True(db.Create("norm", "").Ok);
                 Assert.True(db.Put("norm", "  标题甲  ", "正文一", "").Ok);
-                DbResult padded = db.Put("norm", "标题甲", "正文二", "");
-                Assert.False(padded.Ok);
-                Assert.Equal("DB_TITLE_EXISTS", padded.Code);
-                DbResult getPadded = db.Get("norm", "title", "  标题甲 ", "");
-                Assert.True(getPadded.Ok);
-                Assert.True(db.Put("norm", "Chapter", "正文三", "").Ok);
-                DbResult caseDup = db.Put("norm", "chapter", "正文四", "");
-                Assert.Equal("DB_TITLE_EXISTS", caseDup.Code);
-                DbResult getCase = db.Get("norm", "title", "CHAPTER", "");
-                Assert.True(getCase.Ok);
+                Assert.Equal("标题甲", ReadStr(db.Get("norm", 1, "").Data, "title"));
+                Assert.True(db.Put("norm", "标题甲", "正文二", "").Ok);
+                Assert.True(db.Put("norm", "", "正文三", "").Ok);
+                Assert.Equal("", ReadStr(db.Get("norm", 3, "").Data, "title"));
                 DbResult ctrl = db.Put("norm", "标题\n乙", "正文五", "");
                 Assert.False(ctrl.Ok);
                 Assert.Equal("BAD_ARGS", ctrl.Code);
@@ -349,16 +341,14 @@ namespace Mau.Runtime.Tests
                 Assert.False(blank.Ok);
                 Assert.Equal("BAD_ARGS", blank.Code);
                 string longKeyword = new string('k', 201);
-                DbResult kw = db.Query("bounds", longKeyword, 10, "");
+                DbResult kw = db.Search("bounds", longKeyword, 10, 0, "", "");
                 Assert.False(kw.Ok);
                 Assert.Equal("BAD_ARGS", kw.Code);
-                DbResult idText = db.Get("bounds", "id", "abc", "");
-                Assert.Equal("BAD_ARGS", idText.Code);
-                DbResult idZero = db.Get("bounds", "id", "0", "");
+                DbResult idZero = db.Get("bounds", 0, "");
                 Assert.Equal("BAD_ARGS", idZero.Code);
-                DbResult limitOver = db.Query("bounds", "", 201, "");
+                DbResult limitOver = db.Search("bounds", "", 201, 0, "", "");
                 Assert.Equal("BAD_ARGS", limitOver.Code);
-                DbResult limitZero = db.Query("bounds", "", 0, "");
+                DbResult limitZero = db.Search("bounds", "", 0, 0, "", "");
                 Assert.True(limitZero.Ok);
                 Assert.Equal(1, ReadInt(limitZero.Data, "shown"));
             }
@@ -382,23 +372,66 @@ namespace Mau.Runtime.Tests
                 {
                     Assert.True(db.Put("page", "分页" + i.ToString(), "正文" + i.ToString(), "").Ok);
                 }
-                DbResult p1 = db.Query("page", "", 2, 0, "id", "");
+                DbResult p1 = db.Search("page", "", 2, 0, "id", "");
                 Assert.Equal(2, ReadInt(p1.Data, "shown"));
                 Assert.Equal(0, ReadInt(p1.Data, "offset"));
                 Assert.Equal(2, ReadInt(p1.Data, "nextOffset"));
-                DbResult p2 = db.Query("page", "", 2, 2, "id", "");
+                DbResult p2 = db.Search("page", "", 2, 2, "id", "");
                 Assert.Equal(2, ReadInt(p2.Data, "shown"));
                 Assert.Equal(4, ReadInt(p2.Data, "nextOffset"));
-                DbResult p3 = db.Query("page", "", 2, 4, "id", "");
+                DbResult p3 = db.Search("page", "", 2, 4, "id", "");
                 Assert.Equal(1, ReadInt(p3.Data, "shown"));
                 Assert.Equal(5, ReadInt(p3.Data, "nextOffset"));
-                DbResult over = db.Query("page", "", 2, 99, "id", "");
+                DbResult over = db.Search("page", "", 2, 99, "id", "");
                 Assert.True(over.Ok);
                 Assert.Equal(0, ReadInt(over.Data, "shown"));
-                DbResult badOrder = db.Query("page", "", 2, 0, "kkk", "");
+                DbResult badOrder = db.Search("page", "", 2, 0, "kkk", "");
                 Assert.Equal("BAD_ARGS", badOrder.Code);
-                DbResult negOffset = db.Query("page", "", 2, -1, "updated", "");
+                DbResult negOffset = db.Search("page", "", 2, -1, "updated", "");
                 Assert.Equal("BAD_ARGS", negOffset.Code);
+            }
+            finally
+            {
+                SafeDelete(root);
+            }
+        }
+        /// <summary>
+        /// 检索打分——多词部分命中；标题命中加权；按 score 排序（同分 updatedAt 倒序）；order=updated 回退时间序。
+        /// </summary>
+        [Fact]
+        public void Search_ScoreAndPartialHit()
+        {
+            string root = NewRoot();
+            try
+            {
+                DbService db = new DbService(root);
+                Assert.True(db.Create("sc", "").Ok);
+                Assert.True(db.Put("sc", "时间back 域类型门禁", "正文一", "").Ok);
+                Assert.True(db.Put("sc", "别的标题", "这里提到门禁在正文", "").Ok);
+                Assert.True(db.Put("sc", "门禁与时间", "无关内容", "").Ok);
+                DbResult hit = db.Search("sc", "门禁 时间", 10, 0, "", "");
+                Assert.True(hit.Ok);
+                Assert.Equal(3, ReadInt(hit.Data, "matched"));
+                using (JsonDocument doc = JsonUtil.ParseStrict(hit.Data, "test.db"))
+                {
+                    JsonElement items = doc.RootElement.GetProperty("items");
+                    Assert.Equal(3, items.GetArrayLength());
+                    Assert.Equal(3, items[0].GetProperty("id").GetInt32());
+                    Assert.Equal(4, items[0].GetProperty("score").GetInt32());
+                    Assert.Equal(1, items[1].GetProperty("id").GetInt32());
+                    Assert.Equal(2, items[2].GetProperty("id").GetInt32());
+                    Assert.Equal(1, items[2].GetProperty("score").GetInt32());
+                }
+                DbResult partial = db.Search("sc", "门禁 不存在的词", 10, 0, "", "");
+                Assert.Equal(3, ReadInt(partial.Data, "matched"));
+                DbResult byTime = db.Search("sc", "门禁 时间", 10, 0, "updated", "");
+                using (JsonDocument doc = JsonUtil.ParseStrict(byTime.Data, "test.db"))
+                {
+                    JsonElement items = doc.RootElement.GetProperty("items");
+                    Assert.Equal(3, items[0].GetProperty("id").GetInt32());
+                    Assert.Equal(2, items[1].GetProperty("id").GetInt32());
+                    Assert.Equal(1, items[2].GetProperty("id").GetInt32());
+                }
             }
             finally
             {
@@ -418,7 +451,7 @@ namespace Mau.Runtime.Tests
                 Assert.True(db.Create("admina", "").Ok);
                 Assert.True(db.Put("admina", "甲", "正文", "").Ok);
                 Assert.True(db.Put("admina", "乙", "正文", "").Ok);
-                Assert.True(db.Delete("admina", "乙", "").Ok);
+                Assert.True(db.Delete("admina", 2, "").Ok);
                 DbResult libs = db.ListLibsDetail("");
                 Assert.True(libs.Ok);
                 Assert.Contains("admina", libs.Data);
@@ -435,7 +468,7 @@ namespace Mau.Runtime.Tests
                 Assert.True(drop.Ok);
                 DbResult after = db.ListLibsDetail("");
                 Assert.DoesNotContain("admina", after.Data);
-                DbResult gone = db.Query("admina", "", 10, "");
+                DbResult gone = db.Search("admina", "", 10, 0, "", "");
                 Assert.Equal("DB_LIB_NOT_FOUND", gone.Code);
             }
             finally

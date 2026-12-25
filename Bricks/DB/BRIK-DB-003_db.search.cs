@@ -1,12 +1,12 @@
 ﻿// ═══════════════════════════════════════════════════
-// 积木: db.query
+// 积木: db.search
 // ID:   BRIK-DB-003
 // 类别: DB
-// 作用: 条目库查询——标题子串匹配，返回 ID / 标题 / 更新时间列表（不含正文）
+// 作用: 条目库检索——关键词组按空白拆词，逐词对标题与正文子串匹配并打分（LLM 工具 db-search 语料执行面）
 // 依赖: 无
 // 引用: Mau.Runtime（DbService/DataBox）
-// 原理: DataBox.TryResolve<DbService> → Query(lib, keyword, limit)；limit 缺省取服务默认
-// 常用: db_cat.mau 认领线——'db.query'[@args] > @result
+// 原理: DataBox.TryResolve<DbService> → Search(lib, keyword, limit, offset, order)
+// 常用: db_cat.mau 认领线——'db.search'[@args] > @result
 // ═══════════════════════════════════════════════════
 using System;
 using Mau.Runtime;
@@ -14,17 +14,17 @@ using Mau.Runtime;
 namespace Mau.Bricks
 {
     /// <summary>
-    /// 条目库积木——db-query 查询条目（LLM 工具执行面：参数整包 argsJson）
+    /// 条目库积木——db-search 检索条目（LLM 工具执行面：参数整包 argsJson）
     /// </summary>
-    public static class DbQueryBrick
+    public static class DbSearchBrick
     {
         /// <summary>
-        /// 查询条目——空关键词 = 全库列表；三数自证（total / matched / shown）。
+        /// 检索条目——关键词组部分命中 + 相关度排序；返回 id / title / updatedAt / score（不含正文）。
         /// </summary>
-        /// <param name="argsJson">工具参数 JSON（lib/keyword/limit）</param>
+        /// <param name="argsJson">工具参数 JSON（lib/keyword/limit/offset/order）</param>
         /// <param name="result">回执文本或 ERR| 错误文本</param>
         /// <returns>true=执行成功</returns>
-        public static bool Query(string argsJson, out string result)
+        public static bool Search(string argsJson, out string result)
         {
             result = "";
             // [参数面] 声明面口径零容忍——未知 / 缺值一律 ERR|BAD_ARGS（catId 保留键放行）
@@ -82,8 +82,8 @@ namespace Mau.Bricks
                     result = "ERR|DB_NO_SERVICE|宿主未注入 DbService";
                     return false;
                 }
-                DbResult call = db.Query(lib, keyword, limit, offset, order, JsonArgs.Get(argsJson, "catId"));
-                result = call.ToToolText("db-query", lib);
+                DbResult call = db.Search(lib, keyword, limit, offset, order, JsonArgs.Get(argsJson, "catId"));
+                result = call.ToToolText("db-search", lib);
                 return call.Ok;
             }
             catch (Exception ex)
@@ -94,4 +94,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:1EE2B5835D75C8D1856EB6D1D4E2106DBAC21F431210D47AD891E4C46B85C5B7
+// #MAU_CHECKSUM:SHA256:6C8DADB62F388BB42961D44D66EFA05B91E1388F7F6B3F08780FFFAD705995EE

@@ -15,9 +15,9 @@ namespace Mau.Runtime
     public sealed class DbService
     {
         /// <summary>
-        /// 支持的存储格式版本（entries.jsonl 头行 fmt 判据；不符整库拒绝读取）
+        /// 支持的存储格式版本（entries.jsonl 头行与 _index.json 的 fmt 判据；不符整库拒绝读取）——v2：id 唯一定位 / 标题可空可改
         /// </summary>
-        private const int FormatSupport = 1;
+        private const int FormatSupport = 2;
 
         /// <summary>
         /// 标题硬上限（Unicode 字符数；超限拒写）
@@ -25,9 +25,9 @@ namespace Mau.Runtime
         private const int TitleMax = 50;
 
         /// <summary>
-        /// 正文硬上限（Unicode 字符数；超限拒写）
+        /// 正文硬上限（Unicode 字符数；超限拒写）——v2 由 5000 提高到 50000
         /// </summary>
-        private const int BodyMax = 5000;
+        private const int BodyMax = 50000;
 
         /// <summary>
         /// 查询默认条数
@@ -160,11 +160,11 @@ namespace Mau.Runtime
 
         // [段2] 写入
         /// <summary>
-        /// 新增条目——分配库内自增 ID（当前最大 ID + 1，含墓碑行），标题库内唯一。
+        /// 新增条目——分配库内自增 ID（当前最大 ID + 1，含墓碑行）；标题可空（不唯一、不判重）。
         /// </summary>
         /// <param name="libId">库名</param>
-        /// <param name="title">标题（≤50 字符，库内唯一）</param>
-        /// <param name="body">正文（≤5000 字符）</param>
+        /// <param name="title">标题（可空；非空时 ≤50 字符）</param>
+        /// <param name="body">正文（≤50000 字符）</param>
         /// <param name="catId">猫 key（空=无猫上下文放行）</param>
         /// <returns>结果（载荷含 ID 与版本号）</returns>
         public DbResult Put(string libId, string title, string body, string catId)
@@ -180,14 +180,15 @@ namespace Mau.Runtime
                 {
                     return openFail;
                 }
-                DbResult? textFail = ValidateTitleBody(titleText, bodyText, true);
-                if (textFail != null)
+                DbResult? titleFail = ValidateTitle(titleText);
+                if (titleFail != null)
                 {
-                    return textFail;
+                    return titleFail;
                 }
-                if (FindActiveByTitle(all, titleText) != null)
+                DbResult? bodyFail = ValidateBody(bodyText);
+                if (bodyFail != null)
                 {
-                    return DbResult.Fail("DB_TITLE_EXISTS", "标题已存在: " + titleText);
+                    return bodyFail;
                 }
                 int nextId = 1;
                 for (int i = 0; i < all.Count; i = i + 1)
@@ -216,17 +217,24 @@ namespace Mau.Runtime
         }
 
         /// <summary>
-        /// 更新条目正文——按标题定位，追加 v+1 新版本行（标题不可改）。
+        /// 更新条目——按 ID 定位，改正文 / 改标题（null = 该项不改），追加 v+1 新版本行。
         /// </summary>
         /// <param name="libId">库名</param>
-        /// <param name="title">标题（定位键，完全匹配）</param>
-        /// <param name="body">新正文（≤5000 字符）</param>
+        /// <param name="id">条目 ID</param>
+        /// <param name="body">新正文（null = 不改；非空 ≤50000 字符）</param>
+        /// <param name="title">新标题（null = 不改；空串 = 清空；非空 ≤50 字符）</param>
         /// <param name="catId">猫 key（空=无猫上下文放行）</param>
         /// <returns>结果（载荷含 ID 与新版本号）</returns>
-        public DbResult Update(string libId, string title, string body, string catId)
+        public DbResult Update(string libId, int id, string? body, string? title, string catId)
         {
-            string titleText = TrimText(title);
-            string bodyText = body == null ? "" : body;
+            if (id <= 0)
+            {
+                return DbResult.Fail("BAD_ARGS", "id 须为正整数: " + id.ToString());
+            }
+            if (body == null && title == null)
+            {
+                return DbResult.Fail("BAD_ARGS", "body 与 title 至少给一项");
+            }
             lock (_writeGate)
             {
                 List<DbEntry> all = new List<DbEntry>();
@@ -236,20 +244,35 @@ namespace Mau.Runtime
                 {
                     return openFail;
                 }
-                DbResult? textFail = ValidateTitleBody(titleText, bodyText, false);
-                if (textFail != null)
+                string bodyText = "";
+                if (body != null)
                 {
-                    return textFail;
+                    bodyText = body;
+                    DbResult? bodyFail = ValidateBody(bodyText);
+                    if (bodyFail != null)
+                    {
+                        return bodyFail;
+                    }
                 }
-                DbEntry? current = FindActiveByTitle(all, titleText);
+                string titleText = "";
+                if (title != null)
+                {
+                    titleText = TrimText(title);
+                    DbResult? titleFail = ValidateTitle(titleText);
+                    if (titleFail != null)
+                    {
+                        return titleFail;
+                    }
+                }
+                DbEntry? current = FindActiveById(all, id);
                 if (current == null)
                 {
-                    return DbResult.Fail("DB_TITLE_NOT_FOUND", "标题不存在: " + titleText);
+                    return DbResult.Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id=" + id.ToString() + "）");
                 }
                 DbEntry entry = new DbEntry();
                 entry.Id = current.Id;
-                entry.Title = current.Title;
-                entry.Body = bodyText;
+                entry.Title = title == null ? current.Title : titleText;
+                entry.Body = body == null ? current.Body : bodyText;
                 entry.V = current.V + 1;
                 entry.Del = 0;
                 entry.CreatedAt = current.CreatedAt;
@@ -264,15 +287,18 @@ namespace Mau.Runtime
         }
 
         /// <summary>
-        /// 删除条目——按标题定位，追加墓碑行（物理行保留可审计；标题随即释放）。
+        /// 删除条目——按 ID 定位，追加墓碑行（物理行保留可审计；ID 不复用）。
         /// </summary>
         /// <param name="libId">库名</param>
-        /// <param name="title">标题（定位键，完全匹配）</param>
+        /// <param name="id">条目 ID</param>
         /// <param name="catId">猫 key（空=无猫上下文放行）</param>
         /// <returns>结果（载荷含 ID）</returns>
-        public DbResult Delete(string libId, string title, string catId)
+        public DbResult Delete(string libId, int id, string catId)
         {
-            string titleText = TrimText(title);
+            if (id <= 0)
+            {
+                return DbResult.Fail("BAD_ARGS", "id 须为正整数: " + id.ToString());
+            }
             lock (_writeGate)
             {
                 List<DbEntry> all = new List<DbEntry>();
@@ -282,14 +308,10 @@ namespace Mau.Runtime
                 {
                     return openFail;
                 }
-                if (titleText.Length == 0)
-                {
-                    return DbResult.Fail("BAD_ARGS", "标题不能为空");
-                }
-                DbEntry? current = FindActiveByTitle(all, titleText);
+                DbEntry? current = FindActiveById(all, id);
                 if (current == null)
                 {
-                    return DbResult.Fail("DB_TITLE_NOT_FOUND", "标题不存在: " + titleText);
+                    return DbResult.Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id=" + id.ToString() + "）");
                 }
                 DbEntry entry = new DbEntry();
                 entry.Id = current.Id;
@@ -310,16 +332,18 @@ namespace Mau.Runtime
 
         // [段3] 读取
         /// <summary>
-        /// 查询条目——标题子串匹配（忽略大小写），返回 ID / 标题 / 更新时间，不含正文；分页 + 排序。
+        /// 检索条目——关键词组按空白拆词，逐词对标题与正文做子串匹配（忽略大小写），按相关度排序；
+        /// 返回 id / title / updatedAt / score（不含正文）；分页 + 排序 + 六数自证。
+        /// 打分：正文命中 +1；标题命中 +2（标题加权）。
         /// </summary>
         /// <param name="libId">库名</param>
-        /// <param name="keyword">关键词（空 = 全库列表）</param>
+        /// <param name="keyword">关键词组（空白拆词；空 = 全库列表）</param>
         /// <param name="limit">返回条数（1–200；≤0 取默认 10）</param>
         /// <param name="offset">起始偏移（0 起；超界返回空页，hasMore=false）</param>
-        /// <param name="order">排序（updated=更新时间倒序 默认 | id=ID 升序，供稳定遍历）</param>
+        /// <param name="order">排序（score=相关度 默认 | updated=更新时间倒序 | id=ID 升序）</param>
         /// <param name="catId">猫 key（空=无猫上下文放行）</param>
         /// <returns>结果（载荷含 total / matched / shown / offset / hasMore / nextOffset / items）</returns>
-        public DbResult Query(string libId, string keyword, int limit, int offset, string order, string catId)
+        public DbResult Search(string libId, string keyword, int limit, int offset, string order, string catId)
         {
             int take = limit;
             if (take <= 0)
@@ -338,13 +362,14 @@ namespace Mau.Runtime
             string useOrder = TrimText(order).ToLowerInvariant();
             if (useOrder.Length == 0)
             {
-                useOrder = "updated";
+                useOrder = "score";
             }
-            if (useOrder != "updated" && useOrder != "id")
+            if (useOrder != "score" && useOrder != "updated" && useOrder != "id")
             {
-                return DbResult.Fail("BAD_ARGS", "order 非枚举（updated|id）: " + order);
+                return DbResult.Fail("BAD_ARGS", "order 非枚举（score|updated|id）: " + order);
             }
-            int keywordCount = CharCount(TrimText(keyword));
+            string keywordText = TrimText(keyword);
+            int keywordCount = CharCount(keywordText);
             if (keywordCount > KeywordMax)
             {
                 return DbResult.Fail("BAD_ARGS", "keyword 超长（上限 " + KeywordMax.ToString() + " 字符，实际 " + keywordCount.ToString() + "）");
@@ -356,7 +381,7 @@ namespace Mau.Runtime
             {
                 return openFail;
             }
-            string needle = TrimText(keyword);
+            List<string> words = SplitWords(keywordText);
             List<DbEntry> active = new List<DbEntry>();
             for (int i = 0; i < all.Count; i = i + 1)
             {
@@ -365,11 +390,18 @@ namespace Mau.Runtime
                     active.Add(all[i]);
                 }
             }
+            Dictionary<int, int> scores = new Dictionary<int, int>();
             List<DbEntry> matched = new List<DbEntry>();
             for (int i = 0; i < active.Count; i = i + 1)
             {
-                if (needle.Length == 0 || active[i].Title.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                int score = 0;
+                if (words.Count > 0)
                 {
+                    score = ScoreEntry(active[i], words);
+                }
+                if (words.Count == 0 || score > 0)
+                {
+                    scores[active[i].Id] = score;
                     matched.Add(active[i]);
                 }
             }
@@ -377,9 +409,13 @@ namespace Mau.Runtime
             {
                 matched.Sort(CompareEntryAsc);
             }
-            else
+            else if (useOrder == "updated")
             {
                 matched.Sort(CompareEntryDesc);
+            }
+            else
+            {
+                matched.Sort(new DbScoreComparer(scores));
             }
             int fetchFrom = skip;
             if (fetchFrom > matched.Count)
@@ -394,7 +430,8 @@ namespace Mau.Runtime
             List<string> items = new List<string>();
             for (int i = fetchFrom; i < fetchFrom + shown; i = i + 1)
             {
-                items.Add(JsonUtil.Object(("id", matched[i].Id), ("title", matched[i].Title), ("updatedAt", matched[i].UpdatedAt)));
+                DbEntry entry = matched[i];
+                items.Add(JsonUtil.Object(("id", entry.Id), ("title", entry.Title), ("updatedAt", entry.UpdatedAt), ("score", scores[entry.Id])));
             }
             bool hasMore = fetchFrom + shown < matched.Count;
             int nextOffset = fetchFrom + shown;
@@ -403,23 +440,17 @@ namespace Mau.Runtime
         }
 
         /// <summary>
-        /// 取单条全文——按标题完全匹配或按 ID 取（墓碑行视为不存在）。
+        /// 取单条全文——按 ID 取（墓碑行视为不存在）。
         /// </summary>
         /// <param name="libId">库名</param>
-        /// <param name="mode">定位模式（title | id）</param>
-        /// <param name="key">标题文本或 ID 文本</param>
+        /// <param name="id">条目 ID（正整数）</param>
         /// <param name="catId">猫 key（空=无猫上下文放行）</param>
         /// <returns>结果（载荷为完整条目记录）</returns>
-        public DbResult Get(string libId, string mode, string key, string catId)
+        public DbResult Get(string libId, int id, string catId)
         {
-            string useMode = TrimText(mode).ToLowerInvariant();
-            if (useMode.Length == 0)
+            if (id <= 0)
             {
-                useMode = "title";
-            }
-            if (useMode != "title" && useMode != "id")
-            {
-                return DbResult.Fail("BAD_ARGS", "mode 非枚举（title|id）: " + mode);
+                return DbResult.Fail("BAD_ARGS", "id 须为正整数: " + id.ToString());
             }
             List<DbEntry> all = new List<DbEntry>();
             int badLines = 0;
@@ -428,24 +459,10 @@ namespace Mau.Runtime
             {
                 return openFail;
             }
-            string keyText = TrimText(key);
-            DbEntry? found = null;
-            if (useMode == "title")
-            {
-                found = FindActiveByTitle(all, keyText);
-            }
-            else
-            {
-                int id = 0;
-                if (!int.TryParse(keyText, out id) || id <= 0)
-                {
-                    return DbResult.Fail("BAD_ARGS", "id 须为正整数: " + keyText);
-                }
-                found = FindActiveById(all, id);
-            }
+            DbEntry? found = FindActiveById(all, id);
             if (found == null)
             {
-                return DbResult.Fail("DB_ENTRY_NOT_FOUND", "条目未命中（" + useMode + "=" + keyText + "）");
+                return DbResult.Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id=" + id.ToString() + "）");
             }
             string payload = JsonUtil.Object(
                 ("id", found.Id),
@@ -649,9 +666,9 @@ namespace Mau.Runtime
                 }
                 int id = JsonUtil.GetInt(el, "id", 0);
                 string title = JsonUtil.GetStr(el, "title", "");
-                if (id <= 0 || title.Length == 0)
+                if (id <= 0)
                 {
-                    error = "缺 id 或 title";
+                    error = "缺 id";
                     return null;
                 }
                 DbEntry entry = new DbEntry();
@@ -817,24 +834,6 @@ namespace Mau.Runtime
         }
 
         /// <summary>
-        /// 按标题查活跃条目——完全匹配（忽略大小写：唯一键口径，写入 / 定位三处同源）；未命中返回 null。
-        /// </summary>
-        /// <param name="all">聚合条目</param>
-        /// <param name="title">标题</param>
-        /// <returns>条目；未命中 null</returns>
-        private static DbEntry? FindActiveByTitle(List<DbEntry> all, string title)
-        {
-            for (int i = 0; i < all.Count; i = i + 1)
-            {
-                if (all[i].Del == 0 && string.Equals(all[i].Title, title, StringComparison.OrdinalIgnoreCase))
-                {
-                    return all[i];
-                }
-            }
-            return null;
-        }
-
-        /// <summary>
         /// 按 ID 查活跃条目——墓碑行视为不存在。
         /// </summary>
         /// <param name="all">聚合条目</param>
@@ -853,30 +852,35 @@ namespace Mau.Runtime
         }
 
         /// <summary>
-        /// 标题与正文硬限校验——按 Unicode 字符数计（非字节）。
+        /// 标题校验——可空（空串放行）；非空时 ≤50 字符且不含控制字符（按 Unicode 字符数计）。
         /// </summary>
-        /// <param name="title">标题</param>
-        /// <param name="body">正文</param>
-        /// <param name="checkTitle">是否校验标题（更新 / 删除时标题只作定位键）</param>
+        /// <param name="title">标题（已 Trim）</param>
         /// <returns>失败结果；通过返回 null</returns>
-        private static DbResult? ValidateTitleBody(string title, string body, bool checkTitle)
+        private static DbResult? ValidateTitle(string title)
         {
-            if (checkTitle)
+            if (title.Length == 0)
             {
-                int titleCount = CharCount(title);
-                if (titleCount == 0)
-                {
-                    return DbResult.Fail("BAD_ARGS", "标题不能为空");
-                }
-                if (titleCount > TitleMax)
-                {
-                    return DbResult.Fail("DB_TITLE_TOO_LONG", "标题超长（上限 " + TitleMax.ToString() + " 字符，实际 " + titleCount.ToString() + "）");
-                }
-                if (HasControlChar(title))
-                {
-                    return DbResult.Fail("BAD_ARGS", "标题不得含控制字符（换行 / 制表 / 其他 <0x20）");
-                }
+                return null;
             }
+            int titleCount = CharCount(title);
+            if (titleCount > TitleMax)
+            {
+                return DbResult.Fail("DB_TITLE_TOO_LONG", "标题超长（上限 " + TitleMax.ToString() + " 字符，实际 " + titleCount.ToString() + "）");
+            }
+            if (HasControlChar(title))
+            {
+                return DbResult.Fail("BAD_ARGS", "标题不得含控制字符（换行 / 制表 / 其他 <0x20）");
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 正文校验——Trim 后非空且 ≤50000 字符（按 Unicode 字符数计）。
+        /// </summary>
+        /// <param name="body">正文</param>
+        /// <returns>失败结果；通过返回 null</returns>
+        private static DbResult? ValidateBody(string body)
+        {
             if (TrimText(body).Length == 0)
             {
                 return DbResult.Fail("BAD_ARGS", "正文不能为空");
@@ -977,6 +981,71 @@ namespace Mau.Runtime
             }
             return b.Id.CompareTo(a.Id);
         }
+        /// <summary>
+        /// 关键词组拆词——按空白切分，去重（忽略大小写），保持首现序。
+        /// </summary>
+        /// <param name="keyword">关键词组（已 Trim）</param>
+        /// <returns>词项列表（空关键词 → 空表）</returns>
+        private static List<string> SplitWords(string keyword)
+        {
+            List<string> words = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            StringBuilder buffer = new StringBuilder();
+            for (int i = 0; i < keyword.Length; i = i + 1)
+            {
+                char c = keyword[i];
+                if (char.IsWhiteSpace(c))
+                {
+                    FlushWord(buffer, words, seen);
+                    continue;
+                }
+                buffer.Append(c);
+            }
+            FlushWord(buffer, words, seen);
+            return words;
+        }
+        /// <summary>
+        /// 收词——把缓冲里累积的词项入表（空缓冲与重复词丢弃）。
+        /// </summary>
+        /// <param name="buffer">词项缓冲</param>
+        /// <param name="words">词项表</param>
+        /// <param name="seen">已见词项（忽略大小写）</param>
+        private static void FlushWord(StringBuilder buffer, List<string> words, HashSet<string> seen)
+        {
+            if (buffer.Length == 0)
+            {
+                return;
+            }
+            string word = buffer.ToString();
+            buffer.Clear();
+            if (seen.Add(word))
+            {
+                words.Add(word);
+            }
+        }
+        /// <summary>
+        /// 条目相关度——逐词命中：正文含词 +1；标题含词 +2（标题加权）。
+        /// </summary>
+        /// <param name="entry">条目</param>
+        /// <param name="words">词项表</param>
+        /// <returns>相关度分（0 = 无命中）</returns>
+        private static int ScoreEntry(DbEntry entry, List<string> words)
+        {
+            int score = 0;
+            for (int i = 0; i < words.Count; i = i + 1)
+            {
+                string word = words[i];
+                if (entry.Body.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    score = score + 1;
+                }
+                if (entry.Title.Length > 0 && entry.Title.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    score = score + 2;
+                }
+            }
+            return score;
+        }
 
         /// <summary>
         /// 聚合排序——ID 升序（读面稳定序）。
@@ -987,18 +1056,6 @@ namespace Mau.Runtime
         private static int CompareEntryAsc(DbEntry a, DbEntry b)
         {
             return a.Id.CompareTo(b.Id);
-        }
-        /// <summary>
-        /// 查询条目（兼容重载）——等价于 offset=0、order=updated。
-        /// </summary>
-        /// <param name="libId">库名</param>
-        /// <param name="keyword">关键词（空 = 全库列表）</param>
-        /// <param name="limit">返回条数（1–200）</param>
-        /// <param name="catId">猫 key（空=无猫上下文放行）</param>
-        /// <returns>结果（同六参版本）</returns>
-        public DbResult Query(string libId, string keyword, int limit, string catId)
-        {
-            return Query(libId, keyword, limit, 0, "updated", catId);
         }
         /// <summary>
         /// 库级明细——注册表登记的库 + 活跃 / 墓碑 / 坏行 / 字节数（管理面用）。
@@ -1062,6 +1119,52 @@ namespace Mau.Runtime
                 summary = summary + "（授权内 " + items.Count.ToString() + " / 共 " + libs.Count.ToString() + "——" + hidden.ToString() + " 个未授权已隐藏）";
             }
             return DbResult.Success(summary, JsonUtil.Object(("libs", JsonUtil.RawArray(items.ToArray()))));
+        }
+        /// <summary>
+        /// 库统计——单库的活跃 / 墓碑 / 坏行 / 字节数（管理面用）。
+        /// </summary>
+        /// <param name="libId">库名</param>
+        /// <param name="catId">猫 key（空=无猫上下文放行）</param>
+        /// <returns>结果（载荷含 lib / entries / tombstones / badLines / bytes）</returns>
+        public DbResult Stats(string libId, string catId)
+        {
+            List<DbEntry> all = new List<DbEntry>();
+            int badLines = 0;
+            DbResult? openFail = OpenLib(catId, libId, all, ref badLines);
+            if (openFail != null)
+            {
+                return openFail;
+            }
+            int active = 0;
+            int tombstones = 0;
+            for (int i = 0; i < all.Count; i = i + 1)
+            {
+                if (all[i].Del == 0)
+                {
+                    active = active + 1;
+                }
+                else
+                {
+                    tombstones = tombstones + 1;
+                }
+            }
+            string lib = NormalizeLibId(libId);
+            long bytes = 0;
+            try
+            {
+                FileInfo info = new FileInfo(Path.Combine(Path.Combine(_dbRoot, lib), EntriesFile));
+                if (info.Exists)
+                {
+                    bytes = info.Length;
+                }
+            }
+            catch (System.Exception)
+            {
+                bytes = 0;
+            }
+            string payload = JsonUtil.Object(("lib", lib), ("entries", active), ("tombstones", tombstones), ("badLines", badLines), ("bytes", bytes));
+            string text = "统计 " + lib + "：活跃 " + active.ToString() + " / 墓碑 " + tombstones.ToString() + " / 坏行 " + badLines.ToString() + " / 字节 " + bytes.ToString();
+            return DbResult.Success(text, payload, badLines);
         }
         /// <summary>
         /// 删库——目录移入库根 _trash 下的「库名-时间戳」目录（可恢复），注册表摘除；confirm 须与库名完全一致（精确比对）。
@@ -1229,7 +1332,7 @@ namespace Mau.Runtime
         }
         /// <summary>
         /// 工具回执文本——成功走「结构化头 + 摘要行 + 载荷」三段；失败走 ERR|CODE|msg。
-        /// 形态单点：五个 db-* 执行积木共用（组翻译积木闭包不跨积木引用，故落服务层）。
+        /// 形态单点：db-* 与 dbAdmin-* 执行积木共用（组翻译积木闭包不跨积木引用，故落服务层）。
         /// </summary>
         /// <param name="tool">工具名（db-put 等）</param>
         /// <param name="target">主来源（库名或 库名#ID；空串省略）</param>
@@ -1270,7 +1373,7 @@ namespace Mau.Runtime
         public int Id;
 
         /// <summary>
-        /// 标题（库内唯一键，不可改名）
+        /// 标题（可空；可改、可重名——不承担定位）
         /// </summary>
         public string Title = "";
 
@@ -1314,5 +1417,59 @@ namespace Mau.Runtime
         /// 建库时刻
         /// </summary>
         public string CreatedAt = "";
+    }
+
+    /// <summary>
+    /// 检索结果排序——相关度降序，同分按更新时间倒序、同刻按 ID 倒序。
+    /// </summary>
+    internal sealed class DbScoreComparer : IComparer<DbEntry>
+    {
+        /// <summary>
+        /// 条目 ID → 相关度分
+        /// </summary>
+        private readonly Dictionary<int, int> _scores;
+
+        /// <summary>
+        /// 构造。
+        /// </summary>
+        /// <param name="scores">条目 ID → 相关度分</param>
+        public DbScoreComparer(Dictionary<int, int> scores)
+        {
+            _scores = scores;
+        }
+
+        /// <summary>
+        /// 比较——分高者在前；同分按更新时间倒序、同刻按 ID 倒序（新者在前）。
+        /// </summary>
+        /// <param name="left">条目 A</param>
+        /// <param name="right">条目 B</param>
+        /// <returns>比较结果</returns>
+        public int Compare(DbEntry? left, DbEntry? right)
+        {
+            if (left == null && right == null)
+            {
+                return 0;
+            }
+            if (left == null)
+            {
+                return 1;
+            }
+            if (right == null)
+            {
+                return -1;
+            }
+            int leftScore = _scores[left.Id];
+            int rightScore = _scores[right.Id];
+            if (leftScore != rightScore)
+            {
+                return rightScore.CompareTo(leftScore);
+            }
+            int byTime = string.CompareOrdinal(right.UpdatedAt, left.UpdatedAt);
+            if (byTime != 0)
+            {
+                return byTime;
+            }
+            return right.Id.CompareTo(left.Id);
+        }
     }
 }

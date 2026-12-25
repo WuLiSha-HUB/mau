@@ -1,6 +1,6 @@
 ﻿# Mau 积木索引 — INDEX
 
-> 版本：v3.3 | 更新：2026-12-22（mau bricks index --update 源码驱动重建）
+> 版本：v3.3 | 更新：2026-12-25（mau bricks index --update 源码驱动重建）
 > 全量积木登记——一行一条。ID 永不重用。
 
 ## 全部积木
@@ -16,13 +16,12 @@
 | BRIK-DATA-001 | data.box_set_str | DATA | DATA/BRIK-DATA-001_data.box_set_str.cs | 无 | active |  |
 | BRIK-DATA-002 | data.box_get_str | DATA | DATA/BRIK-DATA-002_data.box_get_str.cs | 无 | active |  |
 | BRIK-DB-002 | db.put | DB | DB/BRIK-DB-002_db.put.cs | 无 | active |  |
-| BRIK-DB-003 | db.query | DB | DB/BRIK-DB-003_db.query.cs | 无 | active |  |
+| BRIK-DB-003 | db.search | DB | DB/BRIK-DB-003_db.search.cs | 无 | active |  |
 | BRIK-DB-004 | db.get | DB | DB/BRIK-DB-004_db.get.cs | 无 | active |  |
-| BRIK-DB-005 | db.update | DB | DB/BRIK-DB-005_db.update.cs | 无 | active |  |
-| BRIK-DB-006 | db.delete | DB | DB/BRIK-DB-006_db.delete.cs | 无 | active |  |
+| BRIK-DB-005 | dbAdmin.update | DB | DB/BRIK-DB-005_dbAdmin.update.cs | 无 | active |  |
+| BRIK-DB-006 | dbAdmin.delete | DB | DB/BRIK-DB-006_dbAdmin.delete.cs | 无 | active |  |
 | BRIK-DB-007 | dbAdmin.libs | DB | DB/BRIK-DB-007_dbAdmin.libs.cs | 无 | active |  |
-| BRIK-DB-008 | dbAdmin.create | DB | DB/BRIK-DB-008_dbAdmin.create.cs | 无 | active |  |
-| BRIK-DB-009 | dbAdmin.drop | DB | DB/BRIK-DB-009_dbAdmin.drop.cs | 无 | active |  |
+| BRIK-DB-010 | dbAdmin.stats | DB | DB/BRIK-DB-010_dbAdmin.stats.cs | 无 | active |  |
 | BRIK-FILE-001 | file.tree | FILE | FILE/BRIK-FILE-001_file.tree.cs | 无 | active |  |
 | BRIK-FILE-002 | file.find | FILE | FILE/BRIK-FILE-002_file.find.cs | 无 | active |  |
 | BRIK-FILE-003 | file.move | FILE | FILE/BRIK-FILE-003_file.move.cs | 无 | active |  |
@@ -151,4 +150,4 @@
 
 ---
 
-_版本：v3.3 | 2026-12-22 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_
+_版本：v3.3 | 2026-12-25 | 自动生成——mau bricks index --update（源码唯一真相源：文件头 + 静态签名；来源列为人工维护区）_

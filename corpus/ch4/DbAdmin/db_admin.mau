@@ -1,20 +1,23 @@
-﻿// db_admin.mau —— DbAdmin 语料（库级管理面工具组——dbAdmin-* 三件独立 Flow）
-// 角色：工具组 Flow——认领 TOOL 域 dbAdmin-* 3 工具（libs/create/drop）
-// 与 DbCat 的分工：条目读写仍只有 DbCat 五件；本组只管库级生命周期（列库 / 建库 / 删库）
+﻿// db_admin.mau —— DbAdmin 语料（库级管理面工具组——dbAdmin-* 四件独立 Flow）
+// 角色：工具组 Flow——认领 TOOL 域 dbAdmin-* 4 工具（libs/stats/update/delete）
+// 与 DbCat 的分工：查询面三件（put/search/get）归 DbCat；本组管库级明细 / 统计与条目改删
 // 载荷协议：officeName = 工具名；载荷 key "args" = 整包工具参数 JSON（宿主发单落盒）
 // 线程模型（A48）：收单/读参/回执主线程同步；执行步 [t=1200, par] 后台线程执行
 // 服务面：积木经 DataBox.TryResolve<DbService>（宿主 S2 段绑定；未注入即 ERR|DB_NO_SERVICE）
-// 授权：三件均带 catId → DbAccessPolicy 判定（未授权库 DB_LIB_DENIED）；建议只勾给管理猫
+// 授权：四件均带 catId → DbAccessPolicy 判定（未授权库 DB_LIB_DENIED）；建议只勾给管理猫
+// 说明：建库 / 删库走控制台配置面（HTTP）——本组不含 create / drop
 
-// ── 状态机（3 线——每线独立生命周期）──
+// ── 状态机（4 线——每线独立生命周期）──
 § 'S_Libs' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
-§ 'S_Create' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
-§ 'S_Drop' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Stats' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Update' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
+§ 'S_Delete' = { 'Idle', 'Claimed', 'Ready', 'Done', 'Failed' }
 
-// ── 主动传感器壳——3 线各自探测（纯只读判断积木 → bool 落盒）──
+// ── 主动传感器壳——4 线各自探测（纯只读判断积木 → bool 落盒）──
 § 'P_LibsOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-libs"] > @lbOpen
-§ 'P_CreateOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-create"] > @crOpen
-§ 'P_DropOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-drop"] > @dpOpen
+§ 'P_StatsOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-stats"] > @stOpen
+§ 'P_UpdateOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-update"] > @upOpen
+§ 'P_DeleteOpen' ↻ [1]: 'oa.is_open'["TOOL", "dbAdmin-delete"] > @dlOpen
 
 // ══════════════ dbAdmin-libs 线 ══════════════
 § 'T_LibsClaim' : @lbOpen & 'S_Libs' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-libs"] > @lbOffice | 'S_Libs' = 'Claimed' | 'S_Libs' = 'Idle'
@@ -23,16 +26,23 @@
 § 'T_LibsReply' : 'S_Libs' = 'Done' → 'oa.complete_str'[@lbOffice, @lbRes] | 'self.desc'["空闲待命", "", ""] | 'S_Libs' = 'Idle' | 'S_Libs' = 'Idle'
 § 'T_LibsAbort' : 'S_Libs' = 'Failed' → 'oa.complete_str'[@lbOffice, @lbRes] | 'S_Libs' = 'Idle' | 'S_Libs' = 'Idle'
 
-// ══════════════ dbAdmin-create 线 ══════════════
-§ 'T_CreateClaim' : @crOpen & 'S_Create' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-create"] > @crOffice | 'S_Create' = 'Claimed' | 'S_Create' = 'Idle'
-§ 'T_CreateArgs' : 'S_Create' = 'Claimed' → 'oa.get_str'[@crOffice, "args"] > @crArgs | 'self.desc'["dbAdmin-create 执行中", "", ""] | 'S_Create' = 'Ready' | 'S_Create' = 'Failed'
-§ 'T_CreateExec' [t=1200, par] : 'S_Create' = 'Ready' → 'dbAdmin.create'[@crArgs] > @crRes | 'S_Create' = 'Done' | 'S_Create' = 'Failed'
-§ 'T_CreateReply' : 'S_Create' = 'Done' → 'oa.complete_str'[@crOffice, @crRes] | 'self.desc'["空闲待命", "", ""] | 'S_Create' = 'Idle' | 'S_Create' = 'Idle'
-§ 'T_CreateAbort' : 'S_Create' = 'Failed' → 'oa.complete_str'[@crOffice, @crRes] | 'S_Create' = 'Idle' | 'S_Create' = 'Idle'
+// ══════════════ dbAdmin-stats 线 ══════════════
+§ 'T_StatsClaim' : @stOpen & 'S_Stats' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-stats"] > @stOffice | 'S_Stats' = 'Claimed' | 'S_Stats' = 'Idle'
+§ 'T_StatsArgs' : 'S_Stats' = 'Claimed' → 'oa.get_str'[@stOffice, "args"] > @stArgs | 'self.desc'["dbAdmin-stats 执行中", "", ""] | 'S_Stats' = 'Ready' | 'S_Stats' = 'Failed'
+§ 'T_StatsExec' [t=1200, par] : 'S_Stats' = 'Ready' → 'dbAdmin.stats'[@stArgs] > @stRes | 'S_Stats' = 'Done' | 'S_Stats' = 'Failed'
+§ 'T_StatsReply' : 'S_Stats' = 'Done' → 'oa.complete_str'[@stOffice, @stRes] | 'self.desc'["空闲待命", "", ""] | 'S_Stats' = 'Idle' | 'S_Stats' = 'Idle'
+§ 'T_StatsAbort' : 'S_Stats' = 'Failed' → 'oa.complete_str'[@stOffice, @stRes] | 'S_Stats' = 'Idle' | 'S_Stats' = 'Idle'
 
-// ══════════════ dbAdmin-drop 线 ══════════════
-§ 'T_DropClaim' : @dpOpen & 'S_Drop' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-drop"] > @dpOffice | 'S_Drop' = 'Claimed' | 'S_Drop' = 'Idle'
-§ 'T_DropArgs' : 'S_Drop' = 'Claimed' → 'oa.get_str'[@dpOffice, "args"] > @dpArgs | 'self.desc'["dbAdmin-drop 执行中", "", ""] | 'S_Drop' = 'Ready' | 'S_Drop' = 'Failed'
-§ 'T_DropExec' [t=1200, par] : 'S_Drop' = 'Ready' → 'dbAdmin.drop'[@dpArgs] > @dpRes | 'S_Drop' = 'Done' | 'S_Drop' = 'Failed'
-§ 'T_DropReply' : 'S_Drop' = 'Done' → 'oa.complete_str'[@dpOffice, @dpRes] | 'self.desc'["空闲待命", "", ""] | 'S_Drop' = 'Idle' | 'S_Drop' = 'Idle'
-§ 'T_DropAbort' : 'S_Drop' = 'Failed' → 'oa.complete_str'[@dpOffice, @dpRes] | 'S_Drop' = 'Idle' | 'S_Drop' = 'Idle'
+// ══════════════ dbAdmin-update 线 ══════════════
+§ 'T_UpdateClaim' : @upOpen & 'S_Update' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-update"] > @upOffice | 'S_Update' = 'Claimed' | 'S_Update' = 'Idle'
+§ 'T_UpdateArgs' : 'S_Update' = 'Claimed' → 'oa.get_str'[@upOffice, "args"] > @upArgs | 'self.desc'["dbAdmin-update 执行中", "", ""] | 'S_Update' = 'Ready' | 'S_Update' = 'Failed'
+§ 'T_UpdateExec' [t=1200, par] : 'S_Update' = 'Ready' → 'dbAdmin.update'[@upArgs] > @upRes | 'S_Update' = 'Done' | 'S_Update' = 'Failed'
+§ 'T_UpdateReply' : 'S_Update' = 'Done' → 'oa.complete_str'[@upOffice, @upRes] | 'self.desc'["空闲待命", "", ""] | 'S_Update' = 'Idle' | 'S_Update' = 'Idle'
+§ 'T_UpdateAbort' : 'S_Update' = 'Failed' → 'oa.complete_str'[@upOffice, @upRes] | 'S_Update' = 'Idle' | 'S_Update' = 'Idle'
+
+// ══════════════ dbAdmin-delete 线 ══════════════
+§ 'T_DeleteClaim' : @dlOpen & 'S_Delete' = 'Idle' → 'oa.claim_next_simple'["TOOL", "dbAdmin-delete"] > @dlOffice | 'S_Delete' = 'Claimed' | 'S_Delete' = 'Idle'
+§ 'T_DeleteArgs' : 'S_Delete' = 'Claimed' → 'oa.get_str'[@dlOffice, "args"] > @dlArgs | 'self.desc'["dbAdmin-delete 执行中", "", ""] | 'S_Delete' = 'Ready' | 'S_Delete' = 'Failed'
+§ 'T_DeleteExec' [t=1200, par] : 'S_Delete' = 'Ready' → 'dbAdmin.delete'[@dlArgs] > @dlRes | 'S_Delete' = 'Done' | 'S_Delete' = 'Failed'
+§ 'T_DeleteReply' : 'S_Delete' = 'Done' → 'oa.complete_str'[@dlOffice, @dlRes] | 'self.desc'["空闲待命", "", ""] | 'S_Delete' = 'Idle' | 'S_Delete' = 'Idle'
+§ 'T_DeleteAbort' : 'S_Delete' = 'Failed' → 'oa.complete_str'[@dlOffice, @dlRes] | 'S_Delete' = 'Idle' | 'S_Delete' = 'Idle'

@@ -97,7 +97,7 @@ namespace CatHome4.Admin
         }
 
         /// <summary>
-        /// 条目列表——GET /api/v1/db/libs/{lib}/entries?keyword=&amp;limit=（与 db-query 同语义；可选 offset 与 order=updated|id）。
+        /// 条目列表——GET /api/v1/db/libs/{lib}/entries?keyword=&amp;limit=（与 db-search 同语义；可选 offset 与 order=score|updated|id）。
         /// </summary>
         /// <param name="ctx">HTTP 上下文</param>
         /// <returns>回执 JSON——ok + data（total / matched / shown / items）</returns>
@@ -139,7 +139,7 @@ namespace CatHome4.Admin
                 }
             }
             string order = ReadQueryText(ctx, "order");
-            DbResult result = service.Query(lib, keyword, limit, offset, order, "");
+            DbResult result = service.Search(lib, keyword, limit, offset, order, "");
             if (!result.Ok)
             {
                 return DbServiceFail(result);
@@ -172,7 +172,17 @@ namespace CatHome4.Admin
             }
             string lib = ReadRouteValue(ctx, "lib");
             string entryId = ReadRouteValue(ctx, "entryId");
-            DbResult result = service.Get(lib, "id", entryId, "");
+            int entryNumber = 0;
+            if (!int.TryParse(entryId, out entryNumber) || entryNumber <= 0)
+            {
+                return Results.Json(new
+                {
+                    ok = false,
+                    code = "BAD_ARGS",
+                    message = "entryId 须为正整数: " + entryId
+                });
+            }
+            DbResult result = service.Get(lib, entryNumber, "");
             if (!result.Ok)
             {
                 return DbServiceFail(result);

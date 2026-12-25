@@ -118,5 +118,33 @@ namespace Mau.Runtime
             }
             return "";
         }
+        /// <summary>
+        /// 键存在判定——参数 JSON 中是否存在该键（含空串值；与取值「不存在返回空串」相区分）。
+        /// </summary>
+        /// <param name="argsJson">参数 JSON</param>
+        /// <param name="key">参数名</param>
+        /// <returns>true=存在该键</returns>
+        public static bool Has(string argsJson, string key)
+        {
+            if (argsJson == null || argsJson.Length == 0)
+            {
+                return false;
+            }
+            string parseError;
+            JsonDocument? doc = JsonUtil.Parse(argsJson, "工具参数", out parseError);
+            if (doc == null)
+            {
+                return false;
+            }
+            using (doc)
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+                JsonElement found;
+                return doc.RootElement.TryGetProperty(key, out found);
+            }
+        }
     }
 }

@@ -5,7 +5,7 @@
 // 作用: 条目库新增——追加一条条目并分配库内自增 ID（LLM 工具 db-put 语料执行面）
 // 依赖: 无
 // 引用: Mau.Runtime（DbService/DataBox）
-// 原理: DataBox.TryResolve<DbService> → Put(lib, title, body)；argsJson 内解析三参
+// 原理: DataBox.TryResolve<DbService> → Put(lib, title, body)；title 可空（v2）、body 必填
 // 常用: db_cat.mau 认领线——'db.put'[@args] > @result
 // ═══════════════════════════════════════════════════
 using System;
@@ -19,16 +19,16 @@ namespace Mau.Bricks
     public static class DbPutBrick
     {
         /// <summary>
-        /// 新增条目——同标题已存在 / 超长 / 库未登记均由服务层具名拒绝。
+        /// 新增条目——标题可空可重名；正文必填；超长 / 库未授权 / 未登记由服务层具名拒绝。
         /// </summary>
-        /// <param name="argsJson">工具参数 JSON（lib/title/body）</param>
+        /// <param name="argsJson">工具参数 JSON（lib/body；title 可选）</param>
         /// <param name="result">回执文本或 ERR| 错误文本</param>
         /// <returns>true=执行成功</returns>
         public static bool Put(string argsJson, out string result)
         {
             result = "";
             // [参数面] 声明面口径零容忍——未知 / 缺值一律 ERR|BAD_ARGS（catId 保留键放行）
-            string badArgs = JsonArgs.Validate(argsJson, "lib title body", "lib title body", "", "");
+            string badArgs = JsonArgs.Validate(argsJson, "lib title body", "lib body", "", "");
             if (badArgs.Length > 0)
             {
                 result = badArgs;
@@ -63,4 +63,4 @@ namespace Mau.Bricks
         }
     }
 }
-// #MAU_CHECKSUM:SHA256:7D3788C6305C7DBFA7105D958EB32021CE73978969DAEC319CE38372B5770401
+// #MAU_CHECKSUM:SHA256:008BF41794242CEB604B8154242B68036CC6E8BDD88CF0EC9CFBC4CF133CDD02
