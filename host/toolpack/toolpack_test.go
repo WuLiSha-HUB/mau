@@ -16,7 +16,7 @@ var expectedCounts = []struct {
 	{"dsh", 24},
 	{"workbuddy-cli", 23},
 	{"workbuddy-desktop", 25},
-	{"codex-app", 12},
+	{"codex-app", 14},
 	{"claude-desktop", 0},
 	{"antigravity", 10},
 }

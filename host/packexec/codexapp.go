@@ -1,6 +1,13 @@
 package packexec
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +21,20 @@ import (
 //     `await tools.exec_command({cmd})` 与 `text(...)`（原生桥到 PowerShell）
 //   - functions__wait / clock__sleep / functions__send_message_to_user_async
 //   - collaboration__*（子代理协作）：无子代理执行面 → 具名未接 / 空列表
+//   - update_plan（本包计划态）/ web_search（宿主注入的 Search 面）
 type codexAppPack struct {
 	*core
 	agents *subagentBook
+	// plan 是 update_plan 的本包计划态（步骤 + 状态）
+	plan []planStep
+	// planExplanation 最近一次 update_plan 的说明（可选）
+	planExplanation string
+}
+
+// planStep 是 update_plan 的一步（status ∈ pending / in_progress / completed）。
+type planStep struct {
+	Step   string
+	Status string
 }
 
 func newCodexAppPack(cfg Config) *codexAppPack {
@@ -26,6 +44,10 @@ func newCodexAppPack(cfg Config) *codexAppPack {
 func (p *codexAppPack) exec(name, argsJSON string) (string, bool) {
 	a := parseArgs(argsJSON)
 	switch name {
+	case "update_plan":
+		return p.updatePlan(a), true
+	case "web_search":
+		return p.webSearch(a), true
 	case "functions__exec":
 		return p.jsExec(a.str("input")), true
 	case "functions__wait":
@@ -76,7 +98,8 @@ func (p *codexAppPack) exec(name, argsJSON string) (string, bool) {
 // codexAppJSWrapper 是 functions__exec 的 Node 运行壳（对齐对侧 JS code mode 的全局面）：
 // 把用户脚本当 async 函数体执行，注入 text/image/audio/generatedImage/store/load/notify/
 // yield_control/exit/ALL_TOOLS + tools.exec_command（真执行）· view_image（data URL）·
-// clock__curr_time · clock__sleep · MCP 清单（空）· write_stdin/apply_patch（具名未接）。
+// clock__curr_time · clock__sleep · MCP 清单（空）· write_stdin/apply_patch（具名未接）·
+// update_plan / web_search（经本地回调桥回 Go：startCodexAppBridge）。
 const codexAppJSWrapper = `const fs = require('fs');
 const { execFileSync } = require('child_process');
 const codePath = process.argv[2];
@@ -110,8 +133,25 @@ var ALL_TOOLS = [
   { name: 'read_mcp_resource', description: 'Read a specific resource from an MCP server.' },
   { name: 'clock__curr_time', description: 'Return the current time in UTC.' },
   { name: 'clock__sleep', description: 'Pause execution for a specified duration.' },
+  { name: 'update_plan', description: 'Updates the task plan (step + status per item; at most one in_progress).' },
+  { name: 'web_search', description: 'Search the web for a query and return a synthesized answer with source URLs.' },
 ];
+const bridgeUrl = process.env.MAU_EXEC_BRIDGE_URL || '';
+const bridgeToken = process.env.MAU_EXEC_BRIDGE_TOKEN || '';
+async function bridgeCall(tool, args) {
+  if (!bridgeUrl) throw new Error(tool + ' 本地回调桥未起（functions__exec 桥未注入 env）');
+  const res = await fetch(bridgeUrl + '/' + tool, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-mau-token': bridgeToken },
+    body: JSON.stringify(args || {}),
+  });
+  const body = await res.text();
+  if (!res.ok) throw new Error(tool + ' 桥失败（HTTP ' + res.status + '）: ' + body);
+  return body;
+}
 const tools = {
+  async update_plan(args) { return await bridgeCall('update_plan', args); },
+  async web_search(args) { return await bridgeCall('web_search', args); },
   async exec_command(args) {
     const cmd = (args && (args.cmd || args.command)) || '';
     if (!cmd) throw new Error('exec_command requires cmd');
@@ -201,9 +241,16 @@ func (p *codexAppPack) jsExec(code string) string {
 	if err := os.WriteFile(codePath, []byte(code), 0o644); err != nil {
 		return errText("TMP", err.Error())
 	}
+	// 本地回调桥：仅本次 exec 存活（127.0.0.1 随机端口 + 一次性 token）；
+	// 脚本里 tools.update_plan / tools.web_search 经它回本执行面（updatePlan / webSearch）。
+	bridgeURL, token, stopBridge := startCodexAppBridge(p)
+	defer stopBridge()
 	cmd := exec.Command(node, wrapperPath, codePath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Dir = p.getCwd()
+	if bridgeURL != "" {
+		cmd.Env = append(os.Environ(), "MAU_EXEC_BRIDGE_URL="+bridgeURL, "MAU_EXEC_BRIDGE_TOKEN="+token)
+	}
 	done := make(chan error, 1)
 	var outBuf strings.Builder
 	var errBuf strings.Builder
@@ -240,4 +287,107 @@ type stringWriter struct{ b *strings.Builder }
 func (w *stringWriter) Write(p []byte) (int, error) {
 	w.b.Write(p)
 	return len(p), nil
+}
+
+// updatePlan 是 update_plan 的执行面（对齐 Codex tools.handlers.plan.rs）：
+// 收 explanation + plan[]（step + status ∈ pending / in_progress / completed），
+// 校验「至多一个 in_progress」，存本包计划态并回渲染后的清单。
+func (p *codexAppPack) updatePlan(a argsObj) string {
+	items := a.arr("plan")
+	if items == nil {
+		return errText("BAD_ARGS", "缺少参数 plan（步骤数组）")
+	}
+	steps := make([]planStep, 0, len(items))
+	inProgress := 0
+	for i, raw := range items {
+		var obj argsObj
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return errText("BAD_ARGS", "plan["+itoa(i)+"] 不是对象")
+		}
+		step := strings.TrimSpace(obj.str("step"))
+		status := strings.TrimSpace(obj.str("status"))
+		if step == "" {
+			return errText("BAD_ARGS", "plan["+itoa(i)+"].step 为空")
+		}
+		switch status {
+		case "pending", "in_progress", "completed":
+		default:
+			return errText("BAD_ARGS", "plan["+itoa(i)+"].status 需为 pending / in_progress / completed: "+status)
+		}
+		if status == "in_progress" {
+			inProgress++
+		}
+		steps = append(steps, planStep{Step: step, Status: status})
+	}
+	if inProgress > 1 {
+		return errText("BAD_ARGS", "至多一个步骤可为 in_progress（收到 "+itoa(inProgress)+" 个）")
+	}
+	p.plan = steps
+	p.planExplanation = strings.TrimSpace(a.str("explanation"))
+	return planText(steps, p.planExplanation)
+}
+
+// planText 把计划渲染成回执（计数行 + 可选说明 + 逐条 [status] step）。
+func planText(steps []planStep, explanation string) string {
+	counts := map[string]int{}
+	for _, s := range steps {
+		counts[s.Status]++
+	}
+	var sb strings.Builder
+	sb.WriteString("计划已更新（" + itoa(len(steps)) + " 步：completed " + itoa(counts["completed"]) +
+		" / in_progress " + itoa(counts["in_progress"]) + " / pending " + itoa(counts["pending"]) + "）")
+	if explanation != "" {
+		sb.WriteString("\n说明：" + explanation)
+	}
+	for i, s := range steps {
+		sb.WriteString("\n" + itoa(i+1) + ". [" + s.Status + "] " + s.Step)
+	}
+	return sb.String()
+}
+
+// webSearch 是 web_search 的执行面——单查询走宿主注入的 Search 面（bricks WebSearchRunner）。
+func (p *codexAppPack) webSearch(a argsObj) string {
+	query := strings.TrimSpace(a.str("query"))
+	if query == "" {
+		return errText("BAD_ARGS", "缺少参数 query")
+	}
+	if p.cfg.Search == nil {
+		return errText("SEARCH_NOT_CONFIGURED", "网页搜索未配置（search 面未注入）")
+	}
+	return p.cfg.Search(query)
+}
+
+// startCodexAppBridge 起 functions__exec 的本地回调桥（仅单次 exec 期间存活）。
+// 返回 (baseURL, token, stop)；监听失败 → ("", "", noop)——不阻断 exec，脚本里调桥工具会抛具名错误。
+func startCodexAppBridge(p *codexAppPack) (string, string, func()) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", "", func() {}
+	}
+	token := execBridgeToken()
+	mux := http.NewServeMux()
+	handle := func(path string, fn func(argsJSON string) string) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || subtle.ConstantTimeCompare([]byte(r.Header.Get("x-mau-token")), []byte(token)) != 1 {
+				http.Error(w, "ERR|BRIDGE_DENIED|方法或 token 不符", http.StatusForbidden)
+				return
+			}
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			_, _ = w.Write([]byte(fn(string(body))))
+		})
+	}
+	handle("/update_plan", func(argsJSON string) string { return p.updatePlan(parseArgs(argsJSON)) })
+	handle("/web_search", func(argsJSON string) string { return p.webSearch(parseArgs(argsJSON)) })
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	return "http://" + ln.Addr().String(), token, func() { _ = srv.Close() }
+}
+
+// execBridgeToken 取一次性桥 token（16 字节 hex；rand 失败回落时间戳）。
+func execBridgeToken() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return itoa(int(time.Now().UnixNano() & 0x7fffffff))
+	}
+	return hex.EncodeToString(b[:])
 }

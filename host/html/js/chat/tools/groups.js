@@ -419,7 +419,7 @@ var TOOL_PACK_DECL = {
     },
     'codex-app': {
         name: 'Codex app',
-        desc: '能用 JS 脚本编排工具调用、管子代理（起 / 等 / 发消息 / 打断 / 派后续任务）、异步问用户与通知',
+        desc: '能用 JS 脚本编排工具调用、管子代理（起 / 等 / 发消息 / 打断 / 派后续任务）、异步问用户与通知、更新计划、联网搜索',
         tools: {
             'functions__exec': '跑 JS 代码编排工具调用（V8 isolate，tools.* 调嵌套工具）',
             'functions__wait': '等 exec 单元的新输出或完成（按 cell_id）',
@@ -432,7 +432,9 @@ var TOOL_PACK_DECL = {
             'collaboration__list_agents': '列当前线程树里的活代理（可按路径前缀过滤）',
             'collaboration__send_message': '给已有代理发消息（不触发新回合）',
             'collaboration__spawn_agent': '起代理（规范任务名 /root/task1/task_3）',
-            'collaboration__wait_agent': '等代理邮箱更新（消息 / 终态通知）'
+            'collaboration__wait_agent': '等代理邮箱更新（消息 / 终态通知）',
+            'update_plan': '更新任务计划（步骤 + 状态：pending / in_progress / completed；至多一个 in_progress）',
+            'web_search': '联网搜索（query → 摘要 + 引用）'
         }
     },
     'claude-desktop': {

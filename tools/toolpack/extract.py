@@ -73,7 +73,8 @@ PACKS = [
         "sample": "codexapp-1/002_*_responses.body.json",
         "kind": "responses-additional",
         "note": "additional_tools 3 namespace → 拍平 12 件（functions 5 含 custom exec / clock 1 / collaboration 6）；"
-                "顶层 tools 空（原样）。developer 4 条 / 标题请求未收入。",
+                "顶层 tools 空（原样）。developer 4 条 / 标题请求未收入。"
+                "＋ 手动补 2 件（update_plan / web_search——按 Codex 真机 schema 口径补，非抓包原样）。",
     },
     {
         "id": "claude-desktop",
@@ -95,6 +96,66 @@ PACKS = [
 ]
 
 # JSON Schema 里会以字符串出现的数值约束键（Antigravity conv_schema 同口径）。
+# EXTRA_TOOLS 是手动补件（非抓包原样）——抓包样本里没有、但对侧真机有 / Mau 本地执行需要参数化的工具。
+# 来源（ref-harness/codex-26.1215.2850.0/app/resources/codex.exe 字符串）：
+#   update_plan —— Codex tools.handlers.plan.rs：description 原句 + explanation / plan[step,status]
+#                  （status ∈ pending / in_progress / completed；至多一个 in_progress）
+#   web_search  —— Codex 真机是 server-side 原生工具（无参）；Mau 本地执行要走 Search 面 → 合成 {query} 参数
+EXTRA_TOOLS = {
+    "codex-app": [
+        {
+            "name": "update_plan",
+            "description": (
+                "Updates the task plan.\n"
+                "Provide an optional explanation and a list of plan items, each with a step and status.\n"
+                "At most one step can be in_progress at a time."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "explanation": {
+                        "type": "string",
+                        "description": "Optional explanation for this plan update.",
+                    },
+                    "plan": {
+                        "type": "array",
+                        "description": "The list of steps",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "step": {"type": "string"},
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "in_progress", "completed"],
+                                },
+                            },
+                            "required": ["step", "status"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["plan"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "web_search",
+            "description": (
+                "Search the web for a query and return a synthesized answer with source URLs.\n"
+                "Use it when the answer depends on information outside the repo or after your knowledge cutoff."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "The search query."},
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    ],
+}
+
 NUMERIC_KEYS = {
     "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties",
     "minimum", "maximum", "multipleOf",
@@ -266,6 +327,9 @@ def build(captures):
             tools = []
         else:
             raise SystemExit("未知 kind: " + kind)
+        # 手动补件（非抓包原样）——追加在抓包件之后
+        for extra_tool in EXTRA_TOOLS.get(cfg["id"], []):
+            tools.append(json.loads(json.dumps(extra_tool)))
         names = [t["name"] for t in tools]
         dup = sorted({n for n in names if names.count(n) > 1})
         if dup:

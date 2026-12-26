@@ -369,3 +369,61 @@ text('after-exit');`
 		t.Fatalf("exit() 应停在原地: %s", out)
 	}
 }
+
+// TestCodexAppUpdatePlan update_plan：计划态 + 校验（status 枚举 / 至多一个 in_progress / 缺参）。
+func TestCodexAppUpdatePlan(t *testing.T) {
+	ex, _ := newTestExecutor(t, "codex-app")
+	out, ok := ex.Exec("update_plan",
+		`{"explanation":"先读后改","plan":[{"step":"读码","status":"completed"},{"step":"改码","status":"in_progress"},{"step":"跑测","status":"pending"}]}`)
+	if !ok || !strings.Contains(out, "计划已更新（3 步") || !strings.Contains(out, "1. [completed] 读码") ||
+		!strings.Contains(out, "2. [in_progress] 改码") || !strings.Contains(out, "说明：先读后改") {
+		t.Fatalf("update_plan 回执不符: %q", out)
+	}
+	if out, _ := ex.Exec("update_plan", `{"plan":[{"step":"a","status":"in_progress"},{"step":"b","status":"in_progress"}]}`); !strings.Contains(out, "BAD_ARGS") || !strings.Contains(out, "至多一个") {
+		t.Fatalf("两个 in_progress 应拒: %q", out)
+	}
+	if out, _ := ex.Exec("update_plan", `{"plan":[{"step":"a","status":"done"}]}`); !strings.Contains(out, "BAD_ARGS") {
+		t.Fatalf("非法 status 应拒: %q", out)
+	}
+	if out, _ := ex.Exec("update_plan", `{}`); !strings.Contains(out, "BAD_ARGS") {
+		t.Fatalf("缺 plan 应拒: %q", out)
+	}
+}
+
+// TestCodexAppWebSearch web_search：走注入的 Search 面；缺 query / 未注入都具名报错。
+func TestCodexAppWebSearch(t *testing.T) {
+	ex := New(Config{Pack: "codex-app", CatID: "test-cat", Search: func(q string) string { return "结果:" + q }})
+	out, ok := ex.Exec("web_search", `{"query":"codex multi agent"}`)
+	if !ok || out != "结果:codex multi agent" {
+		t.Fatalf("web_search 应走 Search 面: %q", out)
+	}
+	if out, _ := ex.Exec("web_search", `{}`); !strings.Contains(out, "BAD_ARGS") {
+		t.Fatalf("缺 query 应拒: %q", out)
+	}
+	noSearch, _ := newTestExecutor(t, "codex-app")
+	if out, _ := noSearch.Exec("web_search", `{"query":"x"}`); !strings.Contains(out, "SEARCH_NOT_CONFIGURED") {
+		t.Fatalf("未注入 Search 应报 SEARCH_NOT_CONFIGURED: %q", out)
+	}
+}
+
+// TestCodexAppExecBridge functions__exec 里的 tools.update_plan / tools.web_search 经本地回调桥回本执行面。
+func TestCodexAppExecBridge(t *testing.T) {
+	if nodeExe() == "" {
+		t.Skip("node.exe 不在本机，跳过 codex-app 测试")
+	}
+	ex := New(Config{Pack: "codex-app", CatID: "test-cat", Search: func(q string) string { return "搜索:" + q }})
+	code := `const p = await tools.update_plan({explanation:'b', plan:[{step:'a', status:'in_progress'},{step:'b', status:'pending'}]});
+text('plan_type=' + (typeof p));
+text(p);
+const s = await tools.web_search({query:'codex'});
+text('search=' + s);
+var names = ALL_TOOLS.map(function (x) { return x.name; });
+text('has=' + (names.indexOf('update_plan') >= 0) + ',' + (names.indexOf('web_search') >= 0));`
+	raw, _ := json.Marshal(map[string]string{"input": code})
+	out, _ := ex.Exec("functions__exec", string(raw))
+	for _, want := range []string{"plan_type=string", "计划已更新（2 步", "2. [pending] b", "search=搜索:codex", "has=true,true"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("functions__exec 桥缺 %q: %s", want, out)
+		}
+	}
+}
