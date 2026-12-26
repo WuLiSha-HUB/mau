@@ -4,22 +4,20 @@ package admin
 //
 // 端点（对话页与主管理端口共用同一注册面 RegisterFingerprintRoutes）：
 //
-//	GET  /api/v1/fingerprint/options   端点池（只给掩码后信息）+ 参照清单（内置论文数据集 + 本机保存）+ 预设
+//	GET  /api/v1/fingerprint/options   端点池（只给掩码后信息）+ 公开参照清单（内置论文数据集 172 模型）+ 预设
 //	POST /api/v1/fingerprint/run       开一次采样任务 {configId? | cat?, model?, preset?} → {runId}
 //	GET  /api/v1/fingerprint/runs      已进行过的测试记录（持久化 · 全局共享 · 最新在前）
 //	GET  /api/v1/fingerprint/run?id=   轮询任务（done / total / errors / state / result；内存过期 / 重启后从盘上记录读回）
 //	POST /api/v1/fingerprint/cancel    {id} 取消
-//	POST /api/v1/fingerprint/compare   {id, ref} → meanJsd + verdict + 逐格 JSD
-//	POST /api/v1/fingerprint/refs/save {id, name} → 把任务指纹存为参照（data:root/fingerprints/refs/）
-//	POST /api/v1/fingerprint/refs/delete {name} → 只删本机保存的参照（内置不可删）
+//	POST /api/v1/fingerprint/compare   {id, ref} → meanJsd + verdict + 逐格 JSD（ref 仅取公开数据集）
+//	POST /api/v1/fingerprint/match     {id} → 与全部公开参照比对 · 最接近前 5（meanJsd 升序）
 //
-// 写面：只写 <DataRoot>/fingerprints/refs/*.json；端点池 / 配置零写。
+// 写面：只写 <DataRoot>/fingerprints/runs/*.json（只存测出来的数据）；不存本地参照 / 本地基线；端点池 / 配置零写。
 // 密钥：只从 LlmAPIStore.Secret 取，出站只进 Authorization 头；回执不含 key。
 
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -53,13 +51,13 @@ type fingerprintEndpointOption struct {
 	HasKey bool `json:"hasKey"`
 }
 
-// fingerprintRefOption 是参照清单项（不含分布正文）。
+// fingerprintRefOption 是公开参照清单项（不含分布正文）。
 type fingerprintRefOption struct {
 	// Name 参照名（唯一键）
 	Name string `json:"name"`
 	// Model 模型名
 	Model string `json:"model"`
-	// Source bundled（内置论文数据集）| saved（本机保存）
+	// Source bundled（公开数据集）
 	Source string `json:"source"`
 	// Protocol 采集协议
 	Protocol string `json:"protocol,omitempty"`
@@ -79,7 +77,7 @@ type fingerprintOptionsResponse struct {
 	OK bool `json:"ok"`
 	// Endpoints 端点池（不含密钥）
 	Endpoints []fingerprintEndpointOption `json:"endpoints"`
-	// Refs 参照清单（内置在前）
+	// Refs 公开参照清单
 	Refs []fingerprintRefOption `json:"refs"`
 	// Presets 预设三档
 	Presets []llm.FingerprintPreset `json:"presets"`
@@ -137,17 +135,35 @@ type fingerprintCompareResponse struct {
 	OK bool `json:"ok"`
 	// Ref 参照名
 	Ref string `json:"ref"`
-	// RefSource bundled | saved
+	// RefSource bundled（公开数据集）
 	RefSource string `json:"refSource,omitempty"`
 	llm.FingerprintComparison
 }
 
-// fingerprintRefSaveResponse 是 POST /api/v1/fingerprint/refs/save 的响应体。
-type fingerprintRefSaveResponse struct {
+// fingerprintMatchItem 是一次公开参照匹配结果（按 meanJsd 升序取最接近）。
+type fingerprintMatchItem struct {
+	// Ref 参照名
+	Ref string `json:"ref"`
+	// Model 模型名
+	Model string `json:"model"`
+	// MeanJSD 平均 JSD
+	MeanJSD float64 `json:"meanJsd"`
+	// Verdict match | uncertain | mismatch
+	Verdict string `json:"verdict"`
+	// ComparableCells 可比格数
+	ComparableCells int `json:"comparableCells"`
+}
+
+// fingerprintMatchResponse 是 POST /api/v1/fingerprint/match 的响应体。
+type fingerprintMatchResponse struct {
 	// OK 受理标志
 	OK bool `json:"ok"`
-	// Name 保存的参照名
-	Name string `json:"name"`
+	// Total 公开参照总数
+	Total int `json:"total"`
+	// Candidates 有可比格的参照数
+	Candidates int `json:"candidates"`
+	// Matches 最接近的参照（meanJsd 升序 · 前 5）
+	Matches []fingerprintMatchItem `json:"matches"`
 }
 
 // fingerprintJob 是一次指纹采样任务（进程内表，1 小时过期）。
@@ -185,6 +201,9 @@ type fingerprintJob struct {
 	// result 完成的指纹数据
 	result *llm.FingerprintData
 }
+
+// fingerprintMatchTop 公开参照匹配返回的最接近条数（meanJsd 升序）。
+const fingerprintMatchTop = 5
 
 // fingerprintRunKeep 是已进行过的测试记录保留上限（超出按写入时间删最旧）。
 const fingerprintRunKeep = 200
@@ -528,78 +547,11 @@ func (d *Deps) handleFingerprintRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, fingerprintRunsResponse{OK: true, Runs: out})
 }
 
-// fingerprintRefDir 是保存参照的目录（<DataRoot>/fingerprints/refs）。
-func (d *Deps) fingerprintRefDir() string {
-	if d.DataRoot == "" {
-		return ""
-	}
-	return filepath.Join(d.DataRoot, "fingerprints", "refs")
-}
-
-// fingerprintRefFileName 由参照名派生安全文件名（可读前缀 + sha256 前 8 位防撞）。
-func fingerprintRefFileName(name string) string {
-	sum := sha256.Sum256([]byte(name))
-	suffix := hex.EncodeToString(sum[:4])
-	var b strings.Builder
-	for _, r := range name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' || r == '@' {
-			b.WriteRune(r)
-		} else {
-			b.WriteRune('_')
-		}
-	}
-	base := strings.Trim(b.String(), "._- ")
-	if base == "" {
-		base = "ref"
-	}
-	if runes := []rune(base); len(runes) > 48 {
-		base = string(runes[:48])
-	}
-	return base + "-" + suffix + ".json"
-}
-
-// savedFingerprintRefs 读本机保存的参照（坏文件跳过并记日志）。
-func (d *Deps) savedFingerprintRefs() []llm.FingerprintRef {
-	dir := d.fingerprintRefDir()
-	if dir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	out := make([]llm.FingerprintRef, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			d.log(2, "模型指纹参照读取失败: "+entry.Name()+" — "+err.Error())
-			continue
-		}
-		var ref llm.FingerprintRef
-		if err := json.Unmarshal(raw, &ref); err != nil || ref.Name == "" {
-			d.log(2, "模型指纹参照解析失败: "+entry.Name())
-			continue
-		}
-		ref.Source = "saved"
-		out = append(out, ref)
-	}
-	return out
-}
-
-// fingerprintRefByName 按名称取参照（先本机保存、再内置）。
+// fingerprintRefByName 按名称取公开参照（内置数据集）。
 func (d *Deps) fingerprintRefByName(name string) (*llm.FingerprintRef, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("参照名为空")
-	}
-	for _, ref := range d.savedFingerprintRefs() {
-		if ref.Name == name {
-			copied := ref
-			return &copied, nil
-		}
 	}
 	bundled, err := llm.BundledFingerprintRefs()
 	if err != nil {
@@ -614,7 +566,7 @@ func (d *Deps) fingerprintRefByName(name string) (*llm.FingerprintRef, error) {
 	return nil, fmt.Errorf("参照不存在: %s", name)
 }
 
-// fingerprintRefOptions 参照清单（内置 + 本机保存）。
+// fingerprintRefOptions 公开参照清单（内置论文数据集）。
 func (d *Deps) fingerprintRefOptions() []fingerprintRefOption {
 	out := make([]fingerprintRefOption, 0, 16)
 	if bundled, err := llm.BundledFingerprintRefs(); err == nil {
@@ -630,18 +582,6 @@ func (d *Deps) fingerprintRefOptions() []fingerprintRefOption {
 				Note:           ref.Note,
 			})
 		}
-	}
-	for _, ref := range d.savedFingerprintRefs() {
-		out = append(out, fingerprintRefOption{
-			Name:           ref.Name,
-			Model:          ref.Model,
-			Source:         "saved",
-			Protocol:       ref.Protocol,
-			CollectedAt:    ref.CollectedAt,
-			CellCount:      len(ref.Cells),
-			SamplesPerCell: ref.SamplesPerCell,
-			Note:           ref.Note,
-		})
 	}
 	return out
 }
@@ -925,6 +865,26 @@ func (d *Deps) handleFingerprintCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, okResponse{OK: true})
 }
 
+// fingerprintResultByID 取一次任务已完成的指纹数据（内存优先 → 盘上记录兜底）。
+func (d *Deps) fingerprintResultByID(id string) (*llm.FingerprintData, error) {
+	if job := d.fingerprintJobByID(id); job != nil {
+		job.mu.Lock()
+		data := job.result
+		job.mu.Unlock()
+		if data == nil {
+			return nil, fmt.Errorf("任务未完成，无指纹可比较")
+		}
+		return data, nil
+	}
+	if rec := d.loadFingerprintRunRecord(id); rec != nil {
+		if rec.Result == nil {
+			return nil, fmt.Errorf("任务未完成，无指纹可比较")
+		}
+		return rec.Result, nil
+	}
+	return nil, fmt.Errorf("任务不存在或已过期: %s", id)
+}
+
 // handleFingerprintCompare 服务 POST /api/v1/fingerprint/compare {id, ref}。
 func (d *Deps) handleFingerprintCompare(w http.ResponseWriter, r *http.Request) {
 	fields, ok := readBodyFields(r)
@@ -938,23 +898,9 @@ func (d *Deps) handleFingerprintCompare(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, "缺 id 或 ref")
 		return
 	}
-	var data *llm.FingerprintData
-	if job := d.fingerprintJobByID(id); job != nil {
-		job.mu.Lock()
-		data = job.result
-		job.mu.Unlock()
-		if data == nil {
-			writeErr(w, "任务未完成，无指纹可比较")
-			return
-		}
-	} else if rec := d.loadFingerprintRunRecord(id); rec != nil {
-		if rec.Result == nil {
-			writeErr(w, "任务未完成，无指纹可比较")
-			return
-		}
-		data = rec.Result
-	} else {
-		writeErr(w, "任务不存在或已过期: "+id)
+	data, err := d.fingerprintResultByID(id)
+	if err != nil {
+		writeErr(w, err.Error())
 		return
 	}
 	ref, err := d.fingerprintRefByName(refName)
@@ -970,131 +916,68 @@ func (d *Deps) handleFingerprintCompare(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, fingerprintCompareResponse{OK: true, Ref: ref.Name, RefSource: ref.Source, FingerprintComparison: comparison})
 }
 
-// handleFingerprintRefSave 服务 POST /api/v1/fingerprint/refs/save {id, name}。
-func (d *Deps) handleFingerprintRefSave(w http.ResponseWriter, r *http.Request) {
+// handleFingerprintMatch 服务 POST /api/v1/fingerprint/match {id}——与全部公开参照比对，返回最接近前 5（meanJsd 升序）。
+func (d *Deps) handleFingerprintMatch(w http.ResponseWriter, r *http.Request) {
 	fields, ok := readBodyFields(r)
 	if !ok {
 		writeErr(w, "body 非 JSON")
 		return
 	}
 	id := strings.TrimSpace(fieldString(fields, "id"))
-	name := strings.TrimSpace(fieldString(fields, "name"))
 	if id == "" {
 		writeErr(w, "缺 id")
 		return
 	}
-	var data *llm.FingerprintData
-	var model string
-	if job := d.fingerprintJobByID(id); job != nil {
-		job.mu.Lock()
-		data = job.result
-		model = job.model
-		job.mu.Unlock()
-		if data == nil {
-			writeErr(w, "任务未完成，无指纹可保存")
-			return
-		}
-	} else if rec := d.loadFingerprintRunRecord(id); rec != nil {
-		if rec.Result == nil {
-			writeErr(w, "任务未完成，无指纹可保存")
-			return
-		}
-		data = rec.Result
-		model = rec.Model
-	} else {
-		writeErr(w, "任务不存在或已过期: "+id)
-		return
-	}
-	if name == "" {
-		name = model
-	}
-	if len([]rune(name)) > 80 {
-		writeErr(w, "name 过长（≤80 字符）")
-		return
-	}
-	if bundled, err := llm.BundledFingerprintRefs(); err == nil {
-		for _, ref := range bundled {
-			if ref.Name == name {
-				writeErr(w, "名称与内置参照冲突，换一个: "+name)
-				return
-			}
-		}
-	}
-	dir := d.fingerprintRefDir()
-	if dir == "" {
-		writeErr(w, "数据根未绑定")
-		return
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		writeErr(w, "参照目录创建失败: "+err.Error())
-		return
-	}
-	ref := llm.FingerprintRef{
-		Name:           name,
-		Model:          model,
-		Source:         "saved",
-		Protocol:       data.Protocol,
-		CollectedAt:    data.CollectedAt,
-		SamplesPerCell: data.SamplesPerCell,
-		Note:           "本机保存的参照（同一 battery 提示协议，可直接对比）",
-		Cells:          data.Cells,
-	}
-	body, err := json.MarshalIndent(ref, "", "  ")
+	data, err := d.fingerprintResultByID(id)
 	if err != nil {
-		writeErr(w, "参照编码失败: "+err.Error())
+		writeErr(w, err.Error())
 		return
 	}
-	target := filepath.Join(dir, fingerprintRefFileName(name))
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o644); err != nil {
-		writeErr(w, "参照写入失败: "+err.Error())
+	refs, err := llm.BundledFingerprintRefs()
+	if err != nil {
+		writeErr(w, "公开参照读取失败: "+err.Error())
 		return
 	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		writeErr(w, "参照落盘失败: "+err.Error())
-		return
+	type scoredMatch struct {
+		item fingerprintMatchItem
+		mean float64
 	}
-	d.log(1, "模型指纹参照已保存："+name+"（"+model+"）")
-	writeJSON(w, fingerprintRefSaveResponse{OK: true, Name: name})
-}
-
-// handleFingerprintRefDelete 服务 POST /api/v1/fingerprint/refs/delete {name}。
-func (d *Deps) handleFingerprintRefDelete(w http.ResponseWriter, r *http.Request) {
-	fields, ok := readBodyFields(r)
-	if !ok {
-		writeErr(w, "body 非 JSON")
-		return
-	}
-	name := strings.TrimSpace(fieldString(fields, "name"))
-	if name == "" {
-		writeErr(w, "缺 name")
-		return
-	}
-	if bundled, err := llm.BundledFingerprintRefs(); err == nil {
-		for _, ref := range bundled {
-			if ref.Name == name {
-				writeErr(w, "内置参照不可删: "+name)
-				return
-			}
+	items := make([]scoredMatch, 0, len(refs))
+	for _, ref := range refs {
+		cmp := llm.CompareFingerprints(*data, llm.FingerprintData{
+			Protocol: ref.Protocol,
+			Model:    ref.Model,
+			Cells:    ref.Cells,
+		})
+		if cmp.MeanJSD == nil || cmp.Verdict == "insufficient" {
+			continue
 		}
+		items = append(items, scoredMatch{
+			item: fingerprintMatchItem{
+				Ref:             ref.Name,
+				Model:           ref.Model,
+				MeanJSD:         *cmp.MeanJSD,
+				Verdict:         cmp.Verdict,
+				ComparableCells: cmp.ComparableCells,
+			},
+			mean: *cmp.MeanJSD,
+		})
 	}
-	dir := d.fingerprintRefDir()
-	if dir == "" {
-		writeErr(w, "数据根未绑定")
-		return
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].mean == items[j].mean {
+			return items[i].item.Ref < items[j].item.Ref
+		}
+		return items[i].mean < items[j].mean
+	})
+	candidates := len(items)
+	if len(items) > fingerprintMatchTop {
+		items = items[:fingerprintMatchTop]
 	}
-	target := filepath.Join(dir, fingerprintRefFileName(name))
-	if _, err := os.Stat(target); err != nil {
-		writeErr(w, "参照不存在: "+name)
-		return
+	matches := make([]fingerprintMatchItem, 0, len(items))
+	for _, it := range items {
+		matches = append(matches, it.item)
 	}
-	if err := os.Remove(target); err != nil {
-		writeErr(w, "删除失败: "+err.Error())
-		return
-	}
-	d.log(1, "模型指纹参照已删除："+name)
-	writeJSON(w, okResponse{OK: true})
+	writeJSON(w, fingerprintMatchResponse{OK: true, Total: len(refs), Candidates: candidates, Matches: matches})
 }
 
 // RegisterFingerprintRoutes 登记模型指纹七条端点（管理面与对话页共用）。
@@ -1105,6 +988,5 @@ func RegisterFingerprintRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/fingerprint/run", d.handleFingerprintRunGet)
 	mux.HandleFunc("POST /api/v1/fingerprint/cancel", d.handleFingerprintCancel)
 	mux.HandleFunc("POST /api/v1/fingerprint/compare", d.handleFingerprintCompare)
-	mux.HandleFunc("POST /api/v1/fingerprint/refs/save", d.handleFingerprintRefSave)
-	mux.HandleFunc("POST /api/v1/fingerprint/refs/delete", d.handleFingerprintRefDelete)
+	mux.HandleFunc("POST /api/v1/fingerprint/match", d.handleFingerprintMatch)
 }

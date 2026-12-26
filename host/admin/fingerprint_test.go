@@ -67,7 +67,7 @@ func newFingerprintAdminMock(t *testing.T) *httptest.Server {
 	}))
 }
 
-// TestFingerprintEndpoints 端到端：options → run → poll → save ref → compare → delete。
+// TestFingerprintEndpoints 端到端：options → run → poll → compare 公开参照 → match 公开数据集 → 本地参照端点已移除。
 func TestFingerprintEndpoints(t *testing.T) {
 	deps, root := newTestDeps(t)
 	mock := newFingerprintAdminMock(t)
@@ -105,6 +105,9 @@ func TestFingerprintEndpoints(t *testing.T) {
 	}
 	bundledCount := 0
 	for _, ref := range options.Refs {
+		if ref.Source != "bundled" {
+			t.Errorf("options 出现非公开参照: %+v", ref)
+		}
 		if ref.Source == "bundled" {
 			bundledCount++
 		}
@@ -164,28 +167,9 @@ func TestFingerprintEndpoints(t *testing.T) {
 		t.Error("splitHalfJsd 为 nil（15 个样本应可分半）")
 	}
 
-	// 4) save ref
-	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/refs/save",
-		`{"id":"`+runResp.RunID+`","name":"mock-ref"}`)
-	if rec.Body.String() == "" || !strings.Contains(rec.Body.String(), `"ok":true`) {
-		t.Fatalf("refs/save 失败: %s", rec.Body.String())
-	}
-	rec = do(t, deps, http.MethodGet, "/api/v1/fingerprint/options", "")
-	options = fingerprintOptionsResponse{}
-	_ = json.Unmarshal(rec.Body.Bytes(), &options)
-	foundSaved := false
-	for _, ref := range options.Refs {
-		if ref.Name == "mock-ref" && ref.Source == "saved" {
-			foundSaved = true
-		}
-	}
-	if !foundSaved {
-		t.Fatal("options 里找不到保存的 mock-ref")
-	}
-
-	// 5) compare with saved ref → match（同一份数据）
+	// 4) compare with bundled → ok 且给出判决（mock 与论文数据集可能 match/uncertain/mismatch）
 	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/compare",
-		`{"id":"`+runResp.RunID+`","ref":"mock-ref"}`)
+		`{"id":"`+runResp.RunID+`","ref":"openai/gpt-4o"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("compare 状态码 %d: %s", rec.Code, rec.Body.String())
 	}
@@ -193,42 +177,41 @@ func TestFingerprintEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &cmp); err != nil {
 		t.Fatalf("compare 解析失败: %v", err)
 	}
-	if !cmp.OK || cmp.Verdict != "match" {
-		t.Fatalf("compare 期望 match，实得 %+v", cmp)
-	}
-	if cmp.MeanJSD == nil || *cmp.MeanJSD != 0 {
-		t.Errorf("compare meanJsd = %v（期望 0）", cmp.MeanJSD)
-	}
-
-	// 6) compare with bundled → ok 且给出判决（mock 与论文数据集可能 match/uncertain/mismatch）
-	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/compare",
-		`{"id":"`+runResp.RunID+`","ref":"openai/gpt-4o"}`)
-	cmp = fingerprintCompareResponse{}
-	_ = json.Unmarshal(rec.Body.Bytes(), &cmp)
-	if !cmp.OK || cmp.Verdict == "" || cmp.ComparableCells != 4 {
+	if !cmp.OK || cmp.Verdict == "" || cmp.ComparableCells != 4 || cmp.RefSource != "bundled" {
 		t.Fatalf("compare bundled 不符: %s", rec.Body.String())
 	}
 
-	// 7) delete saved ref
-	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/refs/delete", `{"name":"mock-ref"}`)
-	if !strings.Contains(rec.Body.String(), `"ok":true`) {
-		t.Fatalf("refs/delete 失败: %s", rec.Body.String())
+	// 5) match against public dataset → top 5（meanJsd 升序）
+	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/match",
+		`{"id":"`+runResp.RunID+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("match 状态码 %d: %s", rec.Code, rec.Body.String())
 	}
-	rec = do(t, deps, http.MethodGet, "/api/v1/fingerprint/options", "")
-	options = fingerprintOptionsResponse{}
-	_ = json.Unmarshal(rec.Body.Bytes(), &options)
-	for _, ref := range options.Refs {
-		if ref.Name == "mock-ref" {
-			t.Fatal("删除后 options 里仍有 mock-ref")
+	var mt fingerprintMatchResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &mt); err != nil {
+		t.Fatalf("match 解析失败: %v", err)
+	}
+	if !mt.OK || mt.Total != 172 || len(mt.Matches) == 0 || len(mt.Matches) > fingerprintMatchTop {
+		t.Fatalf("match 响应不符: %s", rec.Body.String())
+	}
+	for i := 1; i < len(mt.Matches); i++ {
+		if mt.Matches[i].MeanJSD < mt.Matches[i-1].MeanJSD {
+			t.Errorf("match 未按 meanJsd 升序: %+v", mt.Matches)
 		}
 	}
-	// 内置不可删
-	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/refs/delete", `{"name":"openai/gpt-4o"}`)
-	if !strings.Contains(rec.Body.String(), `"ok":false`) {
-		t.Fatalf("内置参照应拒绝删除: %s", rec.Body.String())
+	if mt.Matches[0].Ref == "" || mt.Matches[0].ComparableCells < 4 {
+		t.Errorf("match 首项不符: %+v", mt.Matches[0])
 	}
 
-	// 8) 参数校验：未知预设具名拒绝
+	// 6) 本地参照端点已移除 → 404
+	for _, path := range []string{"/api/v1/fingerprint/refs/save", "/api/v1/fingerprint/refs/delete"} {
+		rec = do(t, deps, http.MethodPost, path, `{"id":"x","name":"y"}`)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s 应为 404，实得 %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 7) 参数校验：未知预设具名拒绝
 	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/run",
 		`{"configId":"`+apiConfigID+`","preset":"no-such"}`)
 	if !strings.Contains(rec.Body.String(), `"ok":false`) {
@@ -264,7 +247,7 @@ func fpPollUntilDone(t *testing.T, deps *Deps, runID string) fingerprintRunView 
 	}
 }
 
-// TestFingerprintRunPersist 验证：终态落盘 → 内存清空（模拟宿主重启）后仍可读回 + runs 列表 + compare/save 走盘上记录。
+// TestFingerprintRunPersist 验证：终态落盘 → 内存清空（模拟宿主重启）后仍可读回 + runs 列表 + compare / match 走盘上记录。
 func TestFingerprintRunPersist(t *testing.T) {
 	deps, root := newTestDeps(t)
 	mock := newFingerprintAdminMock(t)
@@ -334,17 +317,18 @@ func TestFingerprintRunPersist(t *testing.T) {
 		t.Errorf("summary 数据不符: %+v", summary)
 	}
 
-	// 5) 盘上记录仍可用于 save / compare（内存表已空）
-	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/refs/save",
-		`{"id":"`+runResp.RunID+`","name":"persist-ref"}`)
-	if !strings.Contains(rec.Body.String(), `"ok":true`) {
-		t.Fatalf("盘上记录 refs/save 失败: %s", rec.Body.String())
-	}
+	// 5) 盘上记录仍可用于 compare / match（内存表已空）
 	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/compare",
-		`{"id":"`+runResp.RunID+`","ref":"persist-ref"}`)
+		`{"id":"`+runResp.RunID+`","ref":"openai/gpt-4o"}`)
 	var cmp fingerprintCompareResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &cmp); err != nil || !cmp.OK || cmp.Verdict != "match" {
-		t.Fatalf("盘上记录 compare 期望 match: %s", rec.Body.String())
+	if err := json.Unmarshal(rec.Body.Bytes(), &cmp); err != nil || !cmp.OK || cmp.Verdict == "" {
+		t.Fatalf("盘上记录 compare 失败: %s", rec.Body.String())
+	}
+	rec = do(t, deps, http.MethodPost, "/api/v1/fingerprint/match",
+		`{"id":"`+runResp.RunID+`"}`)
+	var mt fingerprintMatchResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &mt); err != nil || !mt.OK || len(mt.Matches) == 0 {
+		t.Fatalf("盘上记录 match 失败: %s", rec.Body.String())
 	}
 }
 

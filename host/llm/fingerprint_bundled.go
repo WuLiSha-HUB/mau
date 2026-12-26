@@ -6,7 +6,7 @@ package llm
 //
 // 注意（必须如实传达给 UI）：数据集用论文自己的 prompt 协议采集，与本包 16 格 battery 的
 // 提示词不同——对比只能作「指示性」参考（论文实测换 system prompt 本身会让 JSD 偏 0.44）。
-// 严格验证应先在自己信任的端点上跑一次指纹并存为参照，再与可疑端点对比。
+// 本机不存参照 / 本地基线：测出来的数据只与这份公开数据集比对。
 
 import (
 	_ "embed"
@@ -17,13 +17,13 @@ import (
 //go:embed fingerprint_bundled.json
 var fingerprintBundledJSON []byte
 
-// FingerprintRef 是一份参照指纹（内置论文数据集 或 本机保存）。
+// FingerprintRef 是一份公开参照指纹（内置论文数据集）。
 type FingerprintRef struct {
-	// Name 参照名（唯一键；保存的参照用它定位）
+	// Name 参照名（唯一键）
 	Name string `json:"name"`
 	// Model 模型名
 	Model string `json:"model"`
-	// Source bundled | saved
+	// Source bundled（公开数据集）
 	Source string `json:"source"`
 	// Protocol 采集协议（one-token/v1 / bruckner-zenodo-2026）
 	Protocol string `json:"protocol,omitempty"`

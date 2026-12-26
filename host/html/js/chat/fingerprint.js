@@ -3,14 +3,13 @@
 //
 // 定位：左预留带第三枚按钮 #chatFingerprint（展开思考下、工具包上）的唯一实现处。
 //       点击弹出面板 #chatFpPanel：端点 / 模型 / 档位 → 跑指纹（单 token 输出分布，arXiv:2607.10252）。
-// 数据源：GET  /api/v1/fingerprint/options          选项（端点池 / 参照 / 预设）
+// 数据源：GET  /api/v1/fingerprint/options          选项（端点池 / 公开参照 / 预设）
 //         POST /api/v1/fingerprint/run              开任务 {configId, model, preset, cat} → {runId, total}
 //         GET  /api/v1/fingerprint/runs             已进行过的测试记录（持久化 · 全局共享 · 最新在前）
 //         GET  /api/v1/fingerprint/run?id=          轮询（state / done / total / errors / result）
 //         POST /api/v1/fingerprint/cancel           {id} 取消
-//         POST /api/v1/fingerprint/compare          {id, ref} → meanJsd / verdict / cells
-//         POST /api/v1/fingerprint/refs/save        {id, name} 把本次指纹存为参照
-//         POST /api/v1/fingerprint/refs/delete      {name} 删本机参照
+//         POST /api/v1/fingerprint/compare          {id, ref} → meanJsd / verdict / cells（ref = 公开参照）
+//         POST /api/v1/fingerprint/match            {id} → 与全部公开参照比对 · 最接近前 5（不存本地参照）
 // 边界：只渲染与投递，不本地算分——判决 / JSD 归后端（单点真相源）。
 // ═══════════════════════════════════════════
 
@@ -27,6 +26,8 @@ var fpState = {
     result: null,
     resultMeta: null,
     lastCompare: null,
+    matches: [],
+    matchId: '',
     lastError: ''
 };
 
@@ -379,37 +380,6 @@ function fingerprintCancel() {
     }).catch(function (e) { fpSetProgress('取消失败：' + e); });
 }
 
-/// 把本次指纹存为参照。
-function fingerprintSaveRef() {
-    if (!fpState.runId || !fpState.result) { return; }
-    var input = document.getElementById('fpRefName');
-    var name = input ? input.value.trim() : '';
-    fetch('/api/v1/fingerprint/refs/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: fpState.runId, name: name })
-    }).then(function (r) { return r.json(); }).then(function (d) {
-        if (!d || !d.ok) {
-            fpSetRefHint('保存失败：' + ((d && d.error) || ''), true);
-            return;
-        }
-        fpSetRefHint('已保存参照「' + d.name + '」', false);
-        fpRefreshOptionsAfterSave(d.name);
-    }).catch(function (e) { fpSetRefHint('保存失败：' + e, true); });
-}
-
-/// 保存后刷新参照清单（并保留结果区）。
-function fpRefreshOptionsAfterSave(selectedName) {
-    fetch('/api/v1/fingerprint/options')
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-            if (!d || !d.ok) { return; }
-            fpState.refs = d.refs || [];
-            fpRenderRefs(selectedName);
-        })
-        .catch(function () { /* 选项刷新失败不打断主结果 */ });
-}
-
 /// 参照提示行。
 function fpSetRefHint(text, isErr) {
     var node = document.getElementById('fpRefHint');
@@ -431,7 +401,7 @@ function fpRenderRefs(preselect) {
             var ref = fpState.refs[i];
             var opt = document.createElement('option');
             opt.value = ref.name;
-            var prefix = ref.source === 'bundled' ? '内置 · ' : '本机 · ';
+            var prefix = '公开 · ';
             opt.textContent = prefix + ref.name + '（' + ref.cellCount + ' 格）';
             refSel.appendChild(opt);
         }
@@ -458,25 +428,6 @@ function fingerprintCompare() {
         fpSetRefHint('', false);
         fpRenderCompare(d);
     }).catch(function (e) { fpSetRefHint('对比失败：' + e, true); });
-}
-
-/// 删除所选参照（本机保存的才能删；内置由后端具名拒绝）。
-function fingerprintDeleteRef() {
-    var refSel = document.getElementById('fpRefSel');
-    var ref = refSel ? refSel.value : '';
-    if (!ref) { fpSetRefHint('先选一个参照', true); return; }
-    fetch('/api/v1/fingerprint/refs/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: ref })
-    }).then(function (r) { return r.json(); }).then(function (d) {
-        if (!d || !d.ok) {
-            fpSetRefHint('删除失败：' + ((d && d.error) || ''), true);
-            return;
-        }
-        fpSetRefHint('已删除参照「' + ref + '」', false);
-        fpRefreshOptionsAfterSave('');
-    }).catch(function (e) { fpSetRefHint('删除失败：' + e, true); });
 }
 
 /// 判词中文 / 颜色类。
@@ -518,7 +469,62 @@ function fpRenderCompare(d) {
     }
 }
 
-/// 渲染本次指纹结果（分布 + 自洽 + 参照对比入口 + 存为参照）。
+/// 匹配公开参照——POST /api/v1/fingerprint/match {id}（与全部公开参照比对 · 最接近前 5）。
+function fingerprintMatch() {
+    if (!fpState.runId || !fpState.result) { return; }
+    var rid = fpState.runId;
+    var out = document.getElementById('fpMatchOut');
+    if (out) { out.textContent = '匹配公开参照中…'; }
+    fetch('/api/v1/fingerprint/match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: rid })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+        if (fpState.runId !== rid) { return; }
+        if (!d || !d.ok) {
+            if (out) { out.textContent = '匹配失败：' + ((d && d.error) || ''); }
+            return;
+        }
+        fpState.matchId = rid;
+        fpState.matches = d.matches || [];
+        fpRenderMatches(d);
+    }).catch(function (e) {
+        if (fpState.runId !== rid) { return; }
+        if (out) { out.textContent = '匹配失败：' + e; }
+    });
+}
+
+/// 渲染公开参照匹配列表（点一行 → 回填参照下拉并看逐格对比）。
+function fpRenderMatches(d) {
+    var out = document.getElementById('fpMatchOut');
+    if (!out) { return; }
+    out.textContent = '';
+    var list = (d && d.matches) || [];
+    out.appendChild(fpNode('div', 'ch-fp-hint',
+        '已比对 ' + ((d && d.total) || 0) + ' 个公开参照 · 可比 ' + ((d && d.candidates) || 0)
+        + ' 个 · 最接近前 ' + list.length));
+    if (!list.length) {
+        out.appendChild(fpNode('div', 'ch-fp-hint', '没有可比公开参照（可比格 < 4）'));
+        return;
+    }
+    for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        var row = fpNode('div', 'ch-fp-run-row',
+            (i + 1) + '. ' + m.ref + ' · mean JSD ' + Number(m.meanJsd).toFixed(3)
+            + ' · ' + fpVerdictText(m.verdict) + ' · ' + (m.comparableCells || 0) + ' 格');
+        row.title = '点击按该公开参照查看逐格对比';
+        (function (name) {
+            row.addEventListener('click', function () {
+                var sel = document.getElementById('fpRefSel');
+                if (sel) { sel.value = name; }
+                fingerprintCompare();
+            });
+        })(m.ref);
+        out.appendChild(row);
+    }
+}
+
+/// 渲染本次指纹结果（分布 + 自洽 + 公开参照匹配 / 对比）。
 function fpRenderResult() {
     var box = document.getElementById('fpResult');
     if (!box) { return; }
@@ -550,9 +556,12 @@ function fpRenderResult() {
     }
     box.appendChild(summary);
 
-    // 参照对比区
+    // 公开参照区（匹配 + 按模型对比；不存本地参照 / 本地基线）
     var cmpBox = fpNode('div', 'ch-fp-section');
-    cmpBox.appendChild(fpNode('div', 'ch-fp-sec-head', '参照对比'));
+    cmpBox.appendChild(fpNode('div', 'ch-fp-sec-head', '公开参照（内置 172 模型 · 仅作指示性参考）'));
+    var matchOut = fpNode('div', 'ch-fp-cmp-out', '');
+    matchOut.id = 'fpMatchOut';
+    cmpBox.appendChild(matchOut);
     var cmpRow = fpNode('div', 'ch-fp-compare-row');
     var refSel = document.createElement('select');
     refSel.id = 'fpRefSel';
@@ -562,10 +571,6 @@ function fpRenderResult() {
     cmpBtn.id = 'fpCompareBtn';
     cmpBtn.addEventListener('click', fingerprintCompare);
     cmpRow.appendChild(cmpBtn);
-    var delBtn = fpNode('button', 'ch-fp-btn', '删参照');
-    delBtn.id = 'fpDeleteRefBtn';
-    delBtn.addEventListener('click', fingerprintDeleteRef);
-    cmpRow.appendChild(delBtn);
     cmpBox.appendChild(cmpRow);
     var refHint = fpNode('div', 'ch-fp-hint', '');
     refHint.id = 'fpRefHint';
@@ -575,23 +580,7 @@ function fpRenderResult() {
     cmpBox.appendChild(cmpOut);
     box.appendChild(cmpBox);
     fpRenderRefs('');
-
-    // 存为参照
-    var saveBox = fpNode('div', 'ch-fp-section');
-    saveBox.appendChild(fpNode('div', 'ch-fp-sec-head', '存为参照（同协议 · 可直接对比）'));
-    var saveRow = fpNode('div', 'ch-fp-compare-row');
-    var nameInput = document.createElement('input');
-    nameInput.id = 'fpRefName';
-    nameInput.className = 'ch-fp-input';
-    nameInput.placeholder = '参照名（默认 = 模型名）';
-    nameInput.value = meta.model || result.model || '';
-    saveRow.appendChild(nameInput);
-    var saveBtn = fpNode('button', 'ch-fp-btn', '存为参照');
-    saveBtn.id = 'fpSaveRefBtn';
-    saveBtn.addEventListener('click', fingerprintSaveRef);
-    saveRow.appendChild(saveBtn);
-    saveBox.appendChild(saveRow);
-    box.appendChild(saveBox);
+    if (fpState.runId) { fingerprintMatch(); }
 
     // 逐格分布
     var distBox = fpNode('div', 'ch-fp-section');

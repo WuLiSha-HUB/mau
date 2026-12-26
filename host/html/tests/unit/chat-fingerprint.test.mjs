@@ -6,8 +6,9 @@
 //   ② 左预留带竖排顺序：展开思考 < 模型指纹 < 工具包（coreToggleLayout）
 //   ③ 点按钮 → 面板显示 + 拉 /api/v1/fingerprint/options → 端点 / 档位 / 模型回填
 //   ④ 再点按钮 → 面板收起
-//   ⑤ 结果渲染（fpRenderResult）→ 分布 / 分半自洽 / 参照下拉 / 存为参照
+//   ⑤ 结果渲染（fpRenderResult）→ 分布 / 分半自洽 / 公开参照下拉 / 自动匹配公开数据集
 //   ⑥ 对比结论渲染（fingerprintCompare）→ verdict 文案 + mean JSD
+//   ⑦ 公开参照匹配（fingerprintMatch）→ 列表 + 点一行回填参照并对比
 // ═══════════════════════════════════════════
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -41,6 +42,8 @@ beforeEach(() => {
     window.fpState.runId = '';
     window.fpState.result = null;
     window.fpState.resultMeta = null;
+    window.fpState.matches = [];
+    window.fpState.matchId = '';
     window.fpState.running = false;
 });
 
@@ -97,7 +100,7 @@ describe('模型指纹按钮与面板', () => {
         expect(fpPanel().style.display).toBe('none');
     });
 
-    it('结果渲染：分布 / 自洽 / 参照下拉 / 存为参照', () => {
+    it('结果渲染：分布 / 自洽 / 公开参照下拉 / 自动匹配公开数据集（无存为参照）', async () => {
         window.fpState.runId = 'fp-test';
         window.fpState.result = {
             protocol: 'one-token/v1', model: 'mock-model', samplesPerCell: 15,
@@ -111,9 +114,19 @@ describe('模型指纹按钮与面板', () => {
         };
         window.fpState.resultMeta = { model: 'mock-model', endpoint: 'mock 端点' };
         window.fpState.refs = [
-            { name: 'openai/gpt-4o', model: 'openai/gpt-4o', source: 'bundled', cellCount: 15 },
-            { name: 'mock-ref', model: 'mock-model', source: 'saved', cellCount: 4 }
+            { name: 'openai/gpt-4o', model: 'openai/gpt-4o', source: 'bundled', cellCount: 15 }
         ];
+        globalThis.fetch = async (url) => {
+            if (String(url).indexOf('/api/v1/fingerprint/match') === 0) {
+                return {
+                    json: async () => ({
+                        ok: true, total: 172, candidates: 30,
+                        matches: [{ ref: 'openai/gpt-4o', model: 'openai/gpt-4o', meanJsd: 0.512, verdict: 'mismatch', comparableCells: 4 }]
+                    })
+                };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
         window.fpRenderResult();
         var html = document.getElementById('fpResult').textContent;
         expect(html).toContain('mock-model');
@@ -121,9 +134,17 @@ describe('模型指纹按钮与面板', () => {
         expect(html).toContain('random-number-1-100:en');
         expect(html).toContain('42 ×15');
         var refSel = document.getElementById('fpRefSel');
-        expect(refSel.options.length).toBe(3);
-        expect(refSel.options[1].textContent).toContain('内置 · openai/gpt-4o');
-        expect(refSel.options[2].textContent).toContain('本机 · mock-ref');
+        expect(refSel.options.length).toBe(2);
+        expect(refSel.options[1].textContent).toContain('公开 · openai/gpt-4o');
+        expect(document.getElementById('fpSaveRefBtn')).toBeNull();
+        expect(document.getElementById('fpDeleteRefBtn')).toBeNull();
+        await flushMicro();
+        await flushMicro();
+        var matchOut = document.getElementById('fpMatchOut').textContent;
+        expect(matchOut).toContain('已比对 172 个公开参照');
+        expect(matchOut).toContain('openai/gpt-4o');
+        expect(matchOut).toContain('0.512');
+        expect(matchOut).toContain('MISMATCH');
     });
 
     it('对比结论渲染：verdict 文案 + mean JSD', async () => {
@@ -135,15 +156,20 @@ describe('模型指纹按钮与面板', () => {
         window.fpState.result = { cells: {} };
         var refSel = document.getElementById('fpRefSel');
         refSel.value = 'openai/gpt-4o';
-        globalThis.fetch = async () => ({
-            json: async () => ({
-                ok: true, ref: 'openai/gpt-4o', refSource: 'bundled',
-                meanJsd: 0.512, verdict: 'mismatch', comparableCells: 4,
-                cells: [{ cellId: 'random-number-1-100:en', jsd: 0.712, validA: 15, validB: 30 }],
-                thresholds: { match: 0.25, mismatch: 0.35 },
-                baselines: { sameModelSelf: 0.14, sameModelCrossProvider: 0.227, differentModel: 0.463 }
-            })
-        });
+        globalThis.fetch = async (url) => {
+            if (String(url).indexOf('/api/v1/fingerprint/match') === 0) {
+                return { json: async () => ({ ok: true, total: 172, candidates: 1, matches: [] }) };
+            }
+            return {
+                json: async () => ({
+                    ok: true, ref: 'openai/gpt-4o', refSource: 'bundled',
+                    meanJsd: 0.512, verdict: 'mismatch', comparableCells: 4,
+                    cells: [{ cellId: 'random-number-1-100:en', jsd: 0.712, validA: 15, validB: 30 }],
+                    thresholds: { match: 0.25, mismatch: 0.35 },
+                    baselines: { sameModelSelf: 0.14, sameModelCrossProvider: 0.227, differentModel: 0.463 }
+                })
+            };
+        };
         window.fingerprintCompare();
         await flushMicro();
         await flushMicro();
@@ -151,6 +177,51 @@ describe('模型指纹按钮与面板', () => {
         expect(out.textContent).toContain('MISMATCH');
         expect(out.textContent).toContain('0.512');
         expect(out.textContent).toContain('random-number-1-100:en');
+    });
+
+    it('公开参照匹配：点一行 → 回填参照下拉并读逐格对比', async () => {
+        window.fpState.runId = 'fp-match';
+        window.fpState.result = { cells: {} };
+        window.fpState.refs = [
+            { name: 'openai/gpt-5.5', model: 'openai/gpt-5.5', source: 'bundled', cellCount: 15 },
+            { name: 'openai/gpt-4o', model: 'openai/gpt-4o', source: 'bundled', cellCount: 15 }
+        ];
+        var compareCount = 0;
+        globalThis.fetch = async (url) => {
+            if (String(url).indexOf('/api/v1/fingerprint/match') === 0) {
+                return {
+                    json: async () => ({
+                        ok: true, total: 172, candidates: 20,
+                        matches: [
+                            { ref: 'openai/gpt-5.5', model: 'openai/gpt-5.5', meanJsd: 0.31, verdict: 'uncertain', comparableCells: 5 },
+                            { ref: 'openai/gpt-4o', model: 'openai/gpt-4o', meanJsd: 0.52, verdict: 'mismatch', comparableCells: 4 }
+                        ]
+                    })
+                };
+            }
+            compareCount++;
+            return {
+                json: async () => ({
+                    ok: true, ref: 'openai/gpt-5.5', refSource: 'bundled',
+                    meanJsd: 0.31, verdict: 'uncertain', comparableCells: 5, cells: [],
+                    thresholds: { match: 0.25, mismatch: 0.35 },
+                    baselines: { sameModelSelf: 0.14, sameModelCrossProvider: 0.227, differentModel: 0.463 }
+                })
+            };
+        };
+        window.fpRenderResult();
+        await flushMicro();
+        await flushMicro();
+        var out = document.getElementById('fpMatchOut');
+        expect(out.textContent).toContain('openai/gpt-5.5');
+        expect(out.textContent).toContain('UNCERTAIN');
+        out.querySelectorAll('.ch-fp-run-row')[0].click();
+        await flushMicro();
+        await flushMicro();
+        expect(document.getElementById('fpRefSel').value).toBe('openai/gpt-5.5');
+        expect(compareCount).toBe(1);
+        expect(document.getElementById('fpCmpOut').textContent).toContain('UNCERTAIN');
+        expect(document.getElementById('fpCmpOut').textContent).toContain('0.310');
     });
 
     it('已进行过的测试：最后一次测试行 + 历史列表 + 点击载入结果', async () => {
