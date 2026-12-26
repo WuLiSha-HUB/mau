@@ -109,8 +109,8 @@ func TestFingerprintEndpoints(t *testing.T) {
 			bundledCount++
 		}
 	}
-	if bundledCount != 11 {
-		t.Errorf("内置参照数 = %d（期望 11）", bundledCount)
+	if bundledCount != 172 {
+		t.Errorf("内置参照数 = %d（期望 172）", bundledCount)
 	}
 
 	// 2) run

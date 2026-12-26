@@ -233,14 +233,14 @@ func TestRunFingerprintAuthError(t *testing.T) {
 	}
 }
 
-// TestBundledFingerprintRefs 内置参照 11 个模型、每模型都有 cells。
+// TestBundledFingerprintRefs 内置参照 172 个模型（dreamor/llm-fingerprint 快照）、每模型都有 cells。
 func TestBundledFingerprintRefs(t *testing.T) {
 	refs, err := BundledFingerprintRefs()
 	if err != nil {
 		t.Fatalf("内置参照加载失败: %v", err)
 	}
-	if len(refs) != 11 {
-		t.Fatalf("内置参照数 = %d（期望 11）", len(refs))
+	if len(refs) != 172 {
+		t.Fatalf("内置参照数 = %d（期望 172）", len(refs))
 	}
 	found := false
 	for _, ref := range refs {

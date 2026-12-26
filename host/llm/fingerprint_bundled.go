@@ -1,7 +1,8 @@
 package llm
 
-// 内置参照指纹——来自论文公开数据集（Zenodo 2026 · CC-BY-4.0），
-// 由 ToseaAI/llm-fingerprint-detector 的 reference-fingerprints.sample.json 转换而来。
+// 内置参照指纹——来自论文公开数据集（Zenodo 2026 · CC-BY-4.0）的 176 模型快照
+// （dreamor/llm-fingerprint reference.json · MIT · generated 2026-07-21），
+// 由 tools/fpgen 按本包 8 题 × 2 语 battery 取 16 格、重归一化答案后生成（172 个模型有数据）。
 //
 // 注意（必须如实传达给 UI）：数据集用论文自己的 prompt 协议采集，与本包 16 格 battery 的
 // 提示词不同——对比只能作「指示性」参考（论文实测换 system prompt 本身会让 JSD 偏 0.44）。
@@ -44,7 +45,7 @@ var (
 	fingerprintBundledErr  error
 )
 
-// BundledFingerprintRefs 返回随包内置的公开参照指纹（11 个模型 · 论文 Zenodo 数据集）。
+// BundledFingerprintRefs 返回随包内置的公开参照指纹（172 个模型 · dreamor/llm-fingerprint 快照）。
 func BundledFingerprintRefs() ([]FingerprintRef, error) {
 	fingerprintBundledOnce.Do(func() {
 		var doc struct {
