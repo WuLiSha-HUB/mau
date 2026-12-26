@@ -480,6 +480,12 @@ func main() {
 			if inst.wiring.Client != nil {
 				inst.wiring.Client.SetBinding(cfg.APIConfigID, cfg.ReasoningEffort)
 			}
+			// 本猫运行模式调整实时——cat.cfg runModeAdjust 落盘即改本猫覆盖（新会话保持）
+			if cfg.RunModeAdjust != nil {
+				inst.session.SetCatRunModeAdjust(cfg.RunModeAdjust.ModeID, cfg.RunModeAdjust.Model, cfg.RunModeAdjust.Thinking)
+			} else {
+				inst.session.SetCatRunModeAdjust("", "", "")
+			}
 			// 缓存隔离键实时——cacheKey 落盘即改本猫出站 x-opencode-session（复活猫 B：
 			// 面板建猫后补写项目级键，不必等下一次会话装配才生效）
 			inst.session.SetCacheUserID(resolveCacheIsolationKey(store, schema, inst.id, cfg.CacheKey))
@@ -581,7 +587,7 @@ func main() {
 			func(value string) string { return adminDeps.SetEffortJSON(wiring.CatID, value) },
 		)
 		server.BindAPIRole(func() string {
-			return admin.BuildAPIRoleJSON(wiring.Session, modeStore)
+			return admin.BuildAPIRoleJSON(wiring.Session, modeStore, wiring.LLMStore)
 		})
 		server.BindAPIRoleToggle(func() string {
 			// 角色状态只有一份（Session 与 Client 共享 EndpointRole）——切换即全链生效
@@ -592,6 +598,10 @@ func main() {
 			// 会话级运行模式选定（空 = 清除选定，跟随默认 / 备用角色）
 			value := wiring.Session.SetRunModeOverride(modeID)
 			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
+		})
+		server.BindAPIModeCat(func(modeID, model, thinking string) string {
+			// 本猫运行模式调整（模型 / 思考覆盖；落 cat.cfg，新会话保持）
+			return adminDeps.SetCatRunModeAdjust(wiring.CatID, modeID, model, thinking)
 		})
 		server.BindAPIModels(func() string {
 			return admin.BuildAPIModelsJSON(wiring.LLMStore, wiring.CatCfg.APIConfigID, wiring.Session.APIRoleBackup(), wiring.Session.ModelOverride())

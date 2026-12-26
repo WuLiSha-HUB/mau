@@ -62,6 +62,44 @@ func TestLlmModesAutoSeed(t *testing.T) {
 	}
 }
 
+// TestLlmModesPostEmptyCloneDefault 空提交 = 复制默认模式（三字段与默认模式一模一样）。
+func TestLlmModesPostEmptyCloneDefault(t *testing.T) {
+	deps, _ := newModeTestDeps(t)
+	seeded := listLlmModes(t, deps)
+	if len(seeded) != 1 {
+		t.Fatalf("应自动生成 1 份默认模式，实际 %d", len(seeded))
+	}
+	def := seeded[0]
+	rec := do(t, deps, http.MethodPost, "/api/v1/llm-modes", `{"endpointName":"","model":"","thinking":"high"}`)
+	var created struct {
+		OK     bool   `json:"ok"`
+		ModeID string `json:"modeId"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("空提交回执解析失败：%v", err)
+	}
+	if !created.OK || created.ModeID == "" {
+		t.Fatalf("空提交应成功（复制默认模式）：%s", rec.Body.String())
+	}
+	items := listLlmModes(t, deps)
+	if len(items) != 2 {
+		t.Fatalf("应 2 条模式，实际 %d", len(items))
+	}
+	var cloned llmModeItem
+	for _, item := range items {
+		if item.ModeID == created.ModeID {
+			cloned = item
+		}
+	}
+	if cloned.EndpointName != def.EndpointName || cloned.Model != def.Model || cloned.Thinking != def.Thinking || cloned.Label != def.Label {
+		t.Fatalf("复制条目应与默认模式三字段一致：%+v vs %+v", cloned, def)
+	}
+	if cloned.IsDefault || cloned.IsBackup {
+		t.Fatalf("复制条目不应带默认 / 备用标记：%+v", cloned)
+	}
+}
+
 // TestLlmModesCRUDFlow 运行模式池——新建 / 列表 / 编辑 / 默认 / 备用 / 取消备用 / 删除 / 校验 / 删空不复活。
 func TestLlmModesCRUDFlow(t *testing.T) {
 	deps, _ := newModeTestDeps(t)

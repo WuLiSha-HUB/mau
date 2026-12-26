@@ -19,9 +19,92 @@ function loadApis() {
 function renderApis(items) {
     apisTableBody.textContent = '';
     apisMsgEl.textContent = items.length + ' 组配置';
+    apiModelsByName = {};
     for (var i = 0; i < items.length; i++) {
+        if (items[i] && items[i].displayName) {
+            apiModelsByName[items[i].displayName] = Array.isArray(items[i].models) ? items[i].models : [];
+        }
         renderApiRow(items[i]);
     }
+    syncApiNamePlaceholder(items);
+    syncModeDatalists();
+    if (lastModesItems.length > 0) { renderModes(lastModesItems); }
+}
+
+// 端点别名 → 测试绑定模型（运行模式模型下拉候选源）——renderApis / renderModes 共用
+var apiModelsByName = {};
+// 最近一次运行模式列表（端点绑定模型变化后重绘用）
+var lastModesItems = [];
+
+// 默认端点别名基名——空名新建时后端落的名字（与 host/admin/llmapi.go 同规则）
+var API_DEFAULT_NAME_BASE = '默认端点';
+
+// 下一个可用默认端点别名——空名新建的灰字默认名（占用时 默认端点(1) …）
+function nextDefaultApiName(items) {
+    var used = {};
+    for (var i = 0; i < (items || []).length; i++) {
+        if (items[i] && items[i].displayName) { used[items[i].displayName] = true; }
+    }
+    if (!used[API_DEFAULT_NAME_BASE]) { return API_DEFAULT_NAME_BASE; }
+    for (var n = 1; n < 1000; n++) {
+        var name = API_DEFAULT_NAME_BASE + '(' + n + ')';
+        if (!used[name]) { return name; }
+    }
+    return API_DEFAULT_NAME_BASE;
+}
+
+// 空名新建的灰字默认名——placeholder 随池内占用刷新（留空直接提交 = 用这个名字）
+function syncApiNamePlaceholder(items) {
+    var nameEl = document.getElementById('apiNewName');
+    if (nameEl) { nameEl.placeholder = nextDefaultApiName(items); }
+}
+
+// 运行模式添加表单的 datalist——端点别名来自池；模型来自该端点测试绑定
+function syncModeDatalists() {
+    var endList = document.getElementById('modeEndpointList');
+    if (endList) {
+        endList.textContent = '';
+        var names = Object.keys(apiModelsByName);
+        for (var i = 0; i < names.length; i++) {
+            var o = document.createElement('option');
+            o.value = names[i];
+            endList.appendChild(o);
+        }
+    }
+    var modelList = document.getElementById('modeModelList');
+    if (modelList) {
+        modelList.textContent = '';
+        var endEl = document.getElementById('modeNewEndpoint');
+        var bound = apiModelsByName[endEl ? endEl.value.trim() : ''] || [];
+        for (var j = 0; j < bound.length; j++) {
+            var mo = document.createElement('option');
+            mo.value = bound[j];
+            modelList.appendChild(mo);
+        }
+    }
+}
+
+// 行内模型字段——端点有测试绑定模型时用下拉（快速选，不再手填）；无绑定回落文本输入
+function buildModeModelField(current, bound) {
+    var value = current || '';
+    var names = [];
+    for (var i = 0; i < (bound || []).length; i++) {
+        if (bound[i]) { names.push(bound[i]); }
+    }
+    if (names.length === 0) {
+        return cellInput(value, '模型（先测试绑定）');
+    }
+    if (value && names.indexOf(value) < 0) { names.push(value); }
+    var sel = document.createElement('select');
+    sel.style.width = '100%';
+    for (var j = 0; j < names.length; j++) {
+        var opt = document.createElement('option');
+        opt.value = names[j];
+        opt.textContent = names[j];
+        if (names[j] === value) { opt.selected = true; }
+        sel.appendChild(opt);
+    }
+    return sel;
 }
 
 // 行内文本输入框——撑满单元格（列宽由 thead 控制）
@@ -37,11 +120,10 @@ function cellInput(value, placeholder) {
 function renderApiRow(api) {
     var tr = document.createElement('tr');
     // 原值对照面——未改动 / 清空判据；inputs 供整行提交取值
+    // 类型 / 模型不再填（运行模式接管）——该表只管 端点别名 / 端点 / Key
     var cells = {
         displayName: api.displayName || '',
-        apiType: api.apiType || '',
         endpoint: api.endpoint || '',
-        defaultModel: api.defaultModel || '',
         apiKey: api.apiKey || ''
     };
     var inputs = {};
@@ -49,7 +131,7 @@ function renderApiRow(api) {
     // 默认 / 备用列已移至「运行模式」区（该块只管端点与密钥）
     var tdName = document.createElement('td');
     tdName.style.color = 'var(--ch-identity)';
-    inputs.displayName = cellInput(cells.displayName, '名称');
+    inputs.displayName = cellInput(cells.displayName, '自填API端点别名');
     tdName.appendChild(inputs.displayName);
     tr.appendChild(tdName);
 
@@ -60,31 +142,19 @@ function renderApiRow(api) {
     tdId.style.wordBreak = 'break-all';
     tr.appendChild(tdId);
 
-    var tdType = document.createElement('td');
-    inputs.apiType = cellInput(cells.apiType, '类型（deepseek）');
-    tdType.appendChild(inputs.apiType);
-    tr.appendChild(tdType);
-
     var tdEndpoint = document.createElement('td');
     inputs.endpoint = cellInput(cells.endpoint, '端点 URL');
     tdEndpoint.appendChild(inputs.endpoint);
     tr.appendChild(tdEndpoint);
-
-    var tdModel = document.createElement('td');
-    inputs.defaultModel = cellInput(cells.defaultModel, '模型');
-    tdModel.appendChild(inputs.defaultModel);
-    tr.appendChild(tdModel);
 
     var tdKey = document.createElement('td');
     inputs.apiKey = cellInput(cells.apiKey, api.hasKey ? '留空=不改' : '（未配置）');
     tdKey.appendChild(inputs.apiKey);
     tr.appendChild(tdKey);
 
-    // 行内编辑接线——未改动 / 清空都不提交（清空回落原值）
-    wireInlineEdit(inputs.displayName, cells.displayName, function () { submitApiEdit(api, cells, inputs, '名称'); });
-    wireInlineEdit(inputs.apiType, cells.apiType, function () { submitApiEdit(api, cells, inputs, '类型'); });
+    // 行内编辑接线——未改动 / 清空都不提交（清空回落原值）；类型 / 模型不再提交（后端保留原值）
+    wireInlineEdit(inputs.displayName, cells.displayName, function () { submitApiEdit(api, cells, inputs, '端点别名'); });
     wireInlineEdit(inputs.endpoint, cells.endpoint, function () { submitApiEdit(api, cells, inputs, '端点'); });
-    wireInlineEdit(inputs.defaultModel, cells.defaultModel, function () { submitApiEdit(api, cells, inputs, '模型'); });
     wireInlineEdit(inputs.apiKey, cells.apiKey, function () { submitApiEdit(api, cells, inputs, 'Key'); });
 
     var tdOp = document.createElement('td');
@@ -132,14 +202,13 @@ function renderApiRow(api) {
 }
 
 // 行内提交——整行字段一起送（后端按字段整体写入）；apiKey 未改动送空串（空=保留原 key）
+// 类型 / 模型不送（配置页已不填——后端保留原值）
 function submitApiEdit(api, cells, inputs, label) {
     var keyVal = inputs.apiKey.value.trim();
     var payload = {
         apiConfigId: api.apiConfigId,
         displayName: inputs.displayName.value.trim(),
-        apiType: inputs.apiType.value.trim(),
         endpoint: inputs.endpoint.value.trim(),
-        defaultModel: inputs.defaultModel.value.trim(),
         apiKey: keyVal === cells.apiKey ? '' : keyVal
     };
     apisMsgEl.textContent = '保存中…（' + label + '）';
@@ -158,13 +227,11 @@ function submitApiEdit(api, cells, inputs, label) {
         });
 }
 
-// 新建——底部表单（行内编辑后表单只承担新建；Key 可留空）
+// 新建——底部表单（行内编辑后表单只承担新建；名称可留空 = 灰字默认名称直接新建；Key 可留空）
 function apiSubmit() {
     var payload = {
         displayName: document.getElementById('apiNewName').value.trim(),
-        apiType: document.getElementById('apiNewType').value.trim(),
         endpoint: document.getElementById('apiNewEndpoint').value.trim(),
-        defaultModel: document.getElementById('apiNewModel').value.trim(),
         apiKey: document.getElementById('apiNewKey').value.trim()
     };
     fetch('/api/v1/llm-apis', {
@@ -177,9 +244,7 @@ function apiSubmit() {
             apisMsgEl.textContent = d.ok ? '已新建' : '失败: ' + d.error;
             if (d.ok) {
                 document.getElementById('apiNewName').value = '';
-                document.getElementById('apiNewType').value = '';
                 document.getElementById('apiNewEndpoint').value = '';
-                document.getElementById('apiNewModel').value = '';
                 document.getElementById('apiNewKey').value = '';
                 loadApis();
             }
@@ -242,6 +307,7 @@ function loadModes() {
 }
 
 function renderModes(items) {
+    lastModesItems = Array.isArray(items) ? items : [];
     modesTableBody.textContent = '';
     modesMsgEl.textContent = items.length + ' 个运行模式';
     for (var i = 0; i < items.length; i++) {
@@ -300,12 +366,13 @@ function renderModeRow(mode) {
 
     var tdEndpoint = document.createElement('td');
     tdEndpoint.style.color = 'var(--ch-identity)';
-    var inpEndpoint = cellInput(orig.endpointName, '端点名称（LLM API 池的名称）');
+    var inpEndpoint = cellInput(orig.endpointName, '自填API端点别名');
     tdEndpoint.appendChild(inpEndpoint);
     tr.appendChild(tdEndpoint);
 
     var tdModel = document.createElement('td');
-    var inpModel = cellInput(orig.model, '模型');
+    // 模型列——端点有测试绑定模型时用下拉（快速选，不再手填）；无绑定回落文本输入
+    var inpModel = buildModeModelField(orig.model, apiModelsByName[orig.endpointName] || []);
     tdModel.appendChild(inpModel);
     tr.appendChild(tdModel);
 
@@ -462,6 +529,8 @@ function setBackupMode(mode, clear) {
 
 document.getElementById('modeAddBtn').onclick = modeSubmit;
 document.getElementById('modesRefresh').onclick = loadModes;
+var modeNewEndpointEl = document.getElementById('modeNewEndpoint');
+if (modeNewEndpointEl) { modeNewEndpointEl.addEventListener('input', syncModeDatalists); }
 loadModes();
 
 document.getElementById('apiAddBtn').onclick = apiSubmit;
@@ -515,6 +584,8 @@ function runApiProbe(api) {
             apiProbeCache[api.apiConfigId] = d;
             if (btn) { applyProbeButtonState(api, btn); }
             openApiProbe(api, d);
+            // 测试报告已把模型清单绑定到端点别名——重载 API 池（运行模式模型下拉候选随之刷新）
+            loadApis();
         })
         .catch(function (e) {
             if (btn) {
@@ -538,20 +609,27 @@ function openApiProbe(api, report) {
     apiProbeModal.style.display = 'flex';
 }
 
-// 概览段——显示名 / 端点 / 默认模型 / Key / 结果状态
+// 概览段——显示名 / 端点 / 模型绑定 / Key / 结果状态
 function buildProbeOverview(api, report) {
     var box = document.createElement('div');
     box.style.cssText = 'border:1px solid var(--ch-line);border-radius:6px;padding:8px;margin-bottom:8px';
+    var modelsSection = report.models || {};
+    var modelItems = Array.isArray(modelsSection.payload) ? modelsSection.payload : [];
+    var alias = report.displayName || api.displayName || '';
+    var boundText = modelItems.length > 0
+        ? ('已绑定 ' + modelItems.length + ' 个模型到端点别名「' + alias + '」（运行模式模型下拉候选）')
+        : '未绑定（模型探未通过）';
     var rows = [
         ['端点', report.endpoint || api.endpoint || ''],
-        ['默认模型', report.defaultModel || ''],
+        ['端点别名', alias],
+        ['绑定模型', boundText],
         ['Key', report.hasKey ? '已配置' : '未配置（模型探可能 401）'],
         ['模型清单 URL', report.modelsUrl || ''],
         ['站点根 URL', report.siteOrigin || ''],
         ['结论', report.ok ? '模型探通过（Key 有效）' : '模型探未通过——见下方分段']
     ];
     for (var i = 0; i < rows.length; i++) {
-        box.appendChild(probeKVRow(rows[i][0], rows[i][1], i === 5 ? (report.ok ? 'var(--ch-ok)' : 'var(--ch-err)') : ''));
+        box.appendChild(probeKVRow(rows[i][0], rows[i][1], i === 6 ? (report.ok ? 'var(--ch-ok)' : 'var(--ch-err)') : ''));
     }
     return box;
 }

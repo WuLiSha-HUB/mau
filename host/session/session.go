@@ -116,6 +116,11 @@ type Session struct {
 	modelOverride string
 	// runModeOverride 会话级运行模式选定（modeId；空=跟随默认 / 备用模式角色；新会话重置）
 	runModeOverride string
+	// catRunModeModeID / catRunModeModel / catRunModeThinking 本猫运行模式调整（cat.cfg 持久；新会话保持——
+	// 与 runModeOverride 的会话级语义相反）：目标模式身份 + 本猫模型 / 思考覆盖
+	catRunModeModeID   string
+	catRunModeModel    string
+	catRunModeThinking string
 	// modelOverrideHook 覆盖值变更回调（装配层接线，把值同步到请求面 llm.Client；nil = 未接线）
 	//
 	// 用途：session.new 重建要重置覆盖，而 Session 不能 import llm（llm 已 import session）——
@@ -718,6 +723,25 @@ func (s *Session) RunModeOverride() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.runModeOverride
+}
+
+// SetCatRunModeAdjust 本猫运行模式调整（modeId + 模型 / 思考）——来自 cat.cfg（装配 / 配置落盘回调写）。
+//
+// 与会话级选定（SetRunModeOverride）的区别：本猫调整落 cat.cfg、新会话保持（Rebuild 不清）；
+// 只对同一 modeId 的模式生效（ResolveActiveMode 按身份匹配后覆盖 模型 / 思考）。
+func (s *Session) SetCatRunModeAdjust(modeID, model, thinking string) {
+	s.mu.Lock()
+	s.catRunModeModeID = strings.TrimSpace(modeID)
+	s.catRunModeModel = strings.TrimSpace(model)
+	s.catRunModeThinking = strings.TrimSpace(thinking)
+	s.mu.Unlock()
+}
+
+// CatRunModeAdjust 读本猫运行模式调整（目标模式身份 / 模型 / 思考；全空 = 未调整）。
+func (s *Session) CatRunModeAdjust() (string, string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.catRunModeModeID, s.catRunModeModel, s.catRunModeThinking
 }
 
 // SetDelayQueue 接线延迟队列（timer 排程 + state.delay 段数据源；nil = 未接线）。

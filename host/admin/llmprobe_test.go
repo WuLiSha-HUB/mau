@@ -200,6 +200,10 @@ func TestHandleLlmApisProbeFace(t *testing.T) {
 	if strings.Contains(strings.ToLower(strings.Join(toStrings(report), ",")), "sk-secret") {
 		t.Fatal("端到端：报告泄露密钥")
 	}
+	// 测试报告把返回的模型清单绑定到本条端点别名（运行模式模型下拉候选源）
+	if bound, ok := store.TryGet(cfg.APIConfigID); !ok || len(bound.Models) != 1 || bound.Models[0] != "m1" {
+		t.Fatalf("端到端：测试报告应绑定模型清单到端点别名，实际 %+v", bound.Models)
+	}
 }
 
 // assertProbeErr 断言参数面错误回执。

@@ -68,20 +68,18 @@ test('编辑模式机件已撤——取消编辑按钮与行内编辑函数都�
   expect(typeof window.cancelApiEdit).toBe('undefined');
 });
 
-test('API 池——可编辑列是输入框、配置 ID 是纯文本、行内无「编辑」按钮', () => {
+test('API 池——可编辑列是输入框、配置 ID 是纯文本、行内无「编辑」按钮（类型 / 模型已撤）', () => {
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  expect(tr.children.length).toBe(8);
+  expect(tr.children.length).toBe(6);
   expect(tr.children[0].querySelector('input').value).toBe('主端点');
   expect(tr.children[1].querySelector('input')).toBeNull();
   expect(tr.children[1].textContent).toBe(API_ROW.apiConfigId);
-  expect(tr.children[2].querySelector('input').value).toBe('deepseek');
-  expect(tr.children[3].querySelector('input').value).toBe('https://a.example/v1');
-  expect(tr.children[4].querySelector('input').value).toBe('deepseek-v4-flash');
-  expect(tr.children[5].querySelector('input').value).toBe('sk-ab****yz');
+  expect(tr.children[2].querySelector('input').value).toBe('https://a.example/v1');
+  expect(tr.children[3].querySelector('input').value).toBe('sk-ab****yz');
   // 最右测试列——未测态是单个「测试」按钮（行内零报告内容，结果全走弹窗）
-  expect(tr.children[7].querySelector('input')).toBeNull();
-  expect(tr.children[7].querySelector('button').textContent).toBe('测试');
+  expect(tr.children[5].querySelector('input')).toBeNull();
+  expect(tr.children[5].querySelector('button').textContent).toBe('测试');
   const labels = [];
   for (const b of tr.querySelectorAll('button')) { labels.push(b.textContent); }
   expect(labels.indexOf('编辑')).toBe(-1);
@@ -170,12 +168,38 @@ test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备�
   expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low' });
 });
 
-test('API 池——未改动 / 清空都不发请求（清空回落原值）；改动提交整行', async () => {
+test('运行模式——端点有测试绑定模型时模型列是下拉（快速选）；无绑定回落文本输入', () => {
+  // API 池带绑定模型 → 模式行模型列 = 下拉（选项 = 绑定模型）
+  window.renderApis([Object.assign({}, API_ROW, { models: ['m-a', 'm-b'] })]);
+  window.renderModes([Object.assign({}, MODE_ROW, { model: 'm-a' })]);
+  let tr = document.querySelector('#modesTable tbody tr');
+  let sel = tr.children[2].querySelector('select');
+  expect(sel).not.toBeNull();
+  expect(Array.from(sel.options).map((o) => o.value)).toEqual(['m-a', 'm-b']);
+  expect(sel.value).toBe('m-a');
+  // 无绑定（空清单）→ 回落文本输入
+  window.renderApis([Object.assign({}, API_ROW, { models: [] })]);
+  tr = document.querySelector('#modesTable tbody tr');
+  expect(tr.children[2].querySelector('select')).toBeNull();
+  expect(tr.children[2].querySelector('input').value).toBe('m-a');
+  // 复原（避免影响后续用例的 API 池列表）
+  window.renderApis([API_ROW]);
+});
+
+test('API 池——空名新建 placeholder = 灰字默认名称（占用时递增）', () => {
+  window.renderApis([]);
+  expect(document.getElementById('apiNewName').placeholder).toBe('默认端点');
+  window.renderApis([{ apiConfigId: 'x', displayName: '默认端点', endpoint: 'https://x.example/v1', apiKey: '', hasKey: false }]);
+  expect(document.getElementById('apiNewName').placeholder).toBe('默认端点(1)');
+  window.renderApis([API_ROW]);
+});
+
+test('API 池——未改动 / 清空都不发请求（清空回落原值）；改动提交整行（类型 / 模型不送）', async () => {
   captureFetch();
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
   const nameInput = tr.children[0].querySelector('input');
-  const keyInput = tr.children[5].querySelector('input');
+  const keyInput = tr.children[3].querySelector('input');
 
   nameInput.dispatchEvent(new Event('change'));
   await tick();
@@ -201,9 +225,7 @@ test('API 池——未改动 / 清空都不发请求（清空回落原值）；�
   expect(edits[0].body).toEqual({
     apiConfigId: API_ROW.apiConfigId,
     displayName: '备用端点',
-    apiType: 'deepseek',
     endpoint: 'https://a.example/v1',
-    defaultModel: 'deepseek-v4-flash',
     apiKey: ''
   });
 });
@@ -212,7 +234,7 @@ test('API 池——Key 列真改动才送新值', async () => {
   captureFetch();
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  const keyInput = tr.children[5].querySelector('input');
+  const keyInput = tr.children[3].querySelector('input');
   keyInput.value = 'sk-brand-new-key';
   keyInput.dispatchEvent(new Event('change'));
   await tick();

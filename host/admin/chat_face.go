@@ -32,6 +32,14 @@ type apiRoleModeItem struct {
 	IsBackup bool `json:"isBackup"`
 }
 
+// apiRoleEndpointItem 端点别名 → 测试绑定模型清单（运行模式模型下拉候选源）。
+type apiRoleEndpointItem struct {
+	// EndpointName 端点别名（LLM API 池 displayName）
+	EndpointName string `json:"endpointName"`
+	// Models 测试绑定模型清单（空数组 = 未绑定）
+	Models []string `json:"models"`
+}
+
 // apiRolePayload 运行模式标签信息（GET /api/v1/api-role 数据源）。
 type apiRolePayload struct {
 	// Role 当前角色（主要 / 备用）
@@ -40,51 +48,85 @@ type apiRolePayload struct {
 	Active bool `json:"active"`
 	// ModeID 当前生效模式身份
 	ModeID string `json:"modeId"`
-	// ModeLabel 当前生效模式计划文本（端点名称：模型：思考）
+	// ModeLabel 当前生效模式计划文本（端点名称：模型：思考——已含本猫调整覆盖）
 	ModeLabel string `json:"modeLabel"`
 	// EndpointName 当前生效模式端点名称
 	EndpointName string `json:"endpointName"`
-	// Model 当前生效模式模型名
+	// Model 当前生效模型名（已含本猫调整覆盖）
 	Model string `json:"model"`
-	// Thinking 当前生效模式思考强度
+	// Thinking 当前生效思考强度（已含本猫调整覆盖）
 	Thinking string `json:"thinking"`
 	// Override 会话级选定模式（modeId；空 = 跟随默认 / 备用角色）
 	Override string `json:"override"`
+	// CatModel 本猫调整模型（对当前生效模式；空 = 未调整）
+	CatModel string `json:"catModel"`
+	// CatThinking 本猫调整思考（对当前生效模式；空 = 未调整）
+	CatThinking string `json:"catThinking"`
 	// Modes 运行模式下拉源（全量）
 	Modes []apiRoleModeItem `json:"modes"`
+	// Endpoints 端点别名 + 测试绑定模型（运行模式模型下拉候选源）
+	Endpoints []apiRoleEndpointItem `json:"endpoints"`
 }
 
 // ResolveActiveMode 解析会话当前生效的运行模式——无模式返回 false（调用方回落既有解析）。
 //
-// 优先级：会话级选定（RunModeOverride）→ 备用角色（EndpointRole 生效且备用模式存在）→ 默认模式。
+// 优先级：会话级选定（RunModeOverride）→ 备用角色（EndpointRole 生效且备用模式存在）→ 默认模式；
+// 末了按本猫调整（cat.cfg → Session.CatRunModeAdjust）覆盖同一 modeId 的 模型 / 思考（新会话保持）。
 func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (config.LlmModeConfig, bool) {
 	if modeStore == nil {
 		return config.LlmModeConfig{}, false
 	}
+	mode := config.LlmModeConfig{}
+	found := false
 	if sess != nil {
 		if id := sess.RunModeOverride(); id != "" {
-			if mode, ok := modeStore.TryGet(id); ok {
-				return mode, true
+			if picked, ok := modeStore.TryGet(id); ok {
+				mode, found = picked, true
 			}
 		}
-		if sess.APIRoleBackup() {
-			if mode, ok := modeStore.ResolveBackup(); ok {
-				return mode, true
+		if !found && sess.APIRoleBackup() {
+			if picked, ok := modeStore.ResolveBackup(); ok {
+				mode, found = picked, true
 			}
 		}
 	}
-	return modeStore.ResolveDefault()
+	if !found {
+		if picked, ok := modeStore.ResolveDefault(); ok {
+			mode, found = picked, true
+		}
+	}
+	if !found {
+		return config.LlmModeConfig{}, false
+	}
+	if sess != nil {
+		if adjustModeID, adjustModel, adjustThinking := sess.CatRunModeAdjust(); adjustModeID != "" && adjustModeID == mode.ModeID {
+			if adjustModel != "" {
+				mode.Model = adjustModel
+			}
+			if normalized := config.NormalizeReasoningEffort(adjustThinking); normalized != "" {
+				mode.Thinking = normalized
+			}
+		}
+	}
+	return mode, true
 }
 
 // BuildAPIRoleJSON 运行模式标签 JSON——GET /api/v1/api-role 数据源（对话页顶栏「现用的运行模式」标签）。
-func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore) string {
+//
+// llmStore 可空：非空时附 endpoints（端点别名 → 测试绑定模型），供运行模式模型下拉快速选。
+func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llmStore *config.LlmAPIStore) string {
 	role := "主要"
 	override := ""
 	if sess != nil {
 		role = sess.APIRoleText()
 		override = sess.RunModeOverride()
 	}
-	payload := apiRolePayload{Role: role, Override: override, Modes: []apiRoleModeItem{}}
+	payload := apiRolePayload{
+		Role:      role,
+		Override:  override,
+		Modes:     []apiRoleModeItem{},
+		Endpoints: []apiRoleEndpointItem{},
+	}
 	if modeStore != nil {
 		for _, mode := range modeStore.Configs() {
 			payload.Modes = append(payload.Modes, apiRoleModeItem{
@@ -104,9 +146,87 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore) str
 			payload.EndpointName = active.EndpointName
 			payload.Model = active.Model
 			payload.Thinking = active.Thinking
+			if sess != nil {
+				if adjustModeID, adjustModel, adjustThinking := sess.CatRunModeAdjust(); adjustModeID != "" && adjustModeID == active.ModeID {
+					payload.CatModel = adjustModel
+					payload.CatThinking = adjustThinking
+				}
+			}
+		}
+	}
+	if llmStore != nil {
+		for _, cfg := range llmStore.Configs() {
+			models := cfg.Models
+			if models == nil {
+				models = []string{}
+			}
+			payload.Endpoints = append(payload.Endpoints, apiRoleEndpointItem{EndpointName: cfg.DisplayName, Models: models})
 		}
 	}
 	return jsonText(payload)
+}
+
+// catRunModeAdjustResult 是本猫运行模式调整的写入回执。
+type catRunModeAdjustResult struct {
+	// OK 受理标志
+	OK bool `json:"ok"`
+	// ModeID 落盘后的目标模式身份（空 = 已清除调整）
+	ModeID string `json:"modeId,omitempty"`
+	// Model 落盘后的本猫模型（空 = 跟随模式）
+	Model string `json:"model,omitempty"`
+	// Thinking 落盘后的本猫思考（空 = 跟随模式）
+	Thinking string `json:"thinking,omitempty"`
+	// Error 失败原因
+	Error string `json:"error,omitempty"`
+}
+
+// SetCatRunModeAdjust 写入本猫运行模式调整（对话页右键小窗「本猫调整」）——落 cat.cfg + Apply 实时生效。
+//
+// model / thinking 全空 = 清除本猫调整（RunModeAdjust=nil）；非空时 modeId 须为模式池内已存在的模式。
+// 新会话保持（cat.cfg 持久；与 session.new 会清掉的会话级选定相反）。
+func (d *Deps) SetCatRunModeAdjust(catKey, modeID, model, thinking string) string {
+	if catKey == "" || !config.IsSafeCatKey(catKey) {
+		return jsonText(catRunModeAdjustResult{OK: false, Error: "cat 参数非法"})
+	}
+	rawThinking := strings.TrimSpace(thinking)
+	normalizedThinking := config.NormalizeReasoningEffort(rawThinking)
+	if normalizedThinking == "" && rawThinking != "" {
+		return jsonText(catRunModeAdjustResult{OK: false, Error: "thinking 非法（low / high / max / 空）"})
+	}
+	trimmedModel := strings.TrimSpace(model)
+	trimmedModeID := strings.TrimSpace(modeID)
+	var adjust *config.RunModeAdjust
+	if trimmedModel != "" || normalizedThinking != "" {
+		parsed := config.ParseGUID(trimmedModeID)
+		if parsed == "" || config.IsZeroGUID(parsed) {
+			return jsonText(catRunModeAdjustResult{OK: false, Error: "modeId 非法"})
+		}
+		if d.LlmModeStore == nil {
+			return jsonText(catRunModeAdjustResult{OK: false, Error: "模式池未绑定"})
+		}
+		if _, exists := d.LlmModeStore.TryGet(parsed); !exists {
+			return jsonText(catRunModeAdjustResult{OK: false, Error: "模式不存在"})
+		}
+		adjust = &config.RunModeAdjust{ModeID: parsed, Model: trimmedModel, Thinking: normalizedThinking}
+	}
+	path := d.catCfgPath(catKey)
+	cfg, err := config.LoadCatCfg(path)
+	if err != nil || cfg == nil {
+		return jsonText(catRunModeAdjustResult{OK: false, Error: "cat.cfg 不存在: " + catKey})
+	}
+	cfg.RunModeAdjust = adjust
+	if err := config.SaveCatCfg(path, cfg); err != nil {
+		return jsonText(catRunModeAdjustResult{OK: false, Error: "cat.cfg 写入失败: " + err.Error()})
+	}
+	if d.Apply != nil {
+		d.Apply(catKey, cfg)
+	}
+	if adjust == nil {
+		d.log(1, "本猫运行模式调整已清除："+catKey)
+		return jsonText(catRunModeAdjustResult{OK: true})
+	}
+	d.log(1, "本猫运行模式调整已受理："+catKey+"（"+adjust.ModeID+" 模型="+adjust.Model+" 思考="+adjust.Thinking+"）")
+	return jsonText(catRunModeAdjustResult{OK: true, ModeID: adjust.ModeID, Model: adjust.Model, Thinking: adjust.Thinking})
 }
 
 // apiModelsPayload 模型清单（字段序对齐 C# BuildApiModelsJsonAsync）。

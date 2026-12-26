@@ -33,10 +33,9 @@
         <span class="sid" id="chatTitle">—</span>
         <span id="chatInfo">—</span>
         <span style="flex:1"></span>
-        <!-- 思考强度标签（js/chat/effort.js）——本猫 reasoningEffort 覆盖；点击纯三档轮换 low → high → max → low（覆盖档恰等于全局设置时，标签标「· 跟随全局」） -->
-        <span id="chatEffort" title="思考强度——点击轮换：low → high → max → low；覆盖档与全局设置相同时标签标「· 跟随全局」">思考 —</span>
-        <!-- 运行模式标签（js/chat/apirole.js）——现用的运行模式：左 80% 点击在默认运行模式 / 备用运行模式之间切换；右 20%（括号右侧小三角）展开运行模式下拉（仅本会话页有效） -->
-        <span id="chatApiRole" title="现用的运行模式——左段点击在默认运行模式与备用运行模式之间切换；右段小三角展开运行模式下拉（仅本会话页有效）"><span class="apirole-main">运行模式 —</span><span class="apirole-caret" title="运行模式下拉（仅本会话页有效）">▾</span></span>
+        <!-- 运行模式标签（js/chat/apirole.js）——现用的运行模式（只显模式本体，无「运行模式」前缀 / 无小三角）：
+             左键点击在默认运行模式 / 备用运行模式之间切换；右键弹两栏小窗（上栏 当前使用的运行模式 · 本猫调整；下栏 默认模式的快速配置） -->
+        <span id="chatApiRole" title="现用的运行模式——左键在默认运行模式与备用运行模式之间切换；右键调整（本猫调整 / 默认模式快速配置）"><span class="apirole-main">—</span></span>
         <span id="uiVer" data-version title="前端版本——每次 Vitest 自动递增 + 最后更新时间">UI v?</span>
         <button id="chatNew" title="新会话（session.new——清前文并重新注入）">新会话</button>
         <button id="chatRefresh" title="刷新——重建界面气泡（纯前端）">刷新</button>
@@ -89,7 +88,7 @@
 
     <!-- ═══ 模型指纹按钮（2026-12-26）——左预留带第三枚（展开思考下、工具包上）：
          单 token 输出分布指纹（arXiv:2607.10252 · One Token Is Enough）；
-         点击弹出面板 #chatFpPanel（端点 / 模型 / 档位 → 跑指纹 → 参照对比）；逻辑归 js/chat/fingerprint.js ═══ -->
+         点击弹出面板 #chatFpPanel（端点 / 模型 / 档位 → 跑指纹 → 公开数据集匹配 / 对比）；逻辑归 js/chat/fingerprint.js ═══ -->
     <div id="chatFingerprint" class="ch-fingerprint" title="模型指纹——单 token 输出分布指纹（One Token Is Enough）">
         <span id="chatFingerprintLabel">模型指纹</span>
     </div>
@@ -449,10 +448,8 @@
     <script src="js/chat/attach.js?v=__V__"></script>
     <!-- 前文弹层（信息位三段入口 + 四视图；数据源 = /api/v1/context·keyinfo·fullctx 三端点） -->
     <script src="js/chat/ctx.js?v=__V__"></script>
-    <!-- 运行模式标签（/api/v1/api-role 读 + /toggle · /api-mode 写） -->
+    <!-- 运行模式标签（/api/v1/api-role 读 + /toggle · /api-mode 写 · /api-mode/cat 本猫调整 · llm-modes/edit 默认模式快速配置） -->
     <script src="js/chat/apirole.js?v=__V__"></script>
-    <!-- 思考强度标签（/api/v1/effort 读 + 写——本猫覆盖，点击循环） -->
-    <script src="js/chat/effort.js?v=__V__"></script>
     <!-- 工具包按钮（/api/v1/toolpack 读 + 写——mau 模式 ↔ 八家 tools schema 包；2026-12-19） -->
     <script src="js/chat/toolpack.js?v=__V__"></script>
     <!-- 模型指纹面板（/api/v1/fingerprint/* 读 + 写——单 token 输出分布指纹；2026-12-26） -->

@@ -132,6 +132,20 @@ func (d *Deps) handleLlmApisProbe(w http.ResponseWriter, r *http.Request) {
 	siteSection := probeSite(siteOrigin)
 	pricingSection := probePricing(siteOrigin)
 	elapsedMs := int(time.Since(startedAt).Milliseconds())
+	// [段3b] 模型绑定——模型探通过 → 把返回的模型清单绑定到本条端点别名（运行模式模型下拉候选源）
+	if modelsSection.OK {
+		if items, isItems := modelsSection.Payload.([]llmProbeModelItem); isItems {
+			ids := make([]string, 0, len(items))
+			for _, item := range items {
+				if item.ID != "" {
+					ids = append(ids, item.ID)
+				}
+			}
+			if d.LLMStore.SetModels(parsed, ids) {
+				d.log(1, "LLM API 池「"+cfg.DisplayName+"」测试报告已绑定模型 "+itoa(len(ids))+" 个（端点别名：模型下拉候选）")
+			}
+		}
+	}
 	// [段4] 报告组装与落盘日志
 	d.log(1, "LLM API 池测试「"+cfg.DisplayName+"」：模型探 "+probeText(modelsSection.OK)+" / 站点探 "+probeText(siteSection.OK)+" / 定价探 "+probeText(pricingSection.OK))
 	writeJSON(w, llmProbeReport{

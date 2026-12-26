@@ -187,6 +187,8 @@ func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)
 	// 模型指纹（对话页「模型指纹」按钮读/写——七端点）
 	RegisterFingerprintRoutes(mux, d)
+	// 运行模式默认模式快速配置（对话页运行模式右键小窗「默认模式的快速配置」——写回默认模式条目）
+	mux.HandleFunc("POST /api/v1/llm-modes/edit", d.handleLlmModesEdit)
 }
 
 // writeJSON 写 JSON 响应——关闭 HTML 转义（中文直出）、去尾换行（同 C# JsonUtil.Serialize 紧凑形态）。

@@ -81,7 +81,9 @@ type Server struct {
 	effortSetter       func(value string) string
 	apiRoleToggler     func() string
 	// apiModeSetter 绑定会话级运行模式选定（{"modeId":"..."}；空串 = 清除选定）；nil = 不注册 /api/v1/api-mode。
-	apiModeSetter         func(modeID string) string
+	apiModeSetter func(modeID string) string
+	// apiModeCatSetter 绑定本猫运行模式调整（{"modeId":"...","model":"...","thinking":"..."} 全空 = 清除）；nil = 不注册 /api/v1/api-mode/cat。
+	apiModeCatSetter      func(modeID, model, thinking string) string
 	apiModelSetter        func(model string) string
 	injectProjectsBuilder func() string
 	injectProjectSetter   func(cat, project string, level *int) string
@@ -219,6 +221,11 @@ func (s *Server) BindAPIModel(fn func(model string) string) { s.apiModelSetter =
 
 // BindAPIMode 绑定会话级运行模式选定；nil = 不注册 /api/v1/api-mode。
 func (s *Server) BindAPIMode(fn func(modeID string) string) { s.apiModeSetter = fn }
+
+// BindAPIModeCat 绑定本猫运行模式调整写入（modeId + model + thinking）；nil = 不注册 /api/v1/api-mode/cat。
+func (s *Server) BindAPIModeCat(fn func(modeID, model, thinking string) string) {
+	s.apiModeCatSetter = fn
+}
 
 // BindInject 绑定项目挂载三件（projects / project / auto）；nil = 不注册。
 func (s *Server) BindInject(projects func() string, project func(cat, project string, level *int) string, autoGet func(cat string) string, autoSet func(cat string, on *bool) string) {

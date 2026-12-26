@@ -90,6 +90,10 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	reconcileViewOnLoad(views, messages)
 	sess := session.NewSession(catID, ctx, sessionStore, views)
 	sess.SetDisplayName(wiring.DisplayName)
+	// 本猫运行模式调整（cat.cfg runModeAdjust）——模型 / 思考 本猫级覆盖（新会话保持）
+	if cfg.RunModeAdjust != nil {
+		sess.SetCatRunModeAdjust(cfg.RunModeAdjust.ModeID, cfg.RunModeAdjust.Model, cfg.RunModeAdjust.Thinking)
+	}
 	// Token 用量流水（A388）——每请求一行落 <data>/tokennumber/<catKey>/<yyyyMMdd>.jsonl（统计面 A389 扫它）
 	sess.SetTokenUsageDir(func(key string) string {
 		return filepath.Join(dataRoot, "tokennumber", key)

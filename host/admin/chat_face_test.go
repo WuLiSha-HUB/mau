@@ -69,12 +69,15 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	sess := session.NewSession("", session.NewContext(), nil, nil)
 	sess.SetAPIRole(&testAPIRole{})
 
-	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
 	if payload["role"] != "主要" || payload["active"] != true || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("主要态不符 %+v", payload)
 	}
 	if payload["endpointName"] != "主站" || payload["model"] != "m-primary" || payload["thinking"] != "high" {
 		t.Fatalf("主要态生效面不符 %+v", payload)
+	}
+	if payload["catModel"] != "" || payload["catThinking"] != "" {
+		t.Fatalf("未调整时 catModel / catThinking 应为空 %+v", payload)
 	}
 	modes := payload["modes"].([]any)
 	if len(modes) != 2 {
@@ -82,22 +85,137 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	}
 
 	sess.ToggleAPIRole()
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
 	if payload["role"] != "备用" || payload["modeLabel"] != "备站：m-backup：max" {
 		t.Fatalf("备用态不符 %+v", payload)
 	}
 
 	// 会话级选定模式（覆盖默认 / 备用角色）
 	sess.SetRunModeOverride(defaultID)
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
 	if payload["override"] != defaultID || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("会话级选定态不符 %+v", payload)
 	}
 
 	// 池未绑定——字段为空串 / active=false（前端回落占位符）
-	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil, nil))
 	if payload["role"] != "主要" || payload["active"] != false || payload["modeLabel"] != "" {
 		t.Fatalf("空池态不符 %+v", payload)
+	}
+}
+
+// TestBuildAPIRoleJSONEndpoints 端点别名 → 测试绑定模型（运行模式模型下拉候选源）。
+func TestBuildAPIRoleJSONEndpoints(t *testing.T) {
+	modeStore, _, _ := newChatFaceModeStore(t)
+	apiStore, primaryID, _ := newChatFaceStore(t)
+	if !apiStore.SetModels(primaryID, []string{"m-primary", "m-extra"}) {
+		t.Fatalf("绑定模型失败")
+	}
+	sess := session.NewSession("", session.NewContext(), nil, nil)
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, apiStore))
+	endpoints := payload["endpoints"].([]any)
+	if len(endpoints) != 2 {
+		t.Fatalf("endpoints 应列 2 个端点：%+v", endpoints)
+	}
+	first := endpoints[0].(map[string]any)
+	if first["endpointName"] != "主站" {
+		t.Fatalf("端点别名不符：%+v", first)
+	}
+	models := first["models"].([]any)
+	if len(models) != 2 || models[0] != "m-primary" || models[1] != "m-extra" {
+		t.Fatalf("绑定模型清单不符：%+v", models)
+	}
+}
+
+// TestResolveActiveModeCatAdjust 本猫调整——只对同一 modeId 覆盖模型 / 思考（新会话保持）。
+func TestResolveActiveModeCatAdjust(t *testing.T) {
+	modeStore, defaultID, backupID := newChatFaceModeStore(t)
+	sess := session.NewSession("", session.NewContext(), nil, nil)
+	sess.SetAPIRole(&testAPIRole{})
+
+	// 对默认模式调整模型 + 思考
+	sess.SetCatRunModeAdjust(defaultID, "m-cat", "low")
+	got, ok := ResolveActiveMode(sess, modeStore)
+	if !ok || got.Model != "m-cat" || got.Thinking != "low" || got.EndpointName != "主站" || got.ModeID != defaultID {
+		t.Fatalf("本猫调整未生效：%+v ok=%v", got, ok)
+	}
+	if got.Label() != "主站：m-cat：low" {
+		t.Fatalf("标签应含本猫调整：%q", got.Label())
+	}
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	if payload["catModel"] != "m-cat" || payload["catThinking"] != "low" || payload["model"] != "m-cat" {
+		t.Fatalf("payload 本猫调整字段不符：%+v", payload)
+	}
+
+	// 切到备用模式——调整只对默认模式生效（备用模式不套用）
+	sess.ToggleAPIRole()
+	got, ok = ResolveActiveMode(sess, modeStore)
+	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
+		t.Fatalf("备用模式不应套用默认模式的本猫调整：%+v ok=%v", got, ok)
+	}
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	if payload["catModel"] != "" || payload["catThinking"] != "" {
+		t.Fatalf("备用模式 catModel / catThinking 应为空：%+v", payload)
+	}
+
+	// 清除调整
+	sess.SetCatRunModeAdjust("", "", "")
+	got, _ = ResolveActiveMode(sess, modeStore)
+	if got.Model != "m-backup" {
+		t.Fatalf("清除后应回落模式自身字段：%+v", got)
+	}
+}
+
+// TestSetCatRunModeAdjust 本猫调整写面——落 cat.cfg + Apply 回调 + 清除 + 校验。
+func TestSetCatRunModeAdjust(t *testing.T) {
+	dir := t.TempDir()
+	writeCatCfg(t, dir, "majordomo", "high")
+	modeStore, defaultID, _ := newChatFaceModeStore(t)
+	applied := ""
+	deps := &Deps{
+		DataRoot:     dir,
+		LlmModeStore: modeStore,
+		Apply: func(catKey string, cfg *config.CatCfg) {
+			if cfg.RunModeAdjust != nil {
+				applied = catKey + "=" + cfg.RunModeAdjust.ModeID + "/" + cfg.RunModeAdjust.Model + "/" + cfg.RunModeAdjust.Thinking
+			} else {
+				applied = catKey + "=nil"
+			}
+		},
+	}
+	payload := decodePayload(t, deps.SetCatRunModeAdjust("majordomo", defaultID, "m-cat", "low"))
+	if payload["ok"] != true || payload["model"] != "m-cat" || payload["thinking"] != "low" {
+		t.Fatalf("写入回执不符：%+v", payload)
+	}
+	if applied != "majordomo="+defaultID+"/m-cat/low" {
+		t.Fatalf("Apply 回调不符：%q", applied)
+	}
+	cfg, err := config.LoadCatCfg(filepath.Join(dir, "sessions", "majordomo", "cat.cfg"))
+	if err != nil || cfg.RunModeAdjust == nil || cfg.RunModeAdjust.Model != "m-cat" || cfg.RunModeAdjust.Thinking != "low" || cfg.RunModeAdjust.ModeID != defaultID {
+		t.Fatalf("cat.cfg 落盘不符：%+v err=%v", cfg, err)
+	}
+
+	// 非法：thinking 非法 / modeId 不存在
+	bad := decodePayload(t, deps.SetCatRunModeAdjust("majordomo", defaultID, "m-cat", "bogus"))
+	if bad["ok"] != false || !strings.Contains(bad["error"].(string), "thinking 非法") {
+		t.Fatalf("非法 thinking 应被拒：%+v", bad)
+	}
+	missing := decodePayload(t, deps.SetCatRunModeAdjust("majordomo", "33333333-3333-3333-3333-333333333333", "m", "high"))
+	if missing["ok"] != false || !strings.Contains(missing["error"].(string), "模式不存在") {
+		t.Fatalf("不存在的模式应被拒：%+v", missing)
+	}
+
+	// 清除（全空）
+	cleared := decodePayload(t, deps.SetCatRunModeAdjust("majordomo", "", "", ""))
+	if cleared["ok"] != true {
+		t.Fatalf("清除应成功：%+v", cleared)
+	}
+	if applied != "majordomo=nil" {
+		t.Fatalf("清除后 Apply 应为 nil：%q", applied)
+	}
+	cfg, _ = config.LoadCatCfg(filepath.Join(dir, "sessions", "majordomo", "cat.cfg"))
+	if cfg.RunModeAdjust != nil {
+		t.Fatalf("清除后 cat.cfg 应无 runModeAdjust：%+v", cfg.RunModeAdjust)
 	}
 }
 

@@ -6,9 +6,8 @@
 //   ② 弹层四视图——打开即读对应端点；同视图再点收起；异视图切并复用缓存
 //   ③ 条目展开——点条目头切全文（摘要 ↔ 全文）
 //   ④ 失败可见——端点报错 / 未响应在弹层内出声（不静默留白）
-//   ⑤ 运行模式标签——读端点渲染（运行模式:端点：模型：思考 + 备用态类）；左段点击切默认/备用；
-//     右段下拉在运行模式里选（会话级）
-//   ⑥ 思考强度标签——读端点渲染（本猫覆盖 / 跟随全局）；点击循环投递下一档后重读
+//   ⑤ 运行模式标签——标签只显模式本体（无「运行模式」前缀 / 无小三角）；左段点击切默认/备用；
+//     右键两栏小窗（上栏 当前使用的运行模式 · 本猫调整；下栏 默认模式的快速配置）
 //
 // 边界：只测对外行为（端点调用面 + DOM 可见结果），不测内部函数拆分。
 // ═══════════════════════════════════════════
@@ -28,8 +27,8 @@ beforeEach(() => {
     window.ctxMode = 'list';
     // 运行模式下拉状态——每个用例重置（api-role 载荷才是真源，用例内按需设）
     window.apiRoleState = { active: false, modeId: '', override: '', modes: [] };
-    if (typeof window.apiModesClose === 'function') {
-        window.apiModesClose();
+    if (typeof window.apiModePopClose === 'function') {
+        window.apiModePopClose();
     }
     const info = document.getElementById('chatInfo');
     if (info) {
@@ -209,20 +208,33 @@ describe('前文弹层——失败可见', () => {
     });
 });
 
-// ── ⑤ 端点角色标签 ───────────────────────────
+// ── ⑤ 运行模式标签（apirole.js —— 标签精简 + 右键两栏小窗） ───────────────────────────
 describe('运行模式标签（apirole.js）', () => {
     const MODE_DEFAULT = { modeId: 'm-default', endpointName: 'Rushiera', model: 'high', thinking: 'max', label: 'Rushiera：high：max', isDefault: true, isBackup: false };
     const MODE_BACKUP = { modeId: 'm-backup', endpointName: 'Rushiera', model: 'low', thinking: 'high', label: 'Rushiera：low：high', isDefault: false, isBackup: true };
+    const ROLE_PAYLOAD = {
+        role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label,
+        endpointName: 'Rushiera', model: 'high', thinking: 'max', override: '',
+        catModel: '', catThinking: '', modes: [MODE_DEFAULT, MODE_BACKUP],
+        endpoints: [{ endpointName: 'Rushiera', models: ['high', 'mid', 'low'] }]
+    };
 
-    it('读运行模式渲染标签（运行模式:端点：模型：思考），备用态加 backup 类', async () => {
-        const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '备用', active: true, modeId: MODE_BACKUP.modeId, modeLabel: MODE_BACKUP.label, endpointName: 'Rushiera', model: 'low', thinking: 'high', override: '', modes: [MODE_DEFAULT, MODE_BACKUP] }
-        });
+    it('读运行模式渲染标签——只显模式本体（无「运行模式」前缀 / 无小三角）', async () => {
+        const calls = mockEndpoints({ '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD) });
         window.apiRoleRefresh();
         await flushMicro();
         const node = document.getElementById('chatApiRole');
         expect(calls[0].url).toContain('/api/v1/api-role');
-        expect(node.querySelector('.apirole-main').textContent).toBe('运行模式:Rushiera：low：high');
+        expect(node.querySelector('.apirole-main').textContent).toBe('Rushiera：high：max');
+        expect(node.querySelector('.apirole-caret')).toBeNull();
+    });
+
+    it('备用态加 backup 类', async () => {
+        mockEndpoints({ '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD, { role: '备用', modeId: MODE_BACKUP.modeId, modeLabel: MODE_BACKUP.label, model: 'low', thinking: 'high' }) });
+        window.apiRoleRefresh();
+        await flushMicro();
+        const node = document.getElementById('chatApiRole');
+        expect(node.querySelector('.apirole-main').textContent).toBe('Rushiera：low：high');
         expect(node.className).toContain('backup');
     });
 
@@ -231,13 +243,13 @@ describe('运行模式标签（apirole.js）', () => {
         window.apiRoleRefresh();
         await flushMicro();
         const node = document.getElementById('chatApiRole');
-        expect(node.querySelector('.apirole-main').textContent).toBe('运行模式 —');
+        expect(node.querySelector('.apirole-main').textContent).toBe('—');
         expect(node.className).not.toContain('backup');
     });
 
     it('左段点击投递 toggle 后重读运行模式（真源在后端，不本地翻转）', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_BACKUP] },
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
             '/api/v1/api-role/toggle': { ok: true, role: '备用' }
         });
         document.getElementById('chatApiRole').querySelector('.apirole-main').click();
@@ -248,169 +260,130 @@ describe('运行模式标签（apirole.js）', () => {
         expect(calls.filter((c) => c.url.indexOf('/toggle') < 0).length).toBeGreaterThan(0);
     });
 
-    it('右段小三角展开运行模式下拉——清单来自 api-role 载荷，单选写入 api-mode', async () => {
+    it('右键弹出两栏小窗——上栏 当前使用的运行模式 / 下栏 默认模式的快速配置', async () => {
+        mockEndpoints({ '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD) });
+        window.apiRoleRefresh();
+        await flushMicro();
+        const node = document.getElementById('chatApiRole');
+        node.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
+        await flushMicro();
+        const pop = document.getElementById('apiModePop');
+        expect(pop).not.toBeNull();
+        expect(pop.style.display).toBe('flex');
+        expect(pop.textContent).toContain('当前使用的运行模式');
+        expect(pop.textContent).toContain('默认模式的快速配置');
+        expect(document.getElementById('apiPopMode')).not.toBeNull();
+        expect(document.getElementById('apiPopModel')).not.toBeNull();
+        expect(document.getElementById('apiPopThinking')).not.toBeNull();
+        expect(document.getElementById('apiPopDefEndpoint')).not.toBeNull();
+        expect(document.getElementById('apiPopDefModel')).not.toBeNull();
+        expect(document.getElementById('apiPopDefThinking')).not.toBeNull();
+        // 模型字段 = 端点绑定模型的模型下拉（不再手填）
+        const modelSel = document.getElementById('apiPopModel');
+        expect(modelSel.tagName).toBe('SELECT');
+        const values = Array.from(modelSel.options).map((o) => o.value);
+        expect(values).toEqual(['high', 'mid', 'low']);
+        window.apiModePopClose();
+    });
+
+    it('保存本猫调整——POST /api/v1/api-mode/cat（modeId + model + thinking）并重读', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_BACKUP] },
-            '/api/v1/api-mode': { ok: true, modeId: MODE_BACKUP.modeId }
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
+            '/api/v1/api-mode/cat': { ok: true, modeId: MODE_DEFAULT.modeId, model: 'mid', thinking: 'low' }
         });
         window.apiRoleRefresh();
         await flushMicro();
-        document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
         await flushMicro();
-        const panel = document.getElementById('apiModesPanel');
-        expect(panel).not.toBeNull();
-        expect(panel.style.display).toBe('block');
-        const radios = panel.querySelectorAll('input[type=radio]');
-        expect(radios.length).toBe(2);
-        expect(radios[0].checked).toBe(true);
-        // 选第二个模式 → 投递会话级选定（modeId）
-        radios[1].checked = true;
-        radios[1].dispatchEvent(new Event('change'));
+        document.getElementById('apiPopModel').value = 'mid';
+        document.getElementById('apiPopThinking').value = 'low';
+        const pop = document.getElementById('apiModePop');
+        const saveBtn = Array.from(pop.querySelectorAll('button')).find((b) => b.textContent === '保存本猫调整');
+        saveBtn.click();
         await flushMicro();
-        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0);
+        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/api-mode/cat') >= 0);
         expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body).modeId).toBe(MODE_BACKUP.modeId);
-        window.apiModesClose();
+        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: MODE_DEFAULT.modeId, model: 'mid', thinking: 'low' });
+        window.apiModePopClose();
     });
 
-    it('下拉逐项——点中间项投递该项（不落到清单末项）', async () => {
-        const MODE_MID = { modeId: 'm-mid', endpointName: 'Rushiera', model: 'mid', thinking: 'high', label: 'Rushiera：mid：high', isDefault: false, isBackup: false };
+    it('清除本猫调整——POST /api/v1/api-mode/cat 全空（回到跟随模式自身字段）', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_MID, MODE_BACKUP] },
-            '/api/v1/api-mode': { ok: true, modeId: MODE_MID.modeId }
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
+            '/api/v1/api-mode/cat': { ok: true }
         });
         window.apiRoleRefresh();
         await flushMicro();
-        document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
         await flushMicro();
-        const radios = document.getElementById('apiModesPanel').querySelectorAll('input[type=radio]');
-        expect(radios.length).toBe(3);
-        radios[1].checked = true;
-        radios[1].dispatchEvent(new Event('change'));
+        const pop = document.getElementById('apiModePop');
+        const clearBtn = Array.from(pop.querySelectorAll('button')).find((b) => b.textContent === '清除本猫调整');
+        clearBtn.click();
         await flushMicro();
-        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0);
+        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/api-mode/cat') >= 0);
         expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body).modeId).toBe(MODE_MID.modeId);
-        window.apiModesClose();
+        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: '', model: '', thinking: '' });
+        window.apiModePopClose();
     });
 
-    it('运行模式清单为空——下拉内出声（不静默空列表）', async () => {
+    it('下栏保存默认模式——POST /api/v1/llm-modes/edit（modeId + 端点别名 + 模型 + 思考）', async () => {
+        const calls = mockEndpoints({
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
+            '/api/v1/llm-modes/edit': { ok: true, modeId: MODE_DEFAULT.modeId }
+        });
+        window.apiRoleRefresh();
+        await flushMicro();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
+        await flushMicro();
+        const pop = document.getElementById('apiModePop');
+        document.getElementById('apiPopDefModel').value = 'low';
+        document.getElementById('apiPopDefThinking').value = 'low';
+        const saveBtn = Array.from(pop.querySelectorAll('button')).find((b) => b.textContent === '保存默认模式');
+        saveBtn.click();
+        await flushMicro();
+        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(posts.length).toBe(1);
+        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: MODE_DEFAULT.modeId, endpointName: 'Rushiera', model: 'low', thinking: 'low' });
+        window.apiModePopClose();
+    });
+
+    it('上栏运行模式下拉改选——POST /api/v1/api-mode（会话级选定）', async () => {
+        const calls = mockEndpoints({
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
+            '/api/v1/api-mode': { ok: true, modeId: 'm-backup' }
+        });
+        window.apiRoleRefresh();
+        await flushMicro();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
+        await flushMicro();
+        const sel = document.getElementById('apiPopMode');
+        expect(sel.value).toBe(MODE_DEFAULT.modeId);
+        sel.value = 'm-backup';
+        sel.dispatchEvent(new Event('change'));
+        await flushMicro();
+        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/api-mode') >= 0 && String(c.url).indexOf('/cat') < 0);
+        expect(posts.length).toBe(1);
+        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: 'm-backup' });
+        window.apiModePopClose();
+    });
+
+    it('未配置默认模式——下栏出声（不静默空列表）', async () => {
         mockEndpoints({
-            '/api/v1/api-role': { role: '主要', active: false, override: '', modes: [] }
+            '/api/v1/api-role': { role: '主要', active: false, override: '', modes: [], endpoints: [] }
         });
         window.apiRoleRefresh();
         await flushMicro();
-        document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
         await flushMicro();
-        const panel = document.getElementById('apiModesPanel');
-        expect(panel.textContent).toContain('未配置运行模式');
-        window.apiModesClose();
+        const pop = document.getElementById('apiModePop');
+        expect(pop.textContent).toContain('未配置默认运行模式');
+        window.apiModePopClose();
     });
 
     it('读取失败回落占位并出声（不显示假值）', async () => {
         globalThis.fetch = async () => { throw new Error('端点不可达'); };
         window.apiRoleRefresh();
         await flushMicro();
-        expect(document.getElementById('chatApiRole').querySelector('.apirole-main').textContent).toBe('运行模式 —');
-    });
-});
-
-// ── ⑥ 思考强度标签 ───────────────────────────
-describe('思考强度标签（effort.js）', () => {
-    it('读端点渲染——本猫覆盖态加 override 类', async () => {
-        mockEndpoints({ '/api/v1/effort': { effort: 'max', global: 'low' } });
-        window.effortRefresh();
-        await flushMicro();
-        const node = document.getElementById('chatEffort');
-        expect(node.textContent).toBe('思考 max');
-        expect(node.className).toContain('override');
-    });
-
-    it('覆盖档恰等于全局值——标签标注「· 跟随全局」（等效标注，非一档）', async () => {
-        mockEndpoints({ '/api/v1/effort': { effort: 'low', global: 'low' } });
-        window.effortRefresh();
-        await flushMicro();
-        expect(document.getElementById('chatEffort').textContent).toBe('思考 low · 跟随全局');
-    });
-
-    it('空覆盖——显示跟随全局并带全局值（无 override 类）', async () => {
-        mockEndpoints({ '/api/v1/effort': { effort: '', global: 'low' } });
-        window.effortRefresh();
-        await flushMicro();
-        const node = document.getElementById('chatEffort');
-        expect(node.textContent).toBe('思考 跟随全局(low)');
-        expect(node.className).not.toContain('override');
-    });
-
-    it('点击循环——读真源取下一档后投递（不本地翻转）+ 写后重读', async () => {
-        const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            if (opt && opt.method === 'POST') {
-                return { json: async () => ({ ok: true, effort: JSON.parse(opt.body).value }) };
-            }
-            return { json: async () => ({ effort: 'low', global: 'high' }) };
-        };
-        document.getElementById('chatEffort').click();
-        await flushMicro();
-        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST');
-        expect(posts.length).toBe(1);
-        expect(posts[0].url).toContain('/api/v1/effort');
-        // 三档纯轮换 low → high → max（跟随全局不占一站）
-        expect(JSON.parse(posts[0].opt.body).value).toBe('high');
-        // 写后重读真源（GET 至少一次）
-        expect(calls.filter((c) => !c.opt || c.opt.method !== 'POST').length).toBeGreaterThan(0);
-    });
-
-    it('纯三档轮换——覆盖档恰等于全局值时下一档仍是 high（不插入跟随态）', async () => {
-        const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            if (opt && opt.method === 'POST') {
-                return { json: async () => ({ ok: true, effort: JSON.parse(opt.body).value }) };
-            }
-            return { json: async () => ({ effort: 'low', global: 'low' }) };
-        };
-        document.getElementById('chatEffort').click();
-        await flushMicro();
-        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST');
-        expect(JSON.parse(posts[0].opt.body).value).toBe('high');
-    });
-
-    it('纯三档轮换——max 后回到 low（成环不卡）', async () => {
-        const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            if (opt && opt.method === 'POST') {
-                return { json: async () => ({ ok: true, effort: JSON.parse(opt.body).value }) };
-            }
-            return { json: async () => ({ effort: 'max', global: 'low' }) };
-        };
-        document.getElementById('chatEffort').click();
-        await flushMicro();
-        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST');
-        expect(JSON.parse(posts[0].opt.body).value).toBe('low');
-    });
-
-    it('跟随全局态——点击从 low 起步（纯三档序首档）', async () => {
-        const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            if (opt && opt.method === 'POST') {
-                return { json: async () => ({ ok: true, effort: JSON.parse(opt.body).value }) };
-            }
-            return { json: async () => ({ effort: '', global: 'low' }) };
-        };
-        document.getElementById('chatEffort').click();
-        await flushMicro();
-        const posts = calls.filter((c) => c.opt && c.opt.method === 'POST');
-        expect(JSON.parse(posts[0].opt.body).value).toBe('low');
-    });
-
-    it('读取失败回落占位（不显示假值）', async () => {
-        globalThis.fetch = async () => { throw new Error('端点不可达'); };
-        window.effortRefresh();
-        await flushMicro();
-        expect(document.getElementById('chatEffort').textContent).toBe('思考 —');
+        expect(document.getElementById('chatApiRole').querySelector('.apirole-main').textContent).toBe('—');
     });
 });

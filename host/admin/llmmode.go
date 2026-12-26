@@ -128,10 +128,39 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 }
 
 // handleLlmModesPost 服务 POST /api/v1/llm-modes——新增模式。
+//
+// 空提交（endpointName / model 皆空）= 复制默认模式（三字段与默认模式一模一样）。
 func (d *Deps) handleLlmModesPost(w http.ResponseWriter, r *http.Request) {
 	fields, ok := readBodyFields(r)
 	if !ok {
 		writeErr(w, "body 非 JSON")
+		return
+	}
+	rawEndpoint := strings.TrimSpace(fieldString(fields, "endpointName"))
+	rawModel := strings.TrimSpace(fieldString(fields, "model"))
+	if rawEndpoint == "" && rawModel == "" {
+		if d.LlmModeStore == nil {
+			writeErr(w, "模式池未绑定")
+			return
+		}
+		def, hasDefault := d.LlmModeStore.ResolveDefault()
+		if !hasDefault {
+			writeErr(w, "运行模式池为空——无可复制的默认模式")
+			return
+		}
+		cfg := config.LlmModeConfig{
+			SchemaVersion: 1,
+			ModeID:        newGUID(),
+			EndpointName:  def.EndpointName,
+			Model:         def.Model,
+			Thinking:      def.Thinking,
+		}
+		if err := d.LlmModeStore.Save(cfg); err != nil {
+			writeErr(w, err.Error())
+			return
+		}
+		d.log(1, "运行模式新增（复制默认模式）："+cfg.Label()+"（"+cfg.ModeID+"）")
+		writeJSON(w, llmModeSaveResponse{OK: true, ModeID: cfg.ModeID})
 		return
 	}
 	cfg, errMsg := d.parseModeFields(fields)

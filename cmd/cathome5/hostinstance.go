@@ -179,11 +179,16 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			)
 		}
 		modeStore := (*config.LlmModeStore)(nil)
+		var llmStore *config.LlmAPIStore
 		if deps.Admin != nil {
 			modeStore = deps.Admin.LlmModeStore
+			llmStore = deps.Admin.LLMStore
+		}
+		if llmStore == nil && wiring != nil {
+			llmStore = wiring.LLMStore
 		}
 		srv.BindAPIRole(func() string {
-			return admin.BuildAPIRoleJSON(sess, modeStore)
+			return admin.BuildAPIRoleJSON(sess, modeStore, llmStore)
 		})
 		srv.BindAPIRoleToggle(func() string {
 			role := sess.ToggleAPIRole()
@@ -193,6 +198,12 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			value := sess.SetRunModeOverride(modeID)
 			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
 		})
+		if deps.Admin != nil {
+			srv.BindAPIModeCat(func(modeID, model, thinking string) string {
+				// 本猫运行模式调整（模型 / 思考覆盖；落 cat.cfg，新会话保持）
+				return deps.Admin.SetCatRunModeAdjust(inst.id, modeID, model, thinking)
+			})
+		}
 		if wiring != nil && wiring.LLMStore != nil {
 			store := wiring.LLMStore
 			srv.BindAPIModels(func() string {

@@ -70,10 +70,23 @@ type CatCfg struct {
 	// ToolPack 工具包（空 = mau 模式——当前默认工具面；非空 = 厂商工具包 id，见 host/toolpack）。
 	// 写面 GET/POST /api/v1/toolpack；新会话生效（toolNames 同口径）。
 	ToolPack string `json:"toolPack,omitempty"`
+	// RunModeAdjust 本猫运行模式调整——当前使用的运行模式的 模型 / 思考 本猫级覆盖（新会话保持）。
+	// 只对同一 modeId 的模式生效（模型名按端点——不跨模式套用）；nil = 未调整。
+	RunModeAdjust *RunModeAdjust `json:"runModeAdjust,omitempty"`
 	// Running 运行态（读容忍，写面排除）
 	Running bool `json:"running,omitempty"`
 	// Port 监听端口（读容忍，写面排除；0 = 静默态）
 	Port int `json:"port,omitempty"`
+}
+
+// RunModeAdjust 本猫运行模式调整——针对某条模式的 模型 / 思考 本猫覆盖（落 cat.cfg，新会话保持）。
+type RunModeAdjust struct {
+	// ModeID 调整针对的运行模式身份
+	ModeID string `json:"modeId"`
+	// Model 本猫模型（空 = 跟随模式的模型）
+	Model string `json:"model,omitempty"`
+	// Thinking 本猫思考（空 = 跟随模式的思考；low / high / max）
+	Thinking string `json:"thinking,omitempty"`
 }
 
 // LoadCatCfg 读取每猫配置；文件缺失或 JSON 损坏返回错误。

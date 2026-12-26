@@ -146,6 +146,26 @@ func TestRebuildDisplayNameKeep(t *testing.T) {
 	}
 }
 
+// TestCatRunModeAdjustPersistsAcrossRebuild 本猫运行模式调整（cat.cfg 持久）——新会话重建不重置（与会话级选定相反）。
+func TestCatRunModeAdjustPersistsAcrossRebuild(t *testing.T) {
+	dir := withSessionDirs(t)
+	s := newTestSessionInSessions(t, dir, "cat-catadjust")
+	s.SetAPIRole(&fakeAPIRole{})
+	s.SetCatRunModeAdjust("mode-9", "m-cat", "low")
+	if id, model, thinking := s.CatRunModeAdjust(); id != "mode-9" || model != "m-cat" || thinking != "low" {
+		t.Fatalf("本猫调整未生效: %q %q %q", id, model, thinking)
+	}
+	s.Rebuild(SessionNewOptions{DisplayName: "猫戊", SystemPrompt: "SYS"})
+	if id, model, thinking := s.CatRunModeAdjust(); id != "mode-9" || model != "m-cat" || thinking != "low" {
+		t.Fatalf("本猫调整应新会话保持（不随 Rebuild 重置）: %q %q %q", id, model, thinking)
+	}
+	// 清除
+	s.SetCatRunModeAdjust("", "", "")
+	if id, model, thinking := s.CatRunModeAdjust(); id != "" || model != "" || thinking != "" {
+		t.Fatalf("清除后应为空: %q %q %q", id, model, thinking)
+	}
+}
+
 // TestRunModeOverrideReset 会话级运行模式选定——切换默认/备用即清；新会话重建重置。
 func TestRunModeOverrideReset(t *testing.T) {
 	dir := withSessionDirs(t)

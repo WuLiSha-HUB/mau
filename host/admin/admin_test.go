@@ -364,6 +364,59 @@ func TestLlmApisCRUDFlow(t *testing.T) {
 	}
 }
 
+// TestLlmApisDefaultNameAndEditPreserve 空名新建落默认端点别名；编辑缺省字段保留原类型 / 模型 / 绑定。
+func TestLlmApisDefaultNameAndEditPreserve(t *testing.T) {
+	deps, _ := newTestDeps(t)
+	rec := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"displayName":"甲","apiType":"dsf4.1","endpoint":"https://a.example.com/v1","defaultModel":"m1"}`)
+	var created struct {
+		OK          bool   `json:"ok"`
+		APIConfigID string `json:"apiConfigId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("解析新建回执失败：%v", err)
+	}
+	if !created.OK || created.APIConfigID == "" {
+		t.Fatalf("新建失败：%s", rec.Body.String())
+	}
+	if !deps.LLMStore.SetModels(created.APIConfigID, []string{"m1", "m2"}) {
+		t.Fatal("绑定模型失败")
+	}
+	// 编辑不传 apiType / defaultModel / models → 三者均保留原值
+	edit := do(t, deps, http.MethodPost, "/api/v1/llm-apis/edit", `{"apiConfigId":"`+created.APIConfigID+`","displayName":"甲改","endpoint":"https://a2.example.com/v1"}`)
+	if !strings.Contains(edit.Body.String(), `"ok":true`) {
+		t.Fatalf("编辑失败：%s", edit.Body.String())
+	}
+	cfg, ok := deps.LLMStore.TryGet(created.APIConfigID)
+	if !ok || cfg.DisplayName != "甲改" || cfg.APIType != "dsf4.1" || cfg.DefaultModel != "m1" {
+		t.Fatalf("编辑缺省字段应保留原值：%+v", cfg)
+	}
+	if len(cfg.Models) != 2 || cfg.Models[0] != "m1" || cfg.Models[1] != "m2" {
+		t.Fatalf("编辑应保留模型绑定：%+v", cfg.Models)
+	}
+
+	// 空名新建 → 默认端点；第二条 → 默认端点(1)
+	r1 := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"endpoint":"https://b.example.com/v1"}`)
+	if !strings.Contains(r1.Body.String(), `"ok":true`) {
+		t.Fatalf("空名新建失败：%s", r1.Body.String())
+	}
+	if _, ok := deps.LLMStore.FindByDisplayName("默认端点"); !ok {
+		t.Fatal("空名新建应落默认端点")
+	}
+	r2 := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"endpoint":"https://c.example.com/v1"}`)
+	if !strings.Contains(r2.Body.String(), `"ok":true`) {
+		t.Fatalf("第二条空名新建失败：%s", r2.Body.String())
+	}
+	if _, ok := deps.LLMStore.FindByDisplayName("默认端点(1)"); !ok {
+		t.Fatal("第二条空名应落默认端点(1)")
+	}
+
+	// 列表带出绑定模型（运行模式模型下拉候选源）
+	list := do(t, deps, http.MethodGet, "/api/v1/llm-apis", "")
+	if !strings.Contains(list.Body.String(), `"models":["m1","m2"]`) {
+		t.Fatalf("列表应带 models：%s", list.Body.String())
+	}
+}
+
 // TestCatDefaultGetKeyOrder 默认模板读面字段序（对齐 C# HandleCatDefaultGet）。
 func TestCatDefaultGetKeyOrder(t *testing.T) {
 	deps, _ := newTestDeps(t)

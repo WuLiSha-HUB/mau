@@ -28,6 +28,8 @@ type LlmAPIConfig struct {
 	Endpoint string `json:"endpoint"`
 	// DefaultModel 默认模型名
 	DefaultModel string `json:"defaultModel"`
+	// Models 测试绑定的模型清单——测试报告返回的模型 id（运行模式模型下拉候选源）；空 = 未绑定
+	Models []string `json:"models,omitempty"`
 	// IsDefault 默认端点标记（唯一）
 	IsDefault bool `json:"isDefault"`
 	// IsBackup 备用端点标记（唯一；与默认互斥）
@@ -97,12 +99,16 @@ func parseLlmAPIConfigs(raw []byte) ([]LlmAPIConfig, error) {
 	return list, nil
 }
 
-// normalizeLlmAPIConfig 归一文本字段并校验必填项（身份 / 名称 / 类型 / 端点 / 模型 / 绝对 URL）。
+// normalizeLlmAPIConfig 归一文本字段并校验必填项（身份 / 名称 / 端点 / 绝对 URL）。
+//
+// apiType / defaultModel 不再是必填（运行模式接管模型与思考——端点池只管端点与别名）；
+// 旧数据里的值照原样保留（读面不丢）。
 func normalizeLlmAPIConfig(cfg *LlmAPIConfig) error {
 	cfg.DisplayName = strings.TrimSpace(cfg.DisplayName)
 	cfg.APIType = strings.ToLower(strings.TrimSpace(cfg.APIType))
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
 	cfg.DefaultModel = strings.TrimSpace(cfg.DefaultModel)
+	cfg.Models = normalizeModelNames(cfg.Models)
 	if cfg.SchemaVersion != 1 {
 		return errors.New("schemaVersion 必须为 1")
 	}
@@ -111,14 +117,35 @@ func normalizeLlmAPIConfig(cfg *LlmAPIConfig) error {
 		return errors.New("apiConfigId 非法")
 	}
 	cfg.APIConfigID = id
-	if cfg.DisplayName == "" || cfg.APIType == "" || cfg.Endpoint == "" || cfg.DefaultModel == "" {
-		return errors.New("displayName / apiType / endpoint / defaultModel 均不可为空")
+	if cfg.DisplayName == "" || cfg.Endpoint == "" {
+		return errors.New("displayName / endpoint 不可为空")
 	}
 	parsed, err := url.Parse(cfg.Endpoint)
 	if err != nil || !parsed.IsAbs() || parsed.Host == "" {
 		return errors.New("endpoint 非法（须为绝对 URL）")
 	}
 	return nil
+}
+
+// normalizeModelNames 模型清单归一——去空白、去空项、去重保序（测试绑定写面与读面同口径）。
+func normalizeModelNames(models []string) []string {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(models))
+	seen := make(map[string]bool, len(models))
+	for _, name := range models {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // Configs 返回配置副本（身份序）。
@@ -165,6 +192,25 @@ func (s *LlmAPIStore) FindByDisplayName(name string) (LlmAPIConfig, bool) {
 	return LlmAPIConfig{}, false
 }
 
+// SetModels 绑定端点测试返回的模型清单（运行模式模型下拉候选源）；未命中返回 false。
+// 传空 / 全空项 = 清空绑定（写面与读面同经 normalizeModelNames）。
+func (s *LlmAPIStore) SetModels(id string, models []string) bool {
+	if s == nil {
+		return false
+	}
+	target := ParseGUID(id)
+	if target == "" {
+		return false
+	}
+	for i := range s.configs {
+		if s.configs[i].APIConfigID == target {
+			s.configs[i].Models = normalizeModelNames(models)
+			return s.saveConfigs() == nil
+		}
+	}
+	return false
+}
+
 // ResolveDefault 解析默认端点——IsDefault 标记条目；无默认返回 false（不做首条回落——C# 同判据）。
 func (s *LlmAPIStore) ResolveDefault() (LlmAPIConfig, bool) {
 	if s == nil {
@@ -207,6 +253,10 @@ func (s *LlmAPIStore) Save(cfg LlmAPIConfig, apiKey string) error {
 		if s.configs[i].APIConfigID == cfg.APIConfigID {
 			cfg.IsDefault = s.configs[i].IsDefault
 			cfg.IsBackup = s.configs[i].IsBackup
+			// 模型绑定清单未给出 = 保留原绑定（清空走 SetModels）
+			if cfg.Models == nil {
+				cfg.Models = s.configs[i].Models
+			}
 			s.configs[i] = cfg
 			replaced = true
 			break

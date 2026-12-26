@@ -115,6 +115,32 @@ func TestAPIModePostBody(t *testing.T) {
 	}
 }
 
+// TestAPIModeCatPostBody 本猫运行模式调整写面（/api/v1/api-mode/cat）——setter 收三字段；未绑定不挂载。
+func TestAPIModeCatPostBody(t *testing.T) {
+	server := New(Options{})
+	server.BindAPIModeCat(func(modeID, model, thinking string) string {
+		return `{"ok":true,"modeId":` + JSONQuote(modeID) + `,"model":` + JSONQuote(model) + `,"thinking":` + JSONQuote(thinking) + `}`
+	})
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-mode/cat", strings.NewReader(`{"modeId":"m-1","model":"deepseek-v4-flash","thinking":"low"}`)))
+	body := recorder.Body.String()
+	if !strings.Contains(body, `"modeId":"m-1"`) || !strings.Contains(body, `"model":"deepseek-v4-flash"`) || !strings.Contains(body, `"thinking":"low"`) {
+		t.Fatalf("本猫调整回执不符：%s", body)
+	}
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-mode/cat", strings.NewReader("bad")))
+	if !strings.Contains(recorder.Body.String(), "body 非 JSON") {
+		t.Fatalf("非法 body 回执不符：%s", recorder.Body.String())
+	}
+	// 未绑定时不挂载
+	plain := New(Options{})
+	recorder = httptest.NewRecorder()
+	plain.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-mode/cat", strings.NewReader(`{"modeId":""}`)))
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("未绑定时应 404，实际 %d", recorder.Code)
+	}
+}
+
 // TestInjectProjectPostBody 项目挂载写面——非法 body 回执键 = reason。
 func TestInjectProjectPostBody(t *testing.T) {
 	server := New(Options{})

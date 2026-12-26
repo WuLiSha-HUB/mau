@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"cathome5/host/config"
 )
@@ -20,6 +21,8 @@ type llmAPIItem struct {
 	Endpoint string `json:"endpoint"`
 	// DefaultModel 默认模型
 	DefaultModel string `json:"defaultModel"`
+	// Models 测试绑定的模型清单（运行模式模型下拉候选源；空 = 未绑定）
+	Models []string `json:"models,omitempty"`
 	// IsDefault 默认标记
 	IsDefault bool `json:"isDefault"`
 	// IsBackup 备用标记
@@ -62,6 +65,7 @@ func (d *Deps) handleLlmApisGet(w http.ResponseWriter, r *http.Request) {
 				APIType:      cfg.APIType,
 				Endpoint:     cfg.Endpoint,
 				DefaultModel: cfg.DefaultModel,
+				Models:       cfg.Models,
 				IsDefault:    cfg.IsDefault,
 				IsBackup:     cfg.IsBackup,
 				APIKey:       shown,
@@ -72,22 +76,42 @@ func (d *Deps) handleLlmApisGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, llmAPIListResponse{Version: 1, Items: items})
 }
 
+// defaultLlmAPINameBase 默认端点别名基名——空名新建时使用（占用时依次 默认端点(1) …）。
+const defaultLlmAPINameBase = "默认端点"
+
+// nextDefaultAPIName 下一个可用的默认端点别名——空名新建的灰字默认名（池内未占用即基名）。
+func nextDefaultAPIName(store *config.LlmAPIStore) string {
+	used := map[string]bool{}
+	if store != nil {
+		for _, cfg := range store.Configs() {
+			used[cfg.DisplayName] = true
+		}
+	}
+	if !used[defaultLlmAPINameBase] {
+		return defaultLlmAPINameBase
+	}
+	for i := 1; ; i++ {
+		name := defaultLlmAPINameBase + "(" + fmt.Sprintf("%d", i) + ")"
+		if !used[name] {
+			return name
+		}
+	}
+}
+
 // handleLlmApisPost 服务 POST /api/v1/llm-apis——新建配置。
+//
+// 端点别名（displayName）可不填 = 用默认名新建；类型 / 模型不再是必填（运行模式接管）。
 func (d *Deps) handleLlmApisPost(w http.ResponseWriter, r *http.Request) {
 	fields, ok := readBodyFields(r)
 	if !ok {
 		writeErr(w, "body 非 JSON")
 		return
 	}
-	displayName := fieldString(fields, "displayName")
-	apiType := fieldString(fields, "apiType")
-	endpoint := fieldString(fields, "endpoint")
-	defaultModel := fieldString(fields, "defaultModel")
+	displayName := strings.TrimSpace(fieldString(fields, "displayName"))
+	apiType := strings.TrimSpace(fieldString(fields, "apiType"))
+	endpoint := strings.TrimSpace(fieldString(fields, "endpoint"))
+	defaultModel := strings.TrimSpace(fieldString(fields, "defaultModel"))
 	apiKey := fieldString(fields, "apiKey")
-	if displayName == "" {
-		writeErr(w, "displayName 为空")
-		return
-	}
 	if endpoint == "" {
 		writeErr(w, "endpoint 为空")
 		return
@@ -95,6 +119,9 @@ func (d *Deps) handleLlmApisPost(w http.ResponseWriter, r *http.Request) {
 	if d.LLMStore == nil {
 		writeErr(w, "配置池未绑定")
 		return
+	}
+	if displayName == "" {
+		displayName = nextDefaultAPIName(d.LLMStore)
 	}
 	if apiType == "" {
 		apiType = "deepseek"
@@ -116,6 +143,8 @@ func (d *Deps) handleLlmApisPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLlmApisEdit 服务 POST /api/v1/llm-apis/edit——编辑配置（apiKey 空 = 保留原 key）。
+//
+// 字段级：apiType / defaultModel 未出现在请求体 = 保留原值（配置页已不填这两项）；Models 同样保留原绑定。
 func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 	fields, ok := readBodyFields(r)
 	if !ok {
@@ -123,10 +152,8 @@ func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiConfigID := fieldString(fields, "apiConfigId")
-	displayName := fieldString(fields, "displayName")
-	apiType := fieldString(fields, "apiType")
-	endpoint := fieldString(fields, "endpoint")
-	defaultModel := fieldString(fields, "defaultModel")
+	displayName := strings.TrimSpace(fieldString(fields, "displayName"))
+	endpoint := strings.TrimSpace(fieldString(fields, "endpoint"))
 	apiKey := fieldString(fields, "apiKey")
 	parsed := config.ParseGUID(apiConfigID)
 	if parsed == "" || config.IsZeroGUID(parsed) {
@@ -144,6 +171,18 @@ func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 	if d.LLMStore == nil {
 		writeErr(w, "配置池未绑定")
 		return
+	}
+	apiType := ""
+	defaultModel := ""
+	if existing, exists := d.LLMStore.TryGet(parsed); exists {
+		apiType = existing.APIType
+		defaultModel = existing.DefaultModel
+	}
+	if _, present := fields["apiType"]; present {
+		apiType = strings.TrimSpace(fieldString(fields, "apiType"))
+	}
+	if _, present := fields["defaultModel"]; present {
+		defaultModel = strings.TrimSpace(fieldString(fields, "defaultModel"))
 	}
 	cfg := config.LlmAPIConfig{
 		SchemaVersion: 1,

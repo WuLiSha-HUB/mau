@@ -203,6 +203,22 @@ func (s *Server) handleAPIModePost(w http.ResponseWriter, r *http.Request) {
 	writeText(w, s.apiModeSetter(modeID))
 }
 
+// handleAPIModeCatPost 服务 POST /api/v1/api-mode/cat——body {"modeId":"…","model":"…","thinking":"…"}。
+//
+// 本猫运行模式调整（右键小窗「本猫调整」）：model / thinking 全空 = 清除调整；落 cat.cfg。
+func (s *Server) handleAPIModeCatPost(w http.ResponseWriter, r *http.Request) {
+	if s.apiModeCatSetter == nil {
+		http.NotFound(w, r)
+		return
+	}
+	fields, ok := readBodyFields(r)
+	if !ok {
+		writeText(w, `{"ok":false,"error":"body 非 JSON"}`)
+		return
+	}
+	writeText(w, s.apiModeCatSetter(fieldString(fields, "modeId"), fieldString(fields, "model"), fieldString(fields, "thinking")))
+}
+
 // handleInjectProjects 服务 GET /api/v1/inject/projects——候选项目清单。
 func (s *Server) handleInjectProjects(w http.ResponseWriter, r *http.Request) {
 	if s.injectProjectsBuilder == nil {
