@@ -148,6 +148,27 @@ function buildModeMountField(current) {
     return sel;
 }
 
+// 行内项目挂载范围字段——无 / project / L2Job / 完整（挂载项目时带哪些项目面；与 L3挂载正交）
+function buildProjectMountField(current) {
+    var sel = document.createElement('select');
+    sel.style.width = '100%';
+    var opts = [
+        ['none', '无：不带档案与Job'],
+        ['project', 'project：仅Project档案'],
+        ['l2job', 'L2Job：仅Job三件'],
+        ['full', '完整：档案+Job']
+    ];
+    var value = current || 'full';
+    for (var i = 0; i < opts.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = opts[i][0];
+        opt.textContent = opts[i][1];
+        if (opts[i][0] === value) { opt.selected = true; }
+        sel.appendChild(opt);
+    }
+    return sel;
+}
+
 // 前文方案池（基础挂载）——运行模式「基础挂载」下拉数据源（GET /api/v1/inject-profiles）
 var injectProfiles = [];
 
@@ -432,7 +453,8 @@ function renderModeRow(mode) {
         model: mode.model || '',
         thinking: mode.thinking || 'high',
         mountLevel: mode.mountLevel || 0,
-        baseMountId: mode.baseMountId || ''
+        baseMountId: mode.baseMountId || '',
+        projectMount: mode.projectMount || 'full'
     };
 
     var tdDefault = document.createElement('td');
@@ -506,6 +528,11 @@ function renderModeRow(mode) {
     tdBaseMount.appendChild(selBaseMount);
     tr.appendChild(tdBaseMount);
 
+    var tdProjectMount = document.createElement('td');
+    var selProjectMount = buildProjectMountField(orig.projectMount);
+    tdProjectMount.appendChild(selProjectMount);
+    tr.appendChild(tdProjectMount);
+
     var tdMount = document.createElement('td');
     var selMount = buildModeMountField(orig.mountLevel);
     tdMount.appendChild(selMount);
@@ -524,7 +551,8 @@ function renderModeRow(mode) {
             model: inpModel.value.trim(),
             thinking: selThinking.value,
             mountLevel: parseInt(selMount.value, 10) || 0,
-            baseMountId: selBaseMount.value
+            baseMountId: selBaseMount.value,
+            projectMount: selProjectMount.value
         }, orig, label);
     };
     wireInlineEdit(selEndpoint, orig.endpointName, function () { sendEdit('端点名称'); });
@@ -537,6 +565,10 @@ function renderModeRow(mode) {
     selBaseMount.addEventListener('change', function () {
         if (selBaseMount.value === orig.baseMountId) { return; }
         sendEdit('基础挂载');
+    });
+    selProjectMount.addEventListener('change', function () {
+        if (selProjectMount.value === orig.projectMount) { return; }
+        sendEdit('项目挂载');
     });
 
     var tdOp = document.createElement('td');
@@ -580,7 +612,8 @@ function submitModeEdit(mode, next, orig, label) {
             model: next.model,
             thinking: next.thinking,
             mountLevel: (typeof next.mountLevel === 'number') ? next.mountLevel : (orig.mountLevel || 0),
-            baseMountId: (typeof next.baseMountId === 'string') ? next.baseMountId : (orig.baseMountId || '')
+            baseMountId: (typeof next.baseMountId === 'string') ? next.baseMountId : (orig.baseMountId || ''),
+            projectMount: (typeof next.projectMount === 'string') ? next.projectMount : (orig.projectMount || 'full')
         })
     })
         .then(function (r) { return r.json(); })
@@ -600,7 +633,8 @@ function modeSubmit() {
         model: document.getElementById('modeNewModel').value.trim(),
         thinking: document.getElementById('modeNewThinking').value,
         mountLevel: parseInt(document.getElementById('modeNewMountLevel').value, 10) || 0,
-        baseMountId: document.getElementById('modeNewBaseMount') ? document.getElementById('modeNewBaseMount').value : ''
+        baseMountId: document.getElementById('modeNewBaseMount') ? document.getElementById('modeNewBaseMount').value : '',
+        projectMount: document.getElementById('modeNewProjectMount') ? document.getElementById('modeNewProjectMount').value : 'full'
     };
     fetch('/api/v1/llm-modes', {
         method: 'POST',

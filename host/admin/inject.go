@@ -279,7 +279,8 @@ func (d *Deps) handleInjectPreviewGet(w http.ResponseWriter, r *http.Request) {
 		// 0 = 无：不携带（L3挂载四档之一——预览按给定档位，不再把 0 当「清除显式」）
 		useLevel = level
 	}
-	next := d.buildInjectListWithMount(current, project, oldMount, useLevel, d.mountOffFor(project))
+	useProjectMount := config.ResolveProjectMount(cfg)
+	next := d.buildInjectListWithMount(current, project, oldMount, useLevel, useProjectMount, d.mountOffFor(project))
 	writeJSON(w, injectPreviewResponse{OK: true, InjectList: compactListJSON(next), Expert: useLevel >= config.MountLevelExpert, Mount: project, Level: useLevel})
 }
 
@@ -359,6 +360,14 @@ func (d *Deps) applyInjectProject(catKey, project string, level int, levelSet bo
 		return injectFailResponse{OK: false, Reason: "猫已停机（无会话）：" + name}, nil
 	}
 	return d.applyInjectProjectCat(id, name, sess, proj, level, levelSet, rebuild)
+}
+
+// activeProjectMount 目标会话生效运行模式的项目挂载范围（"" = 完整缺省）——挂载执行体的读面单点。
+func (d *Deps) activeProjectMount(sess *session.Session) string {
+	if active, ok := ResolveActiveMode(sess, d.LlmModeStore); ok {
+		return active.ProjectMount
+	}
+	return config.ResolveProjectMount(nil)
 }
 
 // applyMountLevel 把显式切档写进「生效运行模式」的 L3挂载（2026-12-26 起档位唯一归属运行模式）——
@@ -482,7 +491,7 @@ func (d *Deps) applyInjectProjectCat(catID, displayName string, sess *session.Se
 	}
 	oldMount := cfg.ProjectMount
 	useLevel := d.applyMountLevel(cfg, sess, level, levelSet, project)
-	next := d.buildInjectListWithMount(cfg.InjectList, project, oldMount, useLevel, d.mountOffFor(project))
+	next := d.buildInjectListWithMount(cfg.InjectList, project, oldMount, useLevel, d.activeProjectMount(sess), d.mountOffFor(project))
 	cfg.InjectList = next
 	cfg.ProjectMount = project
 	msgCount := sessionMessageCountOf(sess)
@@ -551,7 +560,7 @@ func (d *Deps) applyInjectProjectDefault(project string, level int, levelSet boo
 	sess := d.sessionFor("majordomo")
 	oldMount := cfg.ProjectMount
 	useLevel := d.applyMountLevel(cfg, sess, level, levelSet, project)
-	next := d.buildInjectListWithMount(cfg.InjectList, project, oldMount, useLevel, d.mountOffFor(project))
+	next := d.buildInjectListWithMount(cfg.InjectList, project, oldMount, useLevel, d.activeProjectMount(sess), d.mountOffFor(project))
 	cfg.InjectList = next
 	cfg.ProjectMount = project
 	msgCount := d.sessionMessageCount()
@@ -736,8 +745,15 @@ func expandSpecFilesFlat(prefix, dir string, accept func(string) bool) []string 
 //	专家(2)：L3 整目录条目（BuildPrompt 展开一级 *.md）
 //	精通(3)：L3/<项目> 递归全部文件（展开成逐条文件 spec）+ skill package 整目录（除基线 _index.md 单件）
 //
+// projectMount 项目挂载范围（config.ProjectMount*：none / project / l2job / full，"" = 完整缺省）：
+//
+//	none   不带 Project 档案四件与 L2/Job 三件（L3 段仍按 level）
+//	project 仅 Project 档案四件
+//	l2job   仅 L2/Job 三件
+//	full    Project 档案四件 + L2/Job 三件（"" 缺省 = full）
+//
 // 🔴 off = 模板勾选关掉的挂载段（见 mountOffFor）——关掉的段不追加（摘除逻辑不受影响）。
-func (d *Deps) buildInjectListWithMount(current []string, project, mountedProject string, level int, off map[string]bool) []string {
+func (d *Deps) buildInjectListWithMount(current []string, project, mountedProject string, level int, projectMount string, off map[string]bool) []string {
 	oldMount := strings.TrimSpace(mountedProject)
 	list := make([]string, 0, len(current)+16)
 	for _, raw := range current {
@@ -768,8 +784,8 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 	if project == "" {
 		return list
 	}
-	// ① Job 三件
-	if !off["job"] {
+	// ① Job 三件（项目挂载范围含 L2Job 才带）
+	if !off["job"] && config.ProjectMountHasJob(projectMount) {
 		if jobDir := d.resolveSpec(jobSpecPrefix + project); jobDir != "" && dirExists(jobDir) {
 			for _, name := range []string{"exp.md", "skill.md", "tools.md"} {
 				if fileExists(filepath.Join(jobDir, name)) {
@@ -800,16 +816,18 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 			}
 		}
 	}
-	// ③ 项目档案四件
-	if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
-		projDir := d.resolveSpec(strings.TrimSuffix(projDocSpec, "/"))
-		if projDir != "" && dirExists(projDir) {
-			for _, name := range []string{"design-status.md", "glossary.md", "project.md", "todo.md"} {
-				if off[strings.TrimSuffix(name, ".md")] {
-					continue
-				}
-				if fileExists(filepath.Join(projDir, name)) {
-					list = append(list, projDocSpec+name)
+	// ③ 项目档案四件（项目挂载范围含 project 才带）
+	if config.ProjectMountHasProject(projectMount) {
+		if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
+			projDir := d.resolveSpec(strings.TrimSuffix(projDocSpec, "/"))
+			if projDir != "" && dirExists(projDir) {
+				for _, name := range []string{"design-status.md", "glossary.md", "project.md", "todo.md"} {
+					if off[strings.TrimSuffix(name, ".md")] {
+						continue
+					}
+					if fileExists(filepath.Join(projDir, name)) {
+						list = append(list, projDocSpec+name)
+					}
 				}
 			}
 		}
@@ -828,10 +846,10 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 	return list
 }
 
-// BuildInjectListWithMount 导出包装——cmd 注入面按生效档位 / 基础挂载重算注入清单
+// BuildInjectListWithMount 导出包装——cmd 注入面按生效档位 / 基础挂载 / 项目挂载重算注入清单
 // （与挂载动作内的重算同源：off 用当前模板勾选开关）。
-func (d *Deps) BuildInjectListWithMount(current []string, project, mountedProject string, level int) []string {
-	return d.buildInjectListWithMount(current, project, mountedProject, level, d.mountOffFor(project))
+func (d *Deps) BuildInjectListWithMount(current []string, project, mountedProject string, level int, projectMount string) []string {
+	return d.buildInjectListWithMount(current, project, mountedProject, level, projectMount, d.mountOffFor(project))
 }
 
 // mountOffFor 模板勾选关掉的挂载段——`@mount:<段>[@<项目名>]` 落在 defaultInjectDisabled 里即关闭该段：

@@ -145,7 +145,7 @@ func TestLlmModesBaseMountId(t *testing.T) {
 func TestInjectListMountLevelZero(t *testing.T) {
 	deps, root := newTestDeps(t)
 	seedFullProject(t, root, "Demo")
-	got := deps.buildInjectListWithMount([]string{"ccbp:AGENTS.md"}, "Demo", "", 0, nil)
+	got := deps.buildInjectListWithMount([]string{"ccbp:AGENTS.md"}, "Demo", "", 0, "", nil)
 	for _, gone := range []string{"ccbp:L3/Demo", "ccbp:L3/Demo/readme.md"} {
 		if contains(got, gone) {
 			t.Fatalf("0 档不应挂 L3（%s）：%v", gone, got)

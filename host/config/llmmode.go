@@ -30,6 +30,10 @@ type LlmModeConfig struct {
 	// BaseMountId 基础挂载（前文方案身份）——"" = 未设（沿用猫自身前文清单）；"mau-default" = 内置 Mau默认；
 	// 其余 = 自建前文方案 id（data:config/inject-profiles.json）。生效 = 按方案启用集替换猫的基础前文段。
 	BaseMountId string `json:"baseMountId,omitempty"`
+	// ProjectMount 项目挂载范围（"none" 无 / "project" 仅 Project 档案 / "l2job" 仅 L2/Job 三件 /
+	// "full" 完整 = 档案 + Job；"" 缺省 = 完整）。控制挂载项目时携带哪些项目面——
+	// 与 MountLevel（L3挂载）正交：L3 段仍由 MountLevel 控制。
+	ProjectMount string `json:"projectMount,omitempty"`
 	// IsDefault 默认模式标记（唯一）
 	IsDefault bool `json:"isDefault"`
 	// IsBackup 备用模式标记（唯一；与默认互斥）
@@ -39,6 +43,50 @@ type LlmModeConfig struct {
 // Label 模式计划文本——端点名称：模型：思考。
 func (m LlmModeConfig) Label() string {
 	return m.EndpointName + "：" + m.Model + "：" + m.Thinking
+}
+
+// 项目挂载范围四档（2026-12-26 新增）——挂载项目时带哪些项目面（Project 档案 / L2/Job 三件）：
+//
+//	none 无：Project 档案与 L2/Job 都不带
+//	project 仅 Project 档案四件（design-status / glossary / project / todo）
+//	l2job 仅 L2/Job 三件（exp / skill / tools）
+//	full 完整：Project 档案四件 + L2/Job 三件（"" 缺省 = full——历史数据行为不变）
+//
+// 与 MountLevel（L3挂载）正交：L3 段仍由 MountLevel 控制。
+const (
+	// ProjectMountNone 无——不带 Project 档案与 L2/Job
+	ProjectMountNone = "none"
+	// ProjectMountProject 仅 Project 档案四件
+	ProjectMountProject = "project"
+	// ProjectMountJob 仅 L2/Job 三件
+	ProjectMountJob = "l2job"
+	// ProjectMountFull 完整——Project 档案四件 + L2/Job 三件（与缺省 "" 同义）
+	ProjectMountFull = "full"
+)
+
+// NormalizeProjectMount 归一项目挂载范围——"" / full → full 同义；none / project / l2job 原样；非法 → ""。
+func NormalizeProjectMount(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ProjectMountFull:
+		return ProjectMountFull
+	case ProjectMountNone:
+		return ProjectMountNone
+	case ProjectMountProject:
+		return ProjectMountProject
+	case ProjectMountJob:
+		return ProjectMountJob
+	}
+	return ""
+}
+
+// ProjectMountHasProject 项目挂载范围是否含 Project 档案四件（"" 缺省 = 完整）。
+func ProjectMountHasProject(mode string) bool {
+	return mode != ProjectMountNone && mode != ProjectMountJob
+}
+
+// ProjectMountHasJob 项目挂载范围是否含 L2/Job 三件（"" 缺省 = 完整）。
+func ProjectMountHasJob(mode string) bool {
+	return mode != ProjectMountNone && mode != ProjectMountProject
 }
 
 // LlmModeStore 是运行模式池存储——写入走原子替换 + .last 兜底。
@@ -119,6 +167,14 @@ func normalizeLlmModeConfig(cfg *LlmModeConfig) error {
 		return errors.New("mountLevel 非法（0 无 / 1 普通 / 2 专家 / 3 精通）")
 	}
 	cfg.BaseMountId = strings.TrimSpace(cfg.BaseMountId)
+	if pm := strings.ToLower(strings.TrimSpace(cfg.ProjectMount)); pm != "" {
+		if NormalizeProjectMount(pm) == "" {
+			return errors.New("projectMount 非法（none / project / l2job / full）")
+		}
+		cfg.ProjectMount = pm
+	} else {
+		cfg.ProjectMount = ""
+	}
 	return nil
 }
 

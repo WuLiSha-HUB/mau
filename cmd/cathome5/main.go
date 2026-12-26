@@ -541,6 +541,11 @@ func main() {
 			// 库白名单实时——dbLibs 落盘即改本猫可访问库集合
 			db.RegisterCat(inst.id, strings.EqualFold(inst.id, "majordomo"), cfg.DBLibs)
 			cats.refreshCfg(inst.id, cfg)
+			// 空会话自动新会话——配置改动落盘后，空会话（用户没有发言 + 空闲）直接重建注入面
+			// （非空会话保持「新会话生效」不动）
+			if inst.session != nil && inst.session.CanAutoNewSession() {
+				router.HandleFor(inst.id, inst.session, "session.new")
+			}
 		},
 		Restart: restartState,
 		Dispatch: func(command string) bool {
@@ -576,6 +581,15 @@ func main() {
 			return false
 		}
 		return router.HandleFor(inst.id, inst.session, command)
+	}
+	// 全猫枚举（共享配置池改动后的空会话自动新会话——运行模式 / 前文方案池写面）
+	adminDeps.CatSessions = func() []admin.CatSessionRef {
+		entries := cats.entries()
+		out := make([]admin.CatSessionRef, 0, len(entries))
+		for _, inst := range entries {
+			out = append(out, admin.CatSessionRef{ID: inst.id, Session: inst.session})
+		}
+		return out
 	}
 	// [段12b-3] 附属宿主实例装配（d-1a 组轻宿主 / d-1b 每猫独立对话端口）——
 	// 端口即身份：猫实例闭包绑定本猫会话，组实例闭包绑定组名（C# StartCatHost / StartGroupHost 同构）。
@@ -649,6 +663,8 @@ func main() {
 			role := wiring.Session.ToggleAPIRole()
 			// 切角色 = 回到「默认 ⇄ 备用」跟随态——清本猫独立设置（已是未调整时空操作）
 			adminDeps.SetCatRunModeAdjust(wiring.CatID, "", "", "")
+			// 空会话自动新会话——切备用 / 主要后注入面立即按新生效模式重建
+			adminDeps.AutoNewSessionIfEmpty(wiring.CatID, wiring.Session)
 			return `{"ok":true,"role":` + session.JSONString(role) + `}`
 		})
 		server.BindAPIMode(func(modeID string) string {

@@ -196,6 +196,8 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			// 切角色 = 回到「默认 ⇄ 备用」跟随态——清本猫独立设置（已是未调整时空操作）
 			if deps.Admin != nil {
 				deps.Admin.SetCatRunModeAdjust(inst.id, "", "", "")
+				// 空会话自动新会话——切备用 / 主要后注入面立即按新生效模式重建
+				deps.Admin.AutoNewSessionIfEmpty(inst.id, sess)
 			}
 			return `{"ok":true,"role":` + session.JSONString(role) + `}`
 		})

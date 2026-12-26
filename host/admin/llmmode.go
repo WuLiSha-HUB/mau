@@ -27,6 +27,8 @@ type llmModeItem struct {
 	MountLevel int `json:"mountLevel"`
 	// BaseMountId 基础挂载（前文方案身份；"" = 未设——沿用猫自身前文）
 	BaseMountId string `json:"baseMountId"`
+	// ProjectMount 项目挂载范围（none / project / l2job / full；"" = 完整缺省）
+	ProjectMount string `json:"projectMount"`
 	// Label 模式计划文本（端点名称：模型：思考）
 	Label string `json:"label"`
 	// IsDefault 默认模式标记
@@ -60,6 +62,7 @@ func modeItemOf(mode config.LlmModeConfig) llmModeItem {
 		Thinking:     mode.Thinking,
 		MountLevel:   mode.MountLevel,
 		BaseMountId:  mode.BaseMountId,
+		ProjectMount: mode.ProjectMount,
 		Label:        mode.Label(),
 		IsDefault:    mode.IsDefault,
 		IsBackup:     mode.IsBackup,
@@ -137,6 +140,12 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 			return config.LlmModeConfig{}, "基础挂载方案不存在：" + baseMountId
 		}
 	}
+	projectMount := strings.ToLower(strings.TrimSpace(fieldString(fields, "projectMount")))
+	if projectMount != "" {
+		if config.NormalizeProjectMount(projectMount) == "" {
+			return config.LlmModeConfig{}, "projectMount 非法（none / project / l2job / full）"
+		}
+	}
 	return config.LlmModeConfig{
 		SchemaVersion: 1,
 		EndpointName:  endpointName,
@@ -144,6 +153,7 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 		Thinking:      thinking,
 		MountLevel:    mountLevel,
 		BaseMountId:   baseMountId,
+		ProjectMount:  projectMount,
 	}, ""
 }
 
@@ -176,6 +186,7 @@ func (d *Deps) handleLlmModesPost(w http.ResponseWriter, r *http.Request) {
 			Thinking:      def.Thinking,
 			MountLevel:    def.MountLevel,
 			BaseMountId:   def.BaseMountId,
+			ProjectMount:  def.ProjectMount,
 		}
 		if err := d.LlmModeStore.Save(cfg); err != nil {
 			writeErr(w, err.Error())
@@ -234,6 +245,7 @@ func (d *Deps) handleLlmModesEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已更新："+cfg.Label()+"（"+parsed+"）")
+	d.AutoNewSessionEmptyCats()
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -258,6 +270,7 @@ func (d *Deps) handleLlmModesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已删除："+parsed)
+	d.AutoNewSessionEmptyCats()
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -282,6 +295,7 @@ func (d *Deps) handleLlmModesDefault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已设为默认："+parsed)
+	d.AutoNewSessionEmptyCats()
 	writeJSON(w, okResponse{OK: true})
 }
 
@@ -314,5 +328,6 @@ func (d *Deps) handleLlmModesBackup(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.log(1, "运行模式已设为备用："+parsed)
 	}
+	d.AutoNewSessionEmptyCats()
 	writeJSON(w, okResponse{OK: true})
 }

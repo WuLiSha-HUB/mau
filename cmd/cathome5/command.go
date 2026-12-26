@@ -487,8 +487,9 @@ func (r *commandRouter) buildInjectSurface(cfg *config.CatCfg, sess *session.Ses
 		}
 	}
 	level := config.ResolveMountLevelForMode(cfg, activeMode)
+	projectMount := config.ResolveProjectMountForMode(cfg, activeMode)
 	listBuilder := &admin.Deps{DataRoot: r.DataRoot, Workspace: r.Workspace}
-	injectList = listBuilder.BuildInjectListWithMount(injectList, cfg.ProjectMount, cfg.ProjectMount, level)
+	injectList = listBuilder.BuildInjectListWithMount(injectList, cfg.ProjectMount, cfg.ProjectMount, level, projectMount)
 	result := inject.BuildPrompt(resolve, readText, baseRole, cfg.Persona, injectList, logf)
 	mountDesc := inject.ProjectSummaryOf(resolve, cfg.ProjectMount, logf)
 	// 工具段——工具包模式：所有包内工具归入「工具包 <名>」一组（具体工具名与包声明逐件对应）；

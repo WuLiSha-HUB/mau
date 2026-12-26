@@ -197,14 +197,14 @@
                         <div class="cfg-sec-head">
                             <span class="cfg-sec-mark">▾</span>
                             <span class="cfg-sec-title">运行模式</span>
-                            <span class="cfg-sec-desc">端点别名 + 模型 + 思考 + 基础挂载 + L3挂载 的打包配置——默认 = 常规使用，备用 = 上游异常时会话临时切换（180 秒自动回默认）；会话页顶栏的运行模式标签即本表（右键小窗 = 本猫调整 + 默认模式快速配置）；模型可从端点测试绑定的模型下拉快速选；L3挂载 = 项目挂载档位（0 无：不携带 / 1 普通：仅readme / 2 专家：L3主目录 / 3 精通：L3全目录+skill）；基础挂载 = 前文方案（加载包 + 前文 List——方案池在「新猫默认模板」区管理，Mau默认 = 模板那套）</span>
+                            <span class="cfg-sec-desc">端点别名 + 模型 + 思考 + 基础挂载 + L3挂载 的打包配置——默认 = 常规使用，备用 = 上游异常时会话临时切换（180 秒自动回默认）；会话页顶栏的运行模式标签即本表（右键小窗 = 本猫调整 + 默认模式快速配置）；模型可从端点测试绑定的模型下拉快速选；L3挂载 = 项目挂载档位（0 无：不携带 / 1 普通：仅readme / 2 专家：L3主目录 / 3 精通：L3全目录+skill）；基础挂载 = 前文方案（加载包 + 前文 List——方案池在「新猫默认模板」区管理，Mau默认 = 模板那套）；项目挂载 = 挂载项目时带哪些项目面（无：不带档案与Job / project：仅 Project 档案四件 / L2Job：仅 L2/Job 三件 / 完整：档案+Job）——与 L3挂载正交（L3 段仍由 L3挂载控）</span>
                         </div>
                         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
                             <span id="modesMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
                             <span style="flex:1"></span>
                             <button id="modesRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
                         </div>
-                        <table class="box-table" id="modesTable"><thead><tr><th style="width:12%">默认/备用</th><th style="width:16%">自填API端点别名</th><th style="width:13%">模型</th><th style="width:8%">思考</th><th style="width:14%">基础挂载</th><th style="width:15%">L3挂载</th><th style="width:14%">模式（端点：模型：思考）</th><th style="width:8%">操作</th></tr></thead><tbody></tbody></table>
+                        <table class="box-table" id="modesTable"><thead><tr><th style="width:12%">默认/备用</th><th style="width:14%">自填API端点别名</th><th style="width:12%">模型</th><th style="width:7%">思考</th><th style="width:13%">基础挂载</th><th style="width:12%">项目挂载</th><th style="width:14%">L3挂载</th><th style="width:10%">模式（端点：模型：思考）</th><th style="width:6%">操作</th></tr></thead><tbody></tbody></table>
                         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
                             <select id="modeNewEndpoint" title="端点别名（LLM API 池下拉）——全空提交 = 复制默认模式" style="width:200px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)"></select>
                             <input id="modeNewModel" list="modeModelList" placeholder="模型（绑定模型下拉可选）" title="模型——可从端点测试绑定的模型下拉快速选；全空提交 = 复制默认模式" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
@@ -215,6 +215,12 @@
                                 <option value="max">思考 max</option>
                             </select>
                             <select id="modeNewBaseMount" title="基础挂载（前文方案）——空 = 未设（沿用猫自身前文）" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)"></select>
+                            <select id="modeNewProjectMount" title="项目挂载范围（挂载项目时带哪些项目面：无 / project / L2Job / 完整——与 L3挂载正交）" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <option value="none">无：不带档案与Job</option>
+                                <option value="project">project：仅Project档案</option>
+                                <option value="l2job">L2Job：仅Job三件</option>
+                                <option value="full" selected>完整：档案+Job</option>
+                            </select>
                             <select id="modeNewMountLevel" title="L3挂载档位（项目挂载档位——本猫无显式档位时按生效模式档位挂载）" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                                 <option value="0">无：不携带</option>
                                 <option value="1">普通：仅readme</option>

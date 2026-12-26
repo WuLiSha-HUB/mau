@@ -229,6 +229,44 @@ func ResolveBaseMountIdForMode(active *LlmModeConfig) string {
 	return strings.TrimSpace(active.BaseMountId)
 }
 
+// modeProjectMountFor 生效运行模式的项目挂载范围（none / project / l2job / full；"" = 完整缺省）——
+// 本猫独立选定模式优先，否则默认模式；ok=false = 无模式池。
+func modeProjectMountFor(cfg *CatCfg) (string, bool) {
+	s := activeModeStore.Load()
+	if s == nil {
+		return "", false
+	}
+	if cfg != nil && cfg.RunModeAdjust != nil && cfg.RunModeAdjust.ModeID != "" {
+		if picked, ok := s.TryGet(cfg.RunModeAdjust.ModeID); ok {
+			return picked.ProjectMount, true
+		}
+	}
+	if def, ok := s.ResolveDefault(); ok {
+		return def.ProjectMount, true
+	}
+	return "", false
+}
+
+// ResolveProjectMount 猫的生效项目挂载范围（挂载项目时带哪些项目面：none / project / l2job / full）——
+// 读面单点：挂载清单 / 预览共用；无模式池回落 ""（完整，历史行为）。
+func ResolveProjectMount(cfg *CatCfg) string {
+	if pm, ok := modeProjectMountFor(cfg); ok {
+		return pm
+	}
+	return ""
+}
+
+// ResolveProjectMountForMode 以「已解析的生效运行模式」取项目挂载范围（"" = 完整缺省）。
+//
+// 与 ResolveProjectMount(cfg) 的差别同 ResolveBaseMountIdForMode：后者只认 cat.cfg 的本猫独立 / 默认模式，
+// 看不到会话级选定与备用角色——注入面 / 挂载执行体用前者。
+func ResolveProjectMountForMode(cfg *CatCfg, active *LlmModeConfig) string {
+	if active != nil {
+		return active.ProjectMount
+	}
+	return ResolveProjectMount(cfg)
+}
+
 // SaveCatCfg 原子写每猫配置——紧凑单行 JSON（中文直出，与 C# JsonUtil.Serialize 同字节形态）。
 func SaveCatCfg(path string, cfg *CatCfg) error {
 	body, err := marshalCompact(cfg)

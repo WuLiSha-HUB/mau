@@ -110,7 +110,7 @@ func TestBuildInjectListWithMount(t *testing.T) {
 		"ccbp:L2/SOUL.md",
 	}
 	// 专家组：旧挂载条目全剥，新项目四段按序追加
-	next := deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelExpert, nil)
+	next := deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelExpert, "", nil)
 	want := []string{
 		"ccbp:AGENTS.md",
 		"ccbp:L2/SOUL.md",
@@ -127,17 +127,17 @@ func TestBuildInjectListWithMount(t *testing.T) {
 		t.Fatalf("专家组清单不符:\n实际 %v\n期望 %v", next, want)
 	}
 	// 普通档：L3 只挂 readme.md 单件
-	next = deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelNormal, nil)
+	next = deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelNormal, "", nil)
 	if !contains(next, "ccbp:L3/Demo/readme.md") || contains(next, "ccbp:L3/Demo") {
 		t.Fatalf("普通档 L3 段不符: %v", next)
 	}
 	// 取消挂载（project 空）：只剥旧条目，不追加
-	next = deps.buildInjectListWithMount(current, "", "Old", config.MountLevelExpert, nil)
+	next = deps.buildInjectListWithMount(current, "", "Old", config.MountLevelExpert, "", nil)
 	if strings.Join(next, " | ") != "ccbp:AGENTS.md | ccbp:L2/SOUL.md" {
 		t.Fatalf("取消挂载清单不符: %v", next)
 	}
 	// 模板勾选关掉的挂载段——off 命中即不追加（摘除照旧）
-	next = deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelExpert, map[string]bool{
+	next = deps.buildInjectListWithMount(current, "Demo", "Old", config.MountLevelExpert, "", map[string]bool{
 		"job": true, "l3": true, "glossary": true,
 	})
 	wantOff := []string{
@@ -621,7 +621,7 @@ func TestBuildInjectListMasterLevel(t *testing.T) {
 		"ccbp:L1",
 		"ccbp:templates/skill package/_index.md", // 基线已挂的索引单件
 	}
-	master := deps.buildInjectListWithMount(base, "Demo", "", config.MountLevelMaster, nil)
+	master := deps.buildInjectListWithMount(base, "Demo", "", config.MountLevelMaster, "", nil)
 	// L3 递归：readme + A-域 + 子目录 rec 都要在（逐条 spec，非整目录条目）
 	for _, want := range []string{"ccbp:L3/Demo/readme.md", "ccbp:L3/Demo/A-域.md", "ccbp:L3/Demo/F-推理现场/rec.md"} {
 		if !contains(master, want) {
@@ -648,12 +648,12 @@ func TestBuildInjectListMasterLevel(t *testing.T) {
 		t.Fatalf("基线索引应恰好 1 条（不去重则重复）：%d · %v", idxCount, master)
 	}
 	// 专家档不含递归附件与 skill 展开
-	expert := deps.buildInjectListWithMount(base, "Demo", "", config.MountLevelExpert, nil)
+	expert := deps.buildInjectListWithMount(base, "Demo", "", config.MountLevelExpert, "", nil)
 	if contains(expert, "ccbp:L3/Demo/F-推理现场/rec.md") || contains(expert, "ccbp:templates/skill package/ACS.md") {
 		t.Fatalf("专家档不应含精通增强：%v", expert)
 	}
 	// 从精通取消挂载：L3 递归件与 skill 展开件全摘，基线索引保留
-	cleared := deps.buildInjectListWithMount(master, "", "Demo", config.MountLevelMaster, nil)
+	cleared := deps.buildInjectListWithMount(master, "", "Demo", config.MountLevelMaster, "", nil)
 	if !contains(cleared, "ccbp:templates/skill package/_index.md") || !contains(cleared, "ccbp:L1") {
 		t.Fatalf("取消挂载应保留基线：%v", cleared)
 	}
@@ -787,4 +787,30 @@ func TestInjectProjectFollowsModeMountLevel(t *testing.T) {
 	if !contains(cfg.InjectList, "ccbp:L3/Demo") || contains(cfg.InjectList, "ccbp:L3/Demo/readme.md") {
 		t.Fatalf("专家档清单应为 L3 整目录条目（非 readme 单件）: %v", cfg.InjectList)
 	}
+}
+
+// TestBuildInjectListProjectMountScope 项目挂载范围四档——控制 Project 档案四件 / L2/Job 三件的取舍
+// （L3 段由 level 独立控制）；缺省 "" = 完整（历史行为不变）。
+func TestBuildInjectListProjectMountScope(t *testing.T) {
+	deps, root := newTestDeps(t)
+	seedFullProject(t, root, "Demo")
+	base := []string{"ccbp:AGENTS.md"}
+	check := func(pm string, wantJob, wantDocs bool) {
+		t.Helper()
+		got := deps.buildInjectListWithMount(base, "Demo", "Demo", config.MountLevelExpert, pm, nil)
+		if gotJob := contains(got, "ccbp:L2/Job/Demo/exp.md"); gotJob != wantJob {
+			t.Fatalf("projectMount=%q Job 三件应=%v：%v", pm, wantJob, got)
+		}
+		if gotDocs := contains(got, "ccbp:Project/Demo/project.md"); gotDocs != wantDocs {
+			t.Fatalf("projectMount=%q Project 四件应=%v：%v", pm, wantDocs, got)
+		}
+		if !contains(got, "ccbp:L3/Demo") {
+			t.Fatalf("projectMount=%q 不应影响 L3 段：%v", pm, got)
+		}
+	}
+	check(config.ProjectMountNone, false, false)
+	check(config.ProjectMountProject, false, true)
+	check(config.ProjectMountJob, true, false)
+	check(config.ProjectMountFull, true, true)
+	check("", true, true)
 }

@@ -195,3 +195,73 @@ func TestLlmModeMountLevelResolve(t *testing.T) {
 		t.Fatal("mountLevel=4 应被拒")
 	}
 }
+
+// TestLlmModeProjectMountNormalize 项目挂载范围校验——非法值被拒；合法值归一（大写转小写）。
+func TestLlmModeProjectMountNormalize(t *testing.T) {
+	store, _ := newTestModeStore(t)
+	base := LlmModeConfig{SchemaVersion: 1, ModeID: "11111111-1111-1111-1111-111111111111", EndpointName: "主站", Model: "m1", Thinking: "high"}
+	for _, v := range []string{ProjectMountNone, ProjectMountProject, ProjectMountJob, ProjectMountFull, ""} {
+		cfg := base
+		cfg.ProjectMount = v
+		if err := store.Save(cfg); err != nil {
+			t.Fatalf("合法 projectMount %q 应可保存：%v", v, err)
+		}
+		got, _ := store.TryGet(cfg.ModeID)
+		if got.ProjectMount != v {
+			t.Fatalf("projectMount 落盘不符：期望 %q 实际 %q", v, got.ProjectMount)
+		}
+	}
+	bad := base
+	bad.ProjectMount = "everything"
+	if err := store.Save(bad); err == nil {
+		t.Fatal("projectMount 非法值应被拒")
+	}
+	if NormalizeProjectMount("") != ProjectMountFull || NormalizeProjectMount("FULL") != ProjectMountFull {
+		t.Fatal("空 / full 应归一为 full")
+	}
+	if NormalizeProjectMount("bogus") != "" {
+		t.Fatal("非法值应归一为空")
+	}
+	if !ProjectMountHasProject("") || !ProjectMountHasJob("") {
+		t.Fatal("缺省（完整）应含 Project 与 Job")
+	}
+	if ProjectMountHasProject(ProjectMountJob) || ProjectMountHasJob(ProjectMountProject) {
+		t.Fatal("l2job 不含 Project / project 不含 Job")
+	}
+	if ProjectMountHasProject(ProjectMountNone) || ProjectMountHasJob(ProjectMountNone) {
+		t.Fatal("none 两者都不含")
+	}
+}
+
+// TestResolveProjectMountForMode 项目挂载范围解析——默认模式 / 本猫独立选定 / active 覆盖 / 无模式池回落。
+func TestResolveProjectMountForMode(t *testing.T) {
+	store, _ := newTestModeStore(t)
+	def := LlmModeConfig{SchemaVersion: 1, ModeID: "11111111-1111-1111-1111-111111111111", EndpointName: "主站", Model: "m1", Thinking: "high", ProjectMount: ProjectMountNone}
+	alt := LlmModeConfig{SchemaVersion: 1, ModeID: "22222222-2222-2222-2222-222222222222", EndpointName: "主站", Model: "m2", Thinking: "high", ProjectMount: ProjectMountJob}
+	if err := store.Save(def); err != nil {
+		t.Fatalf("保存默认模式失败：%v", err)
+	}
+	if err := store.Save(alt); err != nil {
+		t.Fatalf("保存第二模式失败：%v", err)
+	}
+	SetActiveModeStore(store)
+	defer SetActiveModeStore(nil)
+	if got := ResolveProjectMount(nil); got != ProjectMountNone {
+		t.Fatalf("默认模式 projectMount=none，实际 %q", got)
+	}
+	cfg := &CatCfg{RunModeAdjust: &RunModeAdjust{ModeID: alt.ModeID}}
+	if got := ResolveProjectMount(cfg); got != ProjectMountJob {
+		t.Fatalf("本猫独立选定模式 projectMount=l2job，实际 %q", got)
+	}
+	active := LlmModeConfig{ProjectMount: ProjectMountProject}
+	if got := ResolveProjectMountForMode(cfg, &active); got != ProjectMountProject {
+		t.Fatalf("active 应直接生效（project），实际 %q", got)
+	}
+	if got := ResolveProjectMountForMode(cfg, nil); got != ProjectMountJob {
+		t.Fatalf("active=nil 应回落 ResolveProjectMount（l2job），实际 %q", got)
+	}
+	SetActiveModeStore(nil)
+	if got := ResolveProjectMount(nil); got != "" {
+		t.Fatalf("无模式池应回落缺省空串（完整），实际 %q", got)
+	}
+}

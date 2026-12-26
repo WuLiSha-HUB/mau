@@ -73,6 +73,8 @@ type Deps struct {
 	Dispatch func(command string) bool
 	// DispatchForCat 按猫会话指令投递口（多猫挂载的 session.new 重建用；nil = 不重建，只落盘）
 	DispatchForCat func(catID, command string) bool
+	// CatSessions 全猫（id + 会话）枚举回调（共享配置池改动后的空会话自动新会话用；nil = 不可枚举）
+	CatSessions func() []CatSessionRef
 	// Restart 宿主重启请求登记面（nil = 端点按未接线失败）
 	Restart *RestartState
 	// OpenDir 打开目录通道（nil = 调 explorer.exe；单测注入替身不弹窗）

@@ -103,7 +103,7 @@ const MODE_ROW = {
 test('运行模式——默认/备用列：默认行紫星 + 已是默认；非默认行灰星 + 设为默认 + 取消备用', () => {
   window.renderModes([MODE_ROW]);
   const tr = document.querySelector('#modesTable tbody tr');
-  expect(tr.children.length).toBe(8);
+  expect(tr.children.length).toBe(9);
   const tdOn = tr.children[0];
   expect(tdOn.querySelector('span').className).toBe('api-star-on');
   expect(tdOn.querySelector('span').textContent).toBe('★');
@@ -113,8 +113,9 @@ test('运行模式——默认/备用列：默认行紫星 + 已是默认；非�
   expect(tr.children[2].querySelector('input').value).toBe('high');
   expect(tr.children[3].querySelector('select').value).toBe('max');
   expect(tr.children[4].querySelector('select').value).toBe('');
-  expect(tr.children[5].querySelector('select').value).toBe('0');
-  expect(tr.children[6].textContent).toBe('主端点：high：max');
+  expect(tr.children[5].querySelector('select').value).toBe('full');
+  expect(tr.children[6].querySelector('select').value).toBe('0');
+  expect(tr.children[7].textContent).toBe('主端点：high：max');
 
   window.renderModes([Object.assign({}, MODE_ROW, { isDefault: false, isBackup: true })]);
   const tdOff = document.querySelector('#modesTable tbody tr').children[0];
@@ -141,7 +142,8 @@ test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备�
     model: 'low-model',
     thinking: 'max',
     mountLevel: 0,
-    baseMountId: ''
+    baseMountId: '',
+    projectMount: 'full'
   });
 
   // 设为默认（非默认行首按钮）
@@ -170,7 +172,7 @@ test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备�
   await tick();
   const adds = callsTo('/api/v1/llm-modes');
   expect(adds.length).toBeGreaterThanOrEqual(1);
-  expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low', mountLevel: 0, baseMountId: '' });
+  expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low', mountLevel: 0, baseMountId: '', projectMount: 'full' });
 });
 
 test('运行模式——端点别名是下拉（选项=池端点）+ 挂载档位改动提交 mountLevel', async () => {
@@ -186,7 +188,7 @@ test('运行模式——端点别名是下拉（选项=池端点）+ 挂载档�
   expect(Array.from(newEndSel.options).map((o) => o.value)).toEqual(['', '主端点']);
   expect(newEndSel.options[0].textContent).toContain('复制默认模式');
   newEndSel.value = '';
-  const mountSel = tr.children[5].querySelector('select');
+  const mountSel = tr.children[6].querySelector('select');
   expect(mountSel).not.toBeNull();
   expect(mountSel.value).toBe('0');
   // L3挂载四档新名（0 无：不携带 / 1 普通：仅readme / 2 专家：L3主目录 / 3 精通：L3全目录+skill）
@@ -394,4 +396,28 @@ test('新猫默认模板·默认前文——移除按钮仍生效', () => {
   rm.click();
   expect(window.tplInjectList).toEqual(['ccbp:L1/Wisdom.md']);
   expect(document.querySelectorAll('#tplInject > div').length).toBe(1);
+});
+
+test('运行模式——项目挂载列（无 / project / L2Job / 完整）+ 改动提交 projectMount', async () => {
+  captureFetch();
+  window.renderModes([MODE_ROW]);
+  const tr = document.querySelector('#modesTable tbody tr');
+  const pmSel = tr.children[5].querySelector('select');
+  expect(pmSel).not.toBeNull();
+  expect(Array.from(pmSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+  expect(pmSel.value).toBe('full');
+  pmSel.value = 'l2job';
+  pmSel.dispatchEvent(new Event('change'));
+  await tick();
+  const edits = callsTo('/api/v1/llm-modes/edit');
+  expect(edits.length).toBe(1);
+  expect(edits[0].body.projectMount).toBe('l2job');
+  expect(edits[0].body.mountLevel).toBe(0);
+
+  // 回读：模式带 projectMount 时选中该档
+  window.renderModes([Object.assign({}, MODE_ROW, { projectMount: 'none' })]);
+  const pmSel2 = document.querySelector('#modesTable tbody tr').children[5].querySelector('select');
+  expect(pmSel2.value).toBe('none');
+  // 复原
+  window.renderModes([MODE_ROW]);
 });
