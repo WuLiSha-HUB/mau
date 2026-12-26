@@ -60,6 +60,9 @@ type Client struct {
 	ReasoningEffort string
 	// Role 会话端点角色状态（自动故障转移窗口 + 手动对调；nil = 不启用——C# ChatSession._apiRole 同语义）
 	Role *EndpointRole
+	// RunModeProvider 运行模式解析器（nil = 未启用——回退既有端点 / 模型 / 思考解析）。
+	// 每请求实时读取：Active 时以其端点 / 模型 / 思考为准（端点未解析到时回落既有端点解析）。
+	RunModeProvider func() RunMode
 	// Settings 全局配置读取（键 → 值；nil = 全默认）
 	Settings func(key string) string
 	// Failover 故障转移判定钩子（nil = 内置自动判定——Role + Pool 双打探针；非 nil 覆写；返回 true 表示已切换、可重发）
@@ -81,6 +84,26 @@ type Client struct {
 	maxTokensWarned bool
 	// failoverRole 故障转移目标角色文本（默认「备用」）
 	failoverRole string
+}
+
+// RunMode 运行模式快照——请求面读取（Active=false 时回落既有端点 / 模型 / 思考解析）。
+type RunMode struct {
+	// Active 是否命中运行模式
+	Active bool
+	// EndpointID 解析到的 LLM API 池配置身份（空 = 未解析到端点 → 回落既有端点解析）
+	EndpointID string
+	// Model 模型名
+	Model string
+	// Thinking 思考强度（low / high / max；空 / 非法 = 忽略）
+	Thinking string
+}
+
+// runMode 读当前运行模式（未接线 = 空快照）。
+func (c *Client) runMode() RunMode {
+	if c.RunModeProvider == nil {
+		return RunMode{}
+	}
+	return c.RunModeProvider()
 }
 
 // SetBinding 切换运行时绑定（端点身份 + 思考强度）——catcfg.apply 的生效半边。
@@ -158,10 +181,16 @@ func (c *Client) APIKey() string {
 	return strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
 }
 
-// target 解析目标端点配置——备用态优先备用站；空身份 = 默认端点；显式身份未命中 = nil（回落环境变量）。
+// target 解析目标端点配置——运行模式命中时走模式端点；否则备用态优先备用站；空身份 = 默认端点；
+// 显式身份未命中 = nil（回落环境变量）。
 //
 // 备用角色生效但池内无备用 → 回落原解析并审计一次（C# ResolveTarget 同口径，不静默）。
 func (c *Client) target() *APIConfig {
+	if mode := c.runMode(); mode.Active && c.Pool != nil && mode.EndpointID != "" {
+		if cfg := c.Pool.TryGet(mode.EndpointID); cfg != nil {
+			return cfg
+		}
+	}
 	if c.Pool == nil {
 		return nil
 	}
@@ -187,8 +216,11 @@ func (c *Client) primaryTarget() *APIConfig {
 	return c.Pool.TryGet(binding)
 }
 
-// model 模型名——会话覆盖 → 端点默认 → 兜底。
+// model 模型名——运行模式 → 会话覆盖 → 端点默认 → 兜底。
 func (c *Client) model() string {
+	if mode := c.runMode(); mode.Active && mode.Model != "" {
+		return mode.Model
+	}
 	if override := c.ModelOverrideValue(); override != "" {
 		return override
 	}
@@ -218,8 +250,13 @@ func (c *Client) thinkingEnabled() bool {
 	return strings.ToLower(strings.TrimSpace(value)) == "enabled"
 }
 
-// effectiveEffort 推理强度——每猫覆盖优先（合法才用）→ 全局三层 → 默认 high。
+// effectiveEffort 推理强度——运行模式 → 每猫覆盖优先（合法才用）→ 全局三层 → 默认 high。
 func (c *Client) effectiveEffort() string {
+	if mode := c.runMode(); mode.Active {
+		if normalized := strings.ToLower(strings.TrimSpace(mode.Thinking)); normalized == "low" || normalized == "high" || normalized == "max" {
+			return normalized
+		}
+	}
 	if override := c.effortOverride(); override != "" {
 		normalized := strings.ToLower(strings.TrimSpace(override))
 		if normalized == "low" || normalized == "high" || normalized == "max" {

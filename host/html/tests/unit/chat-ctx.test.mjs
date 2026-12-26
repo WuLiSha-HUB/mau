@@ -1,12 +1,13 @@
 // ═══════════════════════════════════════════
-// tests/unit/chat-ctx.test.mjs —— 前文弹层 + 端点角色标签回归网
+// tests/unit/chat-ctx.test.mjs —— 前文弹层 + 运行模式标签回归网
 //
 // 覆盖：
 //   ① 信息位整行入口——整行点击开弹层（默认按条视图）；内容走上游富文本分片（不再分段）
 //   ② 弹层四视图——打开即读对应端点；同视图再点收起；异视图切并复用缓存
 //   ③ 条目展开——点条目头切全文（摘要 ↔ 全文）
 //   ④ 失败可见——端点报错 / 未响应在弹层内出声（不静默留白）
-//   ⑤ 端点角色标签——读端点渲染（主要 / 备用态类 + 模型名）；点击投递 toggle 后重读
+//   ⑤ 运行模式标签——读端点渲染（运行模式:端点：模型：思考 + 备用态类）；左段点击切默认/备用；
+//     右段下拉在运行模式里选（会话级）
 //   ⑥ 思考强度标签——读端点渲染（本猫覆盖 / 跟随全局）；点击循环投递下一档后重读
 //
 // 边界：只测对外行为（端点调用面 + DOM 可见结果），不测内部函数拆分。
@@ -25,10 +26,11 @@ beforeEach(() => {
     window.ctxKeyData = null;
     window.ctxFullData = null;
     window.ctxMode = 'list';
-    // 会话级临时模型镜像——每个用例重置（后端 override 才是真源，用例内按需设）
-    window.apiModelPick = '';
-    window.apiModelDirty = false;
-    window.apiModelSynced = '';
+    // 运行模式下拉状态——每个用例重置（api-role 载荷才是真源，用例内按需设）
+    window.apiRoleState = { active: false, modeId: '', override: '', modes: [] };
+    if (typeof window.apiModesClose === 'function') {
+        window.apiModesClose();
+    }
     const info = document.getElementById('chatInfo');
     if (info) {
         info.textContent = '';
@@ -208,105 +210,34 @@ describe('前文弹层——失败可见', () => {
 });
 
 // ── ⑤ 端点角色标签 ───────────────────────────
-describe('端点角色标签（apirole.js）', () => {
-    it('读端点渲染端点名与模型名（API:端点名[模型]），备用态加 backup 类', async () => {
+describe('运行模式标签（apirole.js）', () => {
+    const MODE_DEFAULT = { modeId: 'm-default', endpointName: 'Rushiera', model: 'high', thinking: 'max', label: 'Rushiera：high：max', isDefault: true, isBackup: false };
+    const MODE_BACKUP = { modeId: 'm-backup', endpointName: 'Rushiera', model: 'low', thinking: 'high', label: 'Rushiera：low：high', isDefault: false, isBackup: true };
+
+    it('读运行模式渲染标签（运行模式:端点：模型：思考），备用态加 backup 类', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '备用', primary: 'deepseek-v4.1', backup: 'glm-4.6', primaryName: '主端点', backupName: '备端点', activeName: '备端点', activeModel: 'glm-4.6', override: '' }
+            '/api/v1/api-role': { role: '备用', active: true, modeId: MODE_BACKUP.modeId, modeLabel: MODE_BACKUP.label, endpointName: 'Rushiera', model: 'low', thinking: 'high', override: '', modes: [MODE_DEFAULT, MODE_BACKUP] }
         });
         window.apiRoleRefresh();
         await flushMicro();
         const node = document.getElementById('chatApiRole');
         expect(calls[0].url).toContain('/api/v1/api-role');
-        expect(node.querySelector('.apirole-main').textContent).toBe('API:备端点[glm-4.6]');
+        expect(node.querySelector('.apirole-main').textContent).toBe('运行模式:Rushiera：low：high');
         expect(node.className).toContain('backup');
     });
 
-    it('临时模型覆盖生效时——标签显示覆盖后的模型名', async () => {
-        mockEndpoints({
-            '/api/v1/api-role': { role: '主要', primary: 'deepseek-v4.1', backup: 'glm-4.6', primaryName: '主端点', backupName: '备端点', activeName: '主端点', activeModel: 'deepseek-v4.1', override: 'my-temp-model' }
-        });
-        window.apiModelPick = 'my-temp-model';
+    it('无运行模式（active=false）回落占位（不显示假值）', async () => {
+        mockEndpoints({ '/api/v1/api-role': { role: '主要', active: false, modes: [] } });
         window.apiRoleRefresh();
         await flushMicro();
         const node = document.getElementById('chatApiRole');
-        expect(node.querySelector('.apirole-main').textContent).toBe('API:主端点[my-temp-model]');
-    });
-
-    it('页载沿用——不清后端覆盖，本地镜像对齐后端值（会话级作用域）', async () => {
-        const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'glm-4.6', override: 'glm-4.6' }
-        });
-        window.apiModelPick = '';
-        window.apiModelDirty = false;
-        window.apiRoleRefresh();
-        await flushMicro();
-        expect(window.apiModelPick).toBe('glm-4.6');
-        // 页载零投递——不再主动清后端覆盖
-        expect(calls.filter((c) => c.url.indexOf('/api/v1/api-model') >= 0).length).toBe(0);
-    });
-
-    it('新会话重置对账——后端覆盖已清且本地无脏投递 → 本地镜像归位', async () => {
-        mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'high', override: '' }
-        });
-        window.apiModelPick = 'glm-4.6';
-        window.apiModelDirty = false;
-        window.apiRoleRefresh();
-        await flushMicro();
-        expect(window.apiModelPick).toBe('');
-    });
-
-    it('选型投递在途——dirty 期间对账不覆盖本地选择', async () => {
-        mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'high', override: '' }
-        });
-        window.apiModelPick = 'glm-4.6';
-        window.apiModelDirty = true;
-        window.apiRoleRefresh();
-        await flushMicro();
-        expect(window.apiModelPick).toBe('glm-4.6');
-        window.apiModelDirty = false;
-    });
-
-    it('发送前同步——脏标记为真时补投（不一致才写后端）', async () => {
-        const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'deepseek-v4.1', override: '' },
-            '/api/v1/api-model': { ok: true, model: 'glm-4.6' }
-        });
-        window.apiModelPick = 'glm-4.6';
-        window.apiModelDirty = true;
-        await window.apiModelSync();
-        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-model') >= 0);
-        expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body).model).toBe('glm-4.6');
-        // 同步成功后脏标记清零 → 再同步零请求
-        await window.apiModelSync();
-        expect(calls.filter((c) => c.url.indexOf('/api/v1/api-model') >= 0).length).toBe(1);
-    });
-
-    it('发送前同步——无脏标记时零请求（发送路径不额外打接口）', async () => {
-        const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'deepseek-v4.1', override: '' },
-            '/api/v1/api-model': { ok: true, model: '' }
-        });
-        window.apiModelPick = 'glm-4.6';
-        window.apiModelDirty = false;
-        await window.apiModelSync();
-        expect(calls.length).toBe(0);
-    });
-
-    it('端点名缺失回落占位', async () => {
-        mockEndpoints({ '/api/v1/api-role': { role: '主要', primary: '', backup: '', activeName: '', activeModel: '' } });
-        window.apiRoleRefresh();
-        await flushMicro();
-        const node = document.getElementById('chatApiRole');
-        expect(node.querySelector('.apirole-main').textContent).toBe('API:未配置[未配置]');
+        expect(node.querySelector('.apirole-main').textContent).toBe('运行模式 —');
         expect(node.className).not.toContain('backup');
     });
 
-    it('左段点击投递 toggle 后重读端点（真源在后端，不本地翻转）', async () => {
+    it('左段点击投递 toggle 后重读运行模式（真源在后端，不本地翻转）', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', primary: 'deepseek-v4.1', backup: 'glm-4.6', activeName: '主端点', activeModel: 'deepseek-v4.1' },
+            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_BACKUP] },
             '/api/v1/api-role/toggle': { ok: true, role: '备用' }
         });
         document.getElementById('chatApiRole').querySelector('.apirole-main').click();
@@ -317,67 +248,70 @@ describe('端点角色标签（apirole.js）', () => {
         expect(calls.filter((c) => c.url.indexOf('/toggle') < 0).length).toBeGreaterThan(0);
     });
 
-    it('右段小三角展开模型下拉——清单来自 api-models，单选写入 api-model', async () => {
+    it('右段小三角展开运行模式下拉——清单来自 api-role 载荷，单选写入 api-mode', async () => {
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'deepseek-v4.1' },
-            '/api/v1/api-models': { ok: true, endpointName: '主端点', current: 'deepseek-v4.1', models: ['deepseek-v4.1', 'glm-4.6'] },
-            '/api/v1/api-model': { ok: true, model: 'glm-4.6' }
+            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_BACKUP] },
+            '/api/v1/api-mode': { ok: true, modeId: MODE_BACKUP.modeId }
         });
+        window.apiRoleRefresh();
+        await flushMicro();
         document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
         await flushMicro();
-        const panel = document.getElementById('apiModelsPanel');
+        const panel = document.getElementById('apiModesPanel');
         expect(panel).not.toBeNull();
         expect(panel.style.display).toBe('block');
         const radios = panel.querySelectorAll('input[type=radio]');
-        // 「跟随端点默认」+ 两个模型
-        expect(radios.length).toBe(3);
-        // 选第二个模型 → 投递会话级临时模型（不回写端点配置）
-        radios[2].checked = true;
-        radios[2].dispatchEvent(new Event('change'));
+        expect(radios.length).toBe(2);
+        expect(radios[0].checked).toBe(true);
+        // 选第二个模式 → 投递会话级选定（modeId）
+        radios[1].checked = true;
+        radios[1].dispatchEvent(new Event('change'));
         await flushMicro();
-        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-model') >= 0 && c.url.indexOf('/api/v1/api-models') < 0);
+        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0);
         expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body).model).toBe('glm-4.6');
-        window.apiModelsClose();
+        expect(JSON.parse(posts[0].opt.body).modeId).toBe(MODE_BACKUP.modeId);
+        window.apiModesClose();
     });
 
     it('下拉逐项——点中间项投递该项（不落到清单末项）', async () => {
+        const MODE_MID = { modeId: 'm-mid', endpointName: 'Rushiera', model: 'mid', thinking: 'high', label: 'Rushiera：mid：high', isDefault: false, isBackup: false };
         const calls = mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'deepseek-v4.1' },
-            '/api/v1/api-models': { ok: true, endpointName: '主端点', current: 'deepseek-v4.1', models: ['deepseek-v4.1', 'glm-4.6', 'kimi-k3.1'] },
-            '/api/v1/api-model': { ok: true, model: 'glm-4.6' }
+            '/api/v1/api-role': { role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label, override: '', modes: [MODE_DEFAULT, MODE_MID, MODE_BACKUP] },
+            '/api/v1/api-mode': { ok: true, modeId: MODE_MID.modeId }
         });
+        window.apiRoleRefresh();
+        await flushMicro();
         document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
         await flushMicro();
-        const radios = document.getElementById('apiModelsPanel').querySelectorAll('input[type=radio]');
-        // 0 = 跟随端点默认；1 = deepseek-v4.1；2 = glm-4.6（中间项）；3 = kimi-k3.1（末项）
-        expect(radios.length).toBe(4);
-        radios[2].checked = true;
-        radios[2].dispatchEvent(new Event('change'));
+        const radios = document.getElementById('apiModesPanel').querySelectorAll('input[type=radio]');
+        expect(radios.length).toBe(3);
+        radios[1].checked = true;
+        radios[1].dispatchEvent(new Event('change'));
         await flushMicro();
-        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-model') >= 0 && c.url.indexOf('/api/v1/api-models') < 0);
+        const posts = calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0);
         expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body).model).toBe('glm-4.6');
-        window.apiModelsClose();
+        expect(JSON.parse(posts[0].opt.body).modeId).toBe(MODE_MID.modeId);
+        window.apiModesClose();
     });
 
-    it('模型清单失败——下拉内出声给原因（不静默空列表）', async () => {
+    it('运行模式清单为空——下拉内出声（不静默空列表）', async () => {
         mockEndpoints({
-            '/api/v1/api-role': { role: '主要', activeName: '主端点', activeModel: 'x' },
-            '/api/v1/api-models': { ok: false, error: '上游无响应' }
+            '/api/v1/api-role': { role: '主要', active: false, override: '', modes: [] }
         });
+        window.apiRoleRefresh();
+        await flushMicro();
         document.getElementById('chatApiRole').querySelector('.apirole-caret').click();
         await flushMicro();
-        const panel = document.getElementById('apiModelsPanel');
-        expect(panel.textContent).toContain('上游无响应');
-        window.apiModelsClose();
+        const panel = document.getElementById('apiModesPanel');
+        expect(panel.textContent).toContain('未配置运行模式');
+        window.apiModesClose();
     });
 
     it('读取失败回落占位并出声（不显示假值）', async () => {
         globalThis.fetch = async () => { throw new Error('端点不可达'); };
         window.apiRoleRefresh();
         await flushMicro();
-        expect(document.getElementById('chatApiRole').querySelector('.apirole-main').textContent).toBe('API —');
+        expect(document.getElementById('chatApiRole').querySelector('.apirole-main').textContent).toBe('运行模式 —');
     });
 });
 

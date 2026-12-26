@@ -35,8 +35,8 @@
         <span style="flex:1"></span>
         <!-- 思考强度标签（js/chat/effort.js）——本猫 reasoningEffort 覆盖；点击纯三档轮换 low → high → max → low（覆盖档恰等于全局设置时，标签标「· 跟随全局」） -->
         <span id="chatEffort" title="思考强度——点击轮换：low → high → max → low；覆盖档与全局设置相同时标签标「· 跟随全局」">思考 —</span>
-        <!-- 端点角色标签（js/chat/apirole.js）——左 80% 点击对调主要 / 备用；右 20%（括号右侧小三角）展开模型下拉（单选；仅本会话页有效） -->
-        <span id="chatApiRole" title="当前生效端点——左段点击对调主要 / 备用；右段小三角展开模型下拉（仅本会话页有效，不改设置）"><span class="apirole-main">API —</span><span class="apirole-caret" title="模型下拉（仅本会话页有效）">▾</span></span>
+        <!-- 运行模式标签（js/chat/apirole.js）——现用的运行模式：左 80% 点击在默认运行模式 / 备用运行模式之间切换；右 20%（括号右侧小三角）展开运行模式下拉（仅本会话页有效） -->
+        <span id="chatApiRole" title="现用的运行模式——左段点击在默认运行模式与备用运行模式之间切换；右段小三角展开运行模式下拉（仅本会话页有效）"><span class="apirole-main">运行模式 —</span><span class="apirole-caret" title="运行模式下拉（仅本会话页有效）">▾</span></span>
         <span id="uiVer" data-version title="前端版本——每次 Vitest 自动递增 + 最后更新时间">UI v?</span>
         <button id="chatNew" title="新会话（session.new——清前文并重新注入）">新会话</button>
         <button id="chatRefresh" title="刷新——重建界面气泡（纯前端）">刷新</button>
@@ -449,7 +449,7 @@
     <script src="js/chat/attach.js?v=__V__"></script>
     <!-- 前文弹层（信息位三段入口 + 四视图；数据源 = /api/v1/context·keyinfo·fullctx 三端点） -->
     <script src="js/chat/ctx.js?v=__V__"></script>
-    <!-- 端点角色标签（/api/v1/api-role 读 + /toggle 写） -->
+    <!-- 运行模式标签（/api/v1/api-role 读 + /toggle · /api-mode 写） -->
     <script src="js/chat/apirole.js?v=__V__"></script>
     <!-- 思考强度标签（/api/v1/effort 读 + 写——本猫覆盖，点击循环） -->
     <script src="js/chat/effort.js?v=__V__"></script>

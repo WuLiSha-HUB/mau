@@ -1,0 +1,157 @@
+package admin
+
+import (
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"cathome5/host/config"
+)
+
+// newModeTestDeps 构造带端点池 + 空运行模式池的管理面依赖（模式文件不存在 → NeedsSeed 为真）。
+func newModeTestDeps(t *testing.T) (*Deps, string) {
+	t.Helper()
+	deps, root := newTestDeps(t)
+	deps.LlmModeStore = config.LoadLlmModeStore(filepath.Join(root, "config", "llm-modes.json"))
+	cfg := config.LlmAPIConfig{
+		SchemaVersion: 1,
+		APIConfigID:   "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		DisplayName:   "Rushiera",
+		APIType:       "dsf4.1",
+		Endpoint:      "http://127.0.0.1:18100/v1",
+		DefaultModel:  "high",
+	}
+	if err := deps.LLMStore.Save(cfg, "sk-test"); err != nil {
+		t.Fatalf("端点写入失败：%v", err)
+	}
+	return deps, root
+}
+
+// listLlmModes 读 GET /api/v1/llm-modes 并解析。
+func listLlmModes(t *testing.T, deps *Deps) []llmModeItem {
+	t.Helper()
+	rec := do(t, deps, http.MethodGet, "/api/v1/llm-modes", "")
+	var listed struct {
+		Version int           `json:"version"`
+		Items   []llmModeItem `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("列表解析失败：%v (%s)", err, rec.Body.String())
+	}
+	if listed.Version != 1 {
+		t.Fatalf("version 应为 1：%s", rec.Body.String())
+	}
+	return listed.Items
+}
+
+// TestLlmModesAutoSeed 首个 GET 自动生成默认模式计划——默认端点 + 其模型 + 全局思考（缺省 high）。
+func TestLlmModesAutoSeed(t *testing.T) {
+	deps, _ := newModeTestDeps(t)
+	items := listLlmModes(t, deps)
+	if len(items) != 1 {
+		t.Fatalf("应自动生成 1 份默认模式，实际 %d", len(items))
+	}
+	item := items[0]
+	if item.Label != "Rushiera：high：high" {
+		t.Fatalf("默认模式计划文本不符：%q", item.Label)
+	}
+	if !item.IsDefault || item.IsBackup {
+		t.Fatalf("默认模式标记不符：%+v", item)
+	}
+}
+
+// TestLlmModesCRUDFlow 运行模式池——新建 / 列表 / 编辑 / 默认 / 备用 / 取消备用 / 删除 / 校验 / 删空不复活。
+func TestLlmModesCRUDFlow(t *testing.T) {
+	deps, _ := newModeTestDeps(t)
+	listLlmModes(t, deps) // 触发默认模式生成
+
+	add := do(t, deps, http.MethodPost, "/api/v1/llm-modes", `{"endpointName":"Rushiera","model":"high","thinking":"max"}`)
+	var created struct {
+		OK     bool   `json:"ok"`
+		ModeID string `json:"modeId"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(add.Body.Bytes(), &created); err != nil {
+		t.Fatalf("新建回执解析失败：%v", err)
+	}
+	if !created.OK || created.ModeID == "" {
+		t.Fatalf("新建失败：%s", add.Body.String())
+	}
+
+	items := listLlmModes(t, deps)
+	if len(items) != 2 {
+		t.Fatalf("应 2 条模式，实际 %d", len(items))
+	}
+	var seeded llmModeItem
+	for _, item := range items {
+		if item.ModeID != created.ModeID {
+			seeded = item
+		}
+	}
+
+	edit := do(t, deps, http.MethodPost, "/api/v1/llm-modes/edit",
+		`{"modeId":"`+created.ModeID+`","endpointName":"Rushiera","model":"low-model","thinking":"low"}`)
+	if !strings.Contains(edit.Body.String(), `"ok":true`) {
+		t.Fatalf("编辑失败：%s", edit.Body.String())
+	}
+	items = listLlmModes(t, deps)
+	foundEdited := false
+	for _, item := range items {
+		if item.ModeID == created.ModeID && item.Label == "Rushiera：low-model：low" {
+			foundEdited = true
+		}
+	}
+	if !foundEdited {
+		t.Fatalf("编辑后标签未更新：%+v", items)
+	}
+
+	// 设为默认 → 原默认被清
+	def := do(t, deps, http.MethodPost, "/api/v1/llm-modes/default", `{"modeId":"`+created.ModeID+`"}`)
+	if !strings.Contains(def.Body.String(), `"ok":true`) {
+		t.Fatalf("设默认失败：%s", def.Body.String())
+	}
+	items = listLlmModes(t, deps)
+	for _, item := range items {
+		if item.ModeID == created.ModeID && !item.IsDefault {
+			t.Fatalf("新默认未置位：%+v", item)
+		}
+		if item.ModeID == seeded.ModeID && item.IsDefault {
+			t.Fatalf("旧默认未清除：%+v", item)
+		}
+	}
+
+	// 备用 → 唯一备用；空 id 取消备用
+	backup := do(t, deps, http.MethodPost, "/api/v1/llm-modes/backup", `{"modeId":"`+seeded.ModeID+`"}`)
+	if !strings.Contains(backup.Body.String(), `"ok":true`) {
+		t.Fatalf("设备用失败：%s", backup.Body.String())
+	}
+	clearBackup := do(t, deps, http.MethodPost, "/api/v1/llm-modes/backup", `{"modeId":""}`)
+	if !strings.Contains(clearBackup.Body.String(), `"ok":true`) {
+		t.Fatalf("取消备用失败：%s", clearBackup.Body.String())
+	}
+
+	// 非法：端点名称不存在 / thinking 非法
+	badEndpoint := do(t, deps, http.MethodPost, "/api/v1/llm-modes", `{"endpointName":"不存在","model":"m","thinking":"high"}`)
+	if !strings.Contains(badEndpoint.Body.String(), "端点名称不存在于 LLM API 池") {
+		t.Fatalf("未知端点应被拒：%s", badEndpoint.Body.String())
+	}
+	badThinking := do(t, deps, http.MethodPost, "/api/v1/llm-modes", `{"endpointName":"Rushiera","model":"m","thinking":"bogus"}`)
+	if !strings.Contains(badThinking.Body.String(), "thinking 非法") {
+		t.Fatalf("非法思考应被拒：%s", badThinking.Body.String())
+	}
+
+	// 删除 → 剩 1；删空后 GET 不再自动复活
+	del := do(t, deps, http.MethodPost, "/api/v1/llm-modes/delete", `{"modeId":"`+created.ModeID+`"}`)
+	if !strings.Contains(del.Body.String(), `"ok":true`) {
+		t.Fatalf("删除失败：%s", del.Body.String())
+	}
+	delLast := do(t, deps, http.MethodPost, "/api/v1/llm-modes/delete", `{"modeId":"`+seeded.ModeID+`"}`)
+	if !strings.Contains(delLast.Body.String(), `"ok":true`) {
+		t.Fatalf("删除最后一条失败：%s", delLast.Body.String())
+	}
+	if items = listLlmModes(t, deps); len(items) != 0 {
+		t.Fatalf("删空后不应自动复活：%+v", items)
+	}
+}

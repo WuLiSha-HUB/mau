@@ -5,11 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"cathome5/host/config"
 	"cathome5/host/session"
 )
 
@@ -243,5 +245,87 @@ func TestClient_ImagePromptTooLongDowngrade(t *testing.T) {
 	}
 	if got := kinds(events); got != "text,done" {
 		t.Fatalf("摘图重发应成功: %s", got)
+	}
+}
+
+// TestClient_RunModeOverridesEndpointModelEffort 运行模式优先级——端点 / 模型 / 思考三件都来自模式。
+//
+// 判据：① 请求打到模式端点（而非默认端点）· ② 请求体 model = 模式模型 · ③ reasoning_effort = 模式思考；
+// ④ Provider 返回 Active=false 时回落默认端点 / 模型 / 设置思考；⑤ 模式端点未解析到时端点回落、模型 / 思考仍用模式。
+func TestClient_RunModeOverridesEndpointModelEffort(t *testing.T) {
+	dir := t.TempDir()
+	store := config.LoadLlmAPIStore(filepath.Join(dir, "llm-api.json"), filepath.Join(dir, "llm-api.cfg"))
+	defaultID := "11111111-1111-1111-1111-111111111111"
+	otherID := "22222222-2222-2222-2222-222222222222"
+	var gotPath, gotBody, gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		builder := &strings.Builder{}
+		buf := make([]byte, 4096)
+		for {
+			n, err := r.Body.Read(buf)
+			builder.Write(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		gotBody = builder.String()
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	if err := store.Save(config.LlmAPIConfig{SchemaVersion: 1, APIConfigID: defaultID, DisplayName: "默认站", APIType: "openai", Endpoint: server.URL + "/default/v1", DefaultModel: "m-default"}, "sk-default"); err != nil {
+		t.Fatalf("默认端点写入失败：%v", err)
+	}
+	if err := store.Save(config.LlmAPIConfig{SchemaVersion: 1, APIConfigID: otherID, DisplayName: "模式站", APIType: "openai", Endpoint: server.URL + "/mode/v1", DefaultModel: "m-endpoint"}, "sk-mode"); err != nil {
+		t.Fatalf("模式端点写入失败：%v", err)
+	}
+	client := &Client{
+		Pool: NewPoolFromStore(store),
+		Settings: func(key string) string {
+			if key == "llm.reasoning_effort" {
+				return "high"
+			}
+			return ""
+		},
+		HTTP: server.Client(),
+	}
+	runOnce := func() {
+		client.Stream(context.Background(), []session.Message{{Role: session.RoleUser, Content: "hi"}}, nil, "cat", func(Event) {})
+	}
+
+	// 无模式——默认端点 + 端点默认模型 + 设置思考
+	runOnce()
+	if gotPath != "/default/v1/chat/completions" || !strings.Contains(gotBody, `"model":"m-default"`) || !strings.Contains(gotBody, `"reasoning_effort":"high"`) {
+		t.Fatalf("无模式回落不符：path=%s body=%s", gotPath, gotBody)
+	}
+
+	// 运行模式生效——模式端点 + 模式模型 + 模式思考
+	client.RunModeProvider = func() RunMode {
+		return RunMode{Active: true, EndpointID: otherID, Model: "m-mode", Thinking: "max"}
+	}
+	runOnce()
+	if gotPath != "/mode/v1/chat/completions" {
+		t.Fatalf("运行模式端点未生效：path=%s", gotPath)
+	}
+	if !strings.Contains(gotBody, `"model":"m-mode"`) || !strings.Contains(gotBody, `"reasoning_effort":"max"`) {
+		t.Fatalf("运行模式模型 / 思考未生效：%s", gotBody)
+	}
+	if gotAuth != "Bearer sk-mode" {
+		t.Fatalf("运行模式端点密钥未生效：%s", gotAuth)
+	}
+
+	// 模式端点未解析到（EndpointID 空）——端点回落默认，模型 / 思考仍用模式
+	client.RunModeProvider = func() RunMode {
+		return RunMode{Active: true, Model: "m-mode", Thinking: "low"}
+	}
+	runOnce()
+	if gotPath != "/default/v1/chat/completions" {
+		t.Fatalf("模式端点缺失应回落默认端点：path=%s", gotPath)
+	}
+	if !strings.Contains(gotBody, `"model":"m-mode"`) || !strings.Contains(gotBody, `"reasoning_effort":"low"`) {
+		t.Fatalf("模式缺端点时模型 / 思考应仍来自模式：%s", gotBody)
 	}
 }

@@ -45,35 +45,58 @@ func (r *testAPIRole) ToggleManual() bool {
 	return r.backup
 }
 
-// TestBuildAPIRoleJSON 端点角色信息——主要 / 备用 / 覆盖三态。
+// newChatFaceModeStore 构造一条默认 + 一条备用运行模式的临时池。
+func newChatFaceModeStore(t *testing.T) (*config.LlmModeStore, string, string) {
+	t.Helper()
+	store := config.LoadLlmModeStore(filepath.Join(t.TempDir(), "llm-modes.json"))
+	defaultID := "11111111-aaaa-bbbb-cccc-dddddddddddd"
+	backupID := "22222222-aaaa-bbbb-cccc-dddddddddddd"
+	if err := store.Save(config.LlmModeConfig{SchemaVersion: 1, ModeID: defaultID, EndpointName: "主站", Model: "m-primary", Thinking: "high"}); err != nil {
+		t.Fatalf("默认模式写入失败：%v", err)
+	}
+	if err := store.Save(config.LlmModeConfig{SchemaVersion: 1, ModeID: backupID, EndpointName: "备站", Model: "m-backup", Thinking: "max"}); err != nil {
+		t.Fatalf("备用模式写入失败：%v", err)
+	}
+	if !store.SetBackup(backupID) {
+		t.Fatalf("备用模式标记失败")
+	}
+	return store, defaultID, backupID
+}
+
+// TestBuildAPIRoleJSON 运行模式标签——主要 / 备用 / 会话级选定三态。
 func TestBuildAPIRoleJSON(t *testing.T) {
-	store, primaryID, _ := newChatFaceStore(t)
+	modeStore, defaultID, _ := newChatFaceModeStore(t)
 	sess := session.NewSession("", session.NewContext(), nil, nil)
 	sess.SetAPIRole(&testAPIRole{})
 
-	payload := decodePayload(t, BuildAPIRoleJSON(sess, store, ""))
-	if payload["role"] != "主要" || payload["primary"] != "m-primary" || payload["backup"] != "m-backup" {
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	if payload["role"] != "主要" || payload["active"] != true || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("主要态不符 %+v", payload)
 	}
-	if payload["activeName"] != "主站" || payload["activeModel"] != "m-primary" {
+	if payload["endpointName"] != "主站" || payload["model"] != "m-primary" || payload["thinking"] != "high" {
 		t.Fatalf("主要态生效面不符 %+v", payload)
+	}
+	modes := payload["modes"].([]any)
+	if len(modes) != 2 {
+		t.Fatalf("下拉源应列 2 条模式: %+v", modes)
 	}
 
 	sess.ToggleAPIRole()
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, store, primaryID))
-	if payload["role"] != "备用" || payload["activeName"] != "备站" || payload["activeModel"] != "m-backup" {
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	if payload["role"] != "备用" || payload["modeLabel"] != "备站：m-backup：max" {
 		t.Fatalf("备用态不符 %+v", payload)
 	}
 
-	sess.SetModelOverride("m-override")
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, store, primaryID))
-	if payload["override"] != "m-override" || payload["activeModel"] != "m-override" {
-		t.Fatalf("覆盖态不符 %+v", payload)
+	// 会话级选定模式（覆盖默认 / 备用角色）
+	sess.SetRunModeOverride(defaultID)
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore))
+	if payload["override"] != defaultID || payload["modeLabel"] != "主站：m-primary：high" {
+		t.Fatalf("会话级选定态不符 %+v", payload)
 	}
 
-	// 池未绑定——字段为空串（前端回落占位符）
-	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil, ""))
-	if payload["role"] != "主要" || payload["primary"] != "" || payload["backup"] != "" {
+	// 池未绑定——字段为空串 / active=false（前端回落占位符）
+	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil))
+	if payload["role"] != "主要" || payload["active"] != false || payload["modeLabel"] != "" {
 		t.Fatalf("空池态不符 %+v", payload)
 	}
 }

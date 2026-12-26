@@ -232,9 +232,24 @@ func main() {
 		filepath.Join(dataRoot, "config", "llm-api.json"),
 		filepath.Join(dataRoot, "secrets", "llm-api.cfg"),
 	)
+	// 运行模式池（端点名称 + 模型 + 思考 打包配置）——文件从未存在且池为空时生成一份默认模式计划
+	modeStore := config.LoadLlmModeStore(filepath.Join(dataRoot, "config", "llm-modes.json"))
+	if modeStore.NeedsSeed() {
+		effort := "high"
+		if normalized := config.NormalizeReasoningEffort(store.Resolve(schema, "llm.reasoning_effort").Value); normalized != "" {
+			effort = normalized
+		}
+		if defaultEndpoint, ok := llmStore.ResolveDefault(); ok {
+			if modeStore.EnsureSeed(defaultEndpoint.DisplayName, defaultEndpoint.DefaultModel, effort) {
+				logs.Add("CatHome5", observe.LevelInfo,
+					"运行模式已生成默认模式计划："+defaultEndpoint.DisplayName+"："+defaultEndpoint.DefaultModel+"："+effort,
+					"CHAT", "", "", 0, frame.Current(), false)
+			}
+		}
+	}
 	delays := session.NewDelayQueue(filepath.Join(dataRoot, "runtime", "delays.json"))
 	delays.Load()
-	wiring := wireCatSession(dataRoot, workspace, toolsResult, schema, store, llmStore, delays, "majordomo")
+	wiring := wireCatSession(dataRoot, workspace, toolsResult, schema, store, llmStore, modeStore, delays, "majordomo")
 	if llmStore.LastError() != "" {
 		wiring.Err = llmStore.LastError()
 	}
@@ -295,7 +310,7 @@ func main() {
 		logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)
 	}
 	cats.assemble = func(catID string) *sessionWiring {
-		catWiring := wireCatSession(dataRoot, workspace, toolsResult, schema, store, llmStore, delays, catID)
+		catWiring := wireCatSession(dataRoot, workspace, toolsResult, schema, store, llmStore, modeStore, delays, catID)
 		if catWiring == nil || catWiring.Session == nil {
 			return catWiring
 		}
@@ -423,20 +438,21 @@ func main() {
 	}
 	session.RestartRequestRegister = func(payload string) { restartState.RequestFromPayload(payload) }
 	adminDeps := &admin.Deps{
-		DataRoot:    dataRoot,
-		Schema:      schema,
-		Store:       store,
-		Workspace:   workspace,
-		Registry:    toolsResult.Registry,
-		Pool:        toolsResult.Pool,
-		Groups:      groups,
-		LLMStore:    wiring.LLMStore,
-		Session:     wiring.Session,
-		CatID:       wiring.CatID,
-		DisplayName: wiring.DisplayName,
-		Running:     true,
-		Port:        listenPort,
-		DB:          toolRT.DBSvc,
+		DataRoot:     dataRoot,
+		Schema:       schema,
+		Store:        store,
+		Workspace:    workspace,
+		Registry:     toolsResult.Registry,
+		Pool:         toolsResult.Pool,
+		Groups:       groups,
+		LLMStore:     wiring.LLMStore,
+		LlmModeStore: modeStore,
+		Session:      wiring.Session,
+		CatID:        wiring.CatID,
+		DisplayName:  wiring.DisplayName,
+		Running:      true,
+		Port:         listenPort,
+		DB:           toolRT.DBSvc,
 		Logf: func(category string, level int, message string) {
 			logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)
 		},
@@ -565,12 +581,17 @@ func main() {
 			func(value string) string { return adminDeps.SetEffortJSON(wiring.CatID, value) },
 		)
 		server.BindAPIRole(func() string {
-			return admin.BuildAPIRoleJSON(wiring.Session, wiring.LLMStore, wiring.CatCfg.APIConfigID)
+			return admin.BuildAPIRoleJSON(wiring.Session, modeStore)
 		})
 		server.BindAPIRoleToggle(func() string {
 			// 角色状态只有一份（Session 与 Client 共享 EndpointRole）——切换即全链生效
 			role := wiring.Session.ToggleAPIRole()
 			return `{"ok":true,"role":` + session.JSONString(role) + `}`
+		})
+		server.BindAPIMode(func(modeID string) string {
+			// 会话级运行模式选定（空 = 清除选定，跟随默认 / 备用角色）
+			value := wiring.Session.SetRunModeOverride(modeID)
+			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
 		})
 		server.BindAPIModels(func() string {
 			return admin.BuildAPIModelsJSON(wiring.LLMStore, wiring.CatCfg.APIConfigID, wiring.Session.APIRoleBackup(), wiring.Session.ModelOverride())

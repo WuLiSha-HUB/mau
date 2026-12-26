@@ -21,6 +21,7 @@ func TestCondRoutesNotBound(t *testing.T) {
 		{http.MethodPost, "/api/v1/effort"},
 		{http.MethodPost, "/api/v1/api-role/toggle"},
 		{http.MethodPost, "/api/v1/api-model"},
+		{http.MethodPost, "/api/v1/api-mode"},
 		{http.MethodGet, "/api/v1/inject/projects"},
 		{http.MethodPost, "/api/v1/inject/project"},
 		{http.MethodGet, "/api/v1/inject/auto"},
@@ -95,6 +96,22 @@ func TestAPIModelPostBody(t *testing.T) {
 	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-model", strings.NewReader(`{"nope":1}`)))
 	if !strings.Contains(recorder.Body.String(), "body 非 JSON 或缺少 model 字段") {
 		t.Fatalf("非法 body 回执不符：%s", recorder.Body.String())
+	}
+}
+
+// TestAPIModePostBody 运行模式选定写面——非法 body 零容忍；合法 body 交 setter。
+func TestAPIModePostBody(t *testing.T) {
+	server := New(Options{})
+	server.BindAPIMode(func(modeID string) string { return `{"ok":true,"modeId":` + JSONQuote(modeID) + `}` })
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-mode", strings.NewReader(`{"nope":1}`)))
+	if !strings.Contains(recorder.Body.String(), "body 非 JSON 或缺少 modeId 字段") {
+		t.Fatalf("非法 body 回执不符：%s", recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/api-mode", strings.NewReader(`{"modeId":"mode-1"}`)))
+	if !strings.Contains(recorder.Body.String(), `"modeId":"mode-1"`) {
+		t.Fatalf("合法 body 回执不符：%s", recorder.Body.String())
 	}
 }
 

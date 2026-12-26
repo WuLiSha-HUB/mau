@@ -178,16 +178,20 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 				func(value string) string { return deps.Admin.SetEffortJSON(inst.id, value) },
 			)
 		}
+		modeStore := (*config.LlmModeStore)(nil)
+		if deps.Admin != nil {
+			modeStore = deps.Admin.LlmModeStore
+		}
 		srv.BindAPIRole(func() string {
-			store := (*config.LlmAPIStore)(nil)
-			if wiring != nil {
-				store = wiring.LLMStore
-			}
-			return admin.BuildAPIRoleJSON(sess, store, apiConfigID)
+			return admin.BuildAPIRoleJSON(sess, modeStore)
 		})
 		srv.BindAPIRoleToggle(func() string {
 			role := sess.ToggleAPIRole()
 			return `{"ok":true,"role":` + session.JSONString(role) + `}`
+		})
+		srv.BindAPIMode(func(modeID string) string {
+			value := sess.SetRunModeOverride(modeID)
+			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
 		})
 		if wiring != nil && wiring.LLMStore != nil {
 			store := wiring.LLMStore

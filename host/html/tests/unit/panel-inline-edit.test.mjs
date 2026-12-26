@@ -71,45 +71,111 @@ test('编辑模式机件已撤——取消编辑按钮与行内编辑函数都�
 test('API 池——可编辑列是输入框、配置 ID 是纯文本、行内无「编辑」按钮', () => {
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  expect(tr.children.length).toBe(9);
-  expect(tr.children[0].querySelector('input')).toBeNull();   // 最左默认列——状态 + 动作，无输入框
-  expect(tr.children[1].querySelector('input').value).toBe('主端点');
-  expect(tr.children[2].querySelector('input')).toBeNull();
-  expect(tr.children[2].textContent).toBe(API_ROW.apiConfigId);
-  expect(tr.children[3].querySelector('input').value).toBe('deepseek');
-  expect(tr.children[4].querySelector('input').value).toBe('https://a.example/v1');
-  expect(tr.children[5].querySelector('input').value).toBe('deepseek-v4-flash');
-  expect(tr.children[6].querySelector('input').value).toBe('sk-ab****yz');
+  expect(tr.children.length).toBe(8);
+  expect(tr.children[0].querySelector('input').value).toBe('主端点');
+  expect(tr.children[1].querySelector('input')).toBeNull();
+  expect(tr.children[1].textContent).toBe(API_ROW.apiConfigId);
+  expect(tr.children[2].querySelector('input').value).toBe('deepseek');
+  expect(tr.children[3].querySelector('input').value).toBe('https://a.example/v1');
+  expect(tr.children[4].querySelector('input').value).toBe('deepseek-v4-flash');
+  expect(tr.children[5].querySelector('input').value).toBe('sk-ab****yz');
   // 最右测试列——未测态是单个「测试」按钮（行内零报告内容，结果全走弹窗）
-  expect(tr.children[8].querySelector('input')).toBeNull();
-  expect(tr.children[8].querySelector('button').textContent).toBe('测试');
+  expect(tr.children[7].querySelector('input')).toBeNull();
+  expect(tr.children[7].querySelector('button').textContent).toBe('测试');
   const labels = [];
   for (const b of tr.querySelectorAll('button')) { labels.push(b.textContent); }
   expect(labels.indexOf('编辑')).toBe(-1);
   expect(labels.indexOf('删除')).toBeGreaterThanOrEqual(0);
+  // 默认/备用列已移至「运行模式」区——API 池行内不应出现默认 / 备用按钮
+  expect(labels.indexOf('设为默认')).toBe(-1);
+  expect(labels.indexOf('设为备用')).toBe(-1);
 });
 
-test('API 池——最左默认列：默认行紫星 + 已是默认；非默认行灰星 + 设为默认按钮', () => {
-  window.renderApis([API_ROW]);
-  const tdOn = document.querySelector('#apisTable tbody tr').children[0];
+const MODE_ROW = {
+  modeId: '22222222-2222-2222-2222-222222222222',
+  endpointName: '主端点',
+  model: 'high',
+  thinking: 'max',
+  label: '主端点：high：max',
+  isDefault: true,
+  isBackup: false
+};
+
+test('运行模式——默认/备用列：默认行紫星 + 已是默认；非默认行灰星 + 设为默认 + 取消备用', () => {
+  window.renderModes([MODE_ROW]);
+  const tr = document.querySelector('#modesTable tbody tr');
+  expect(tr.children.length).toBe(6);
+  const tdOn = tr.children[0];
   expect(tdOn.querySelector('span').className).toBe('api-star-on');
   expect(tdOn.querySelector('span').textContent).toBe('★');
   expect(tdOn.textContent).toContain('已是默认');
   expect(tdOn.querySelector('button')).toBeNull();
+  expect(tr.children[1].querySelector('input').value).toBe('主端点');
+  expect(tr.children[2].querySelector('input').value).toBe('high');
+  expect(tr.children[3].querySelector('select').value).toBe('max');
+  expect(tr.children[4].textContent).toBe('主端点：high：max');
 
-  window.renderApis([Object.assign({}, API_ROW, { isDefault: false })]);
-  const tdOff = document.querySelector('#apisTable tbody tr').children[0];
+  window.renderModes([Object.assign({}, MODE_ROW, { isDefault: false, isBackup: true })]);
+  const tdOff = document.querySelector('#modesTable tbody tr').children[0];
   expect(tdOff.querySelector('span').className).toBe('api-star-off');
-  expect(tdOff.querySelector('button').textContent).toBe('设为默认');
+  const btns = [];
+  for (const b of tdOff.querySelectorAll('button')) { btns.push(b.textContent); }
+  expect(btns).toEqual(['设为默认', '取消备用']);
   expect(tdOff.textContent).not.toContain('已是默认');
+});
+
+test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备用 / 添加', async () => {
+  captureFetch();
+  window.renderModes([MODE_ROW]);
+  const tr = document.querySelector('#modesTable tbody tr');
+  const modelInput = tr.children[2].querySelector('input');
+  modelInput.value = 'low-model';
+  modelInput.dispatchEvent(new Event('change'));
+  await tick();
+  const edits = callsTo('/api/v1/llm-modes/edit');
+  expect(edits.length).toBe(1);
+  expect(edits[0].body).toEqual({
+    modeId: MODE_ROW.modeId,
+    endpointName: '主端点',
+    model: 'low-model',
+    thinking: 'max'
+  });
+
+  // 设为默认（非默认行首按钮）
+  captureFetch();
+  window.renderModes([Object.assign({}, MODE_ROW, { isDefault: false })]);
+  const rowBtn = document.querySelector('#modesTable tbody tr').children[0].querySelector('button');
+  rowBtn.onclick();
+  await tick();
+  expect(callsTo('/api/v1/llm-modes/default').length).toBe(1);
+
+  // 设为备用
+  captureFetch();
+  window.renderModes([Object.assign({}, MODE_ROW, { isDefault: false })]);
+  const rowBtns = document.querySelectorAll('#modesTable tbody tr')[0].children[0].querySelectorAll('button');
+  rowBtns[1].onclick();
+  await tick();
+  expect(callsTo('/api/v1/llm-modes/backup').length).toBe(1);
+  expect(callsTo('/api/v1/llm-modes/backup')[0].body).toEqual({ modeId: MODE_ROW.modeId });
+
+  // 添加模式
+  captureFetch();
+  document.getElementById('modeNewEndpoint').value = '主端点';
+  document.getElementById('modeNewModel').value = 'mid';
+  document.getElementById('modeNewThinking').value = 'low';
+  document.getElementById('modeAddBtn').onclick();
+  await tick();
+  const adds = callsTo('/api/v1/llm-modes');
+  expect(adds.length).toBeGreaterThanOrEqual(1);
+  expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low' });
 });
 
 test('API 池——未改动 / 清空都不发请求（清空回落原值）；改动提交整行', async () => {
   captureFetch();
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  const nameInput = tr.children[1].querySelector('input');
-  const keyInput = tr.children[6].querySelector('input');
+  const nameInput = tr.children[0].querySelector('input');
+  const keyInput = tr.children[5].querySelector('input');
 
   nameInput.dispatchEvent(new Event('change'));
   await tick();
@@ -146,7 +212,7 @@ test('API 池——Key 列真改动才送新值', async () => {
   captureFetch();
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  const keyInput = tr.children[6].querySelector('input');
+  const keyInput = tr.children[5].querySelector('input');
   keyInput.value = 'sk-brand-new-key';
   keyInput.dispatchEvent(new Event('change'));
   await tick();

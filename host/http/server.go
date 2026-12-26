@@ -74,12 +74,14 @@ type Server struct {
 	// flowReloader 语料热重载面（nil = 不挂载 /api/v1/flow/reload——管理面板实例不注入）
 	flowReloader func(name, mode string) string
 	// 对话页条件面——构造期条件注册（nil 即不挂载；C# HttpHostOptions 同语义）
-	contextBuilder        func(max int) string
-	keyInfoBuilder        func(max int) string
-	fullContextBuilder    func(max int) string
-	effortBuilder         func() string
-	effortSetter          func(value string) string
-	apiRoleToggler        func() string
+	contextBuilder     func(max int) string
+	keyInfoBuilder     func(max int) string
+	fullContextBuilder func(max int) string
+	effortBuilder      func() string
+	effortSetter       func(value string) string
+	apiRoleToggler     func() string
+	// apiModeSetter 绑定会话级运行模式选定（{"modeId":"..."}；空串 = 清除选定）；nil = 不注册 /api/v1/api-mode。
+	apiModeSetter         func(modeID string) string
 	apiModelSetter        func(model string) string
 	injectProjectsBuilder func() string
 	injectProjectSetter   func(cat, project string, level *int) string
@@ -214,6 +216,9 @@ func (s *Server) BindAPIRoleToggle(fn func() string) { s.apiRoleToggler = fn }
 
 // BindAPIModel 绑定会话级临时模型写入；nil = 不注册 /api/v1/api-model。
 func (s *Server) BindAPIModel(fn func(model string) string) { s.apiModelSetter = fn }
+
+// BindAPIMode 绑定会话级运行模式选定；nil = 不注册 /api/v1/api-mode。
+func (s *Server) BindAPIMode(fn func(modeID string) string) { s.apiModeSetter = fn }
 
 // BindInject 绑定项目挂载三件（projects / project / auto）；nil = 不注册。
 func (s *Server) BindInject(projects func() string, project func(cat, project string, level *int) string, autoGet func(cat string) string, autoSet func(cat string, on *bool) string) {

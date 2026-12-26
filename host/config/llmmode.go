@@ -1,0 +1,368 @@
+package config
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+// LlmModeConfig 是一条运行模式计划（Data/config/llm-modes.json 条目）——
+// 端点名称 + 模型 + 思考 的打包配置。默认 / 备用标记在此（LLM API 池只管端点）。
+type LlmModeConfig struct {
+	// SchemaVersion 结构版本（恒 1）
+	SchemaVersion int `json:"schemaVersion"`
+	// ModeID 模式身份（GUID 文本 D 形态）
+	ModeID string `json:"modeId"`
+	// EndpointName 端点名称（对应 LLM API 池条目的 displayName）
+	EndpointName string `json:"endpointName"`
+	// Model 模型名
+	Model string `json:"model"`
+	// Thinking 思考强度（low / high / max）
+	Thinking string `json:"thinking"`
+	// IsDefault 默认模式标记（唯一）
+	IsDefault bool `json:"isDefault"`
+	// IsBackup 备用模式标记（唯一；与默认互斥）
+	IsBackup bool `json:"isBackup"`
+}
+
+// Label 模式计划文本——端点名称：模型：思考。
+func (m LlmModeConfig) Label() string {
+	return m.EndpointName + "：" + m.Model + "：" + m.Thinking
+}
+
+// LlmModeStore 是运行模式池存储——写入走原子替换 + .last 兜底。
+type LlmModeStore struct {
+	// path 配置文件路径（llm-modes.json）
+	path string
+	// modes 内存态模式池（身份序；新增追加在尾部）
+	modes []LlmModeConfig
+	// lastError 最近一次读取失败原因（空 = 正常）
+	lastError string
+	// missing 载入时文件不存在（首次生成默认模式计划的判据）
+	missing bool
+}
+
+// LoadLlmModeStore 读取运行模式池——主文件损坏时回落 .last 副本；两源皆废按空池运行（出声）。
+func LoadLlmModeStore(path string) *LlmModeStore {
+	store := &LlmModeStore{path: path}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			store.missing = true
+		} else {
+			store.lastError = "llm-modes.json 读取失败: " + err.Error()
+		}
+		return store
+	}
+	if modes, parseErr := parseLlmModeConfigs(raw); parseErr != nil {
+		store.lastError = "llm-modes.json 解析失败: " + parseErr.Error()
+		if backup, backupErr := os.ReadFile(path + ".last"); backupErr == nil {
+			if recovered, recoverErr := parseLlmModeConfigs(backup); recoverErr == nil {
+				store.modes = recovered
+				store.lastError = ""
+			}
+		}
+	} else {
+		store.modes = modes
+	}
+	sort.SliceStable(store.modes, func(i, j int) bool {
+		return store.modes[i].ModeID < store.modes[j].ModeID
+	})
+	return store
+}
+
+// parseLlmModeConfigs 解析配置数组并逐条归一校验（任一非法整份拒绝）。
+func parseLlmModeConfigs(raw []byte) ([]LlmModeConfig, error) {
+	var list []LlmModeConfig
+	if err := json.Unmarshal(StripBOM(raw), &list); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if err := normalizeLlmModeConfig(&list[i]); err != nil {
+			return nil, fmt.Errorf("第 %d 条非法: %w", i+1, err)
+		}
+	}
+	return list, nil
+}
+
+// normalizeLlmModeConfig 归一文本字段并校验必填项（身份 / 端点名称 / 模型 / 思考）。
+func normalizeLlmModeConfig(cfg *LlmModeConfig) error {
+	cfg.EndpointName = strings.TrimSpace(cfg.EndpointName)
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	cfg.Thinking = NormalizeReasoningEffort(cfg.Thinking)
+	if cfg.SchemaVersion != 1 {
+		return errors.New("schemaVersion 必须为 1")
+	}
+	id := ParseGUID(cfg.ModeID)
+	if id == "" || IsZeroGUID(id) {
+		return errors.New("modeId 非法")
+	}
+	cfg.ModeID = id
+	if cfg.EndpointName == "" || cfg.Model == "" {
+		return errors.New("endpointName / model 不可为空")
+	}
+	if cfg.Thinking == "" {
+		return errors.New("thinking 非法（low / high / max）")
+	}
+	return nil
+}
+
+// Configs 返回模式池副本（身份序）。
+func (s *LlmModeStore) Configs() []LlmModeConfig {
+	if s == nil {
+		return nil
+	}
+	out := make([]LlmModeConfig, len(s.modes))
+	copy(out, s.modes)
+	return out
+}
+
+// TryGet 按身份取模式副本。
+func (s *LlmModeStore) TryGet(id string) (LlmModeConfig, bool) {
+	if s == nil {
+		return LlmModeConfig{}, false
+	}
+	target := ParseGUID(id)
+	if target == "" {
+		return LlmModeConfig{}, false
+	}
+	for _, mode := range s.modes {
+		if mode.ModeID == target {
+			return mode, true
+		}
+	}
+	return LlmModeConfig{}, false
+}
+
+// ResolveDefault 解析默认模式——IsDefault 标记条目；无标记回落首条（模式池非空即须有可用默认）。
+func (s *LlmModeStore) ResolveDefault() (LlmModeConfig, bool) {
+	if s == nil || len(s.modes) == 0 {
+		return LlmModeConfig{}, false
+	}
+	for _, mode := range s.modes {
+		if mode.IsDefault {
+			return mode, true
+		}
+	}
+	return s.modes[0], true
+}
+
+// ResolveBackup 解析备用模式——IsBackup 标记条目；无备用返回 false。
+func (s *LlmModeStore) ResolveBackup() (LlmModeConfig, bool) {
+	if s == nil {
+		return LlmModeConfig{}, false
+	}
+	for _, mode := range s.modes {
+		if mode.IsBackup {
+			return mode, true
+		}
+	}
+	return LlmModeConfig{}, false
+}
+
+// NeedsSeed 是否需要生成默认模式计划——仅在「文件从未存在过且池为空」时为真（用户删空不复活）。
+func (s *LlmModeStore) NeedsSeed() bool {
+	return s != nil && s.missing && len(s.modes) == 0
+}
+
+// EnsureSeed 生成一份默认模式计划——池非空 / 端点或模型缺失时不动作。
+//
+// 默认计划 = 默认端点名称 + 其 defaultModel + 全局思考强度（空 / 非法 → high）。
+// 返回是否真的生成并落盘。
+func (s *LlmModeStore) EnsureSeed(endpointName, model, thinking string) bool {
+	if s == nil || len(s.modes) > 0 {
+		return false
+	}
+	endpointName = strings.TrimSpace(endpointName)
+	model = strings.TrimSpace(model)
+	if endpointName == "" || model == "" {
+		return false
+	}
+	effort := NormalizeReasoningEffort(thinking)
+	if effort == "" {
+		effort = "high"
+	}
+	cfg := LlmModeConfig{
+		SchemaVersion: 1,
+		ModeID:        newModeGUID(),
+		EndpointName:  endpointName,
+		Model:         model,
+		Thinking:      effort,
+		IsDefault:     true,
+	}
+	if err := normalizeLlmModeConfig(&cfg); err != nil {
+		return false
+	}
+	s.modes = append(s.modes, cfg)
+	if err := s.save(); err != nil {
+		s.lastError = "llm-modes.json 写入失败: " + err.Error()
+		s.modes = s.modes[:len(s.modes)-1]
+		return false
+	}
+	return true
+}
+
+// LastError 最近一次读取 / 写入失败原因（空 = 正常）。
+func (s *LlmModeStore) LastError() string {
+	if s == nil {
+		return ""
+	}
+	return s.lastError
+}
+
+// Save 新增或替换一份模式；普通字段替换时保留原默认 / 备用标记；池内第一条自动成为默认模式。
+func (s *LlmModeStore) Save(cfg LlmModeConfig) error {
+	if s == nil {
+		return errors.New("模式池未绑定")
+	}
+	if err := normalizeLlmModeConfig(&cfg); err != nil {
+		return err
+	}
+	replaced := false
+	for i := range s.modes {
+		if s.modes[i].ModeID == cfg.ModeID {
+			cfg.IsDefault = s.modes[i].IsDefault
+			cfg.IsBackup = s.modes[i].IsBackup
+			s.modes[i] = cfg
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		if len(s.modes) == 0 {
+			cfg.IsDefault = true
+		}
+		s.modes = append(s.modes, cfg)
+	}
+	return s.save()
+}
+
+// SetDefault 设为默认模式（清其他默认；目标兼带备用标记时一并清除）。
+func (s *LlmModeStore) SetDefault(id string) bool {
+	if s == nil {
+		return false
+	}
+	target := ParseGUID(id)
+	if target == "" || IsZeroGUID(target) {
+		return false
+	}
+	found := false
+	for i := range s.modes {
+		if s.modes[i].ModeID == target {
+			s.modes[i].IsDefault = true
+			s.modes[i].IsBackup = false
+			found = true
+			continue
+		}
+		s.modes[i].IsDefault = false
+	}
+	if !found {
+		return false
+	}
+	return s.save() == nil
+}
+
+// SetBackup 设为备用模式（唯一备用；目标为默认模式返回 false；空身份 = 取消备用）。
+func (s *LlmModeStore) SetBackup(id string) bool {
+	if s == nil {
+		return false
+	}
+	target := ParseGUID(id)
+	if id == "" || IsZeroGUID(target) {
+		for i := range s.modes {
+			s.modes[i].IsBackup = false
+		}
+		return s.save() == nil
+	}
+	if target == "" {
+		return false
+	}
+	found := false
+	for i := range s.modes {
+		if s.modes[i].ModeID == target {
+			if s.modes[i].IsDefault {
+				return false
+			}
+			s.modes[i].IsBackup = true
+			found = true
+			continue
+		}
+		s.modes[i].IsBackup = false
+	}
+	if !found {
+		return false
+	}
+	return s.save() == nil
+}
+
+// Delete 删除一份模式；删掉默认模式时首条余项自动补为默认（池非空即有默认）。
+func (s *LlmModeStore) Delete(id string) bool {
+	if s == nil {
+		return false
+	}
+	target := ParseGUID(id)
+	if target == "" {
+		return false
+	}
+	kept := make([]LlmModeConfig, 0, len(s.modes))
+	removed := false
+	hadDefault := false
+	for _, mode := range s.modes {
+		if mode.ModeID == target {
+			removed = true
+			hadDefault = hadDefault || mode.IsDefault
+			continue
+		}
+		kept = append(kept, mode)
+	}
+	if !removed {
+		return false
+	}
+	s.modes = kept
+	if hadDefault && len(s.modes) > 0 {
+		hasDefault := false
+		for _, mode := range s.modes {
+			if mode.IsDefault {
+				hasDefault = true
+				break
+			}
+		}
+		if !hasDefault {
+			s.modes[0].IsDefault = true
+		}
+	}
+	return s.save() == nil
+}
+
+// save 原子写普通配置；写前把当前有效副本留为 .last（损坏恢复源）。
+func (s *LlmModeStore) save() error {
+	sort.SliceStable(s.modes, func(i, j int) bool {
+		return s.modes[i].ModeID < s.modes[j].ModeID
+	})
+	body, err := json.MarshalIndent(s.modes, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeAtomicWithBackup(s.path, body); err != nil {
+		return err
+	}
+	s.missing = false
+	return nil
+}
+
+// newModeGUID 生成随机 GUID（v4 形态 D 文本）。
+func newModeGUID() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	raw[6] = (raw[6] & 0x0f) | 0x40
+	raw[8] = (raw[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+		raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+		raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15])
+}

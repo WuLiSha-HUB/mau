@@ -181,6 +181,28 @@ func (s *Server) handleAPIModelPost(w http.ResponseWriter, r *http.Request) {
 	writeText(w, s.apiModelSetter(model))
 }
 
+// handleAPIModePost 服务 POST /api/v1/api-mode——body {"modeId":"..."}（空串=清除选定，跟随默认 / 备用）。
+//
+// 入口面零容忍：非法 body 拒绝。
+func (s *Server) handleAPIModePost(w http.ResponseWriter, r *http.Request) {
+	if s.apiModeSetter == nil {
+		http.NotFound(w, r)
+		return
+	}
+	fields, ok := readBodyFields(r)
+	if !ok {
+		writeText(w, `{"ok":false,"error":"body 非 JSON 或缺少 modeId 字段"}`)
+		return
+	}
+	raw, exists := fields["modeId"]
+	var modeID string
+	if !exists || json.Unmarshal(raw, &modeID) != nil {
+		writeText(w, `{"ok":false,"error":"body 非 JSON 或缺少 modeId 字段"}`)
+		return
+	}
+	writeText(w, s.apiModeSetter(modeID))
+}
+
 // handleInjectProjects 服务 GET /api/v1/inject/projects——候选项目清单。
 func (s *Server) handleInjectProjects(w http.ResponseWriter, r *http.Request) {
 	if s.injectProjectsBuilder == nil {

@@ -148,6 +148,23 @@ func (s *LlmAPIStore) TryGet(id string) (LlmAPIConfig, bool) {
 	return LlmAPIConfig{}, false
 }
 
+// FindByDisplayName 按显示名查端点配置——运行模式的端点名称解析单点；未命中返回 false。
+func (s *LlmAPIStore) FindByDisplayName(name string) (LlmAPIConfig, bool) {
+	if s == nil {
+		return LlmAPIConfig{}, false
+	}
+	target := strings.TrimSpace(name)
+	if target == "" {
+		return LlmAPIConfig{}, false
+	}
+	for _, cfg := range s.configs {
+		if cfg.DisplayName == target {
+			return cfg, true
+		}
+	}
+	return LlmAPIConfig{}, false
+}
+
 // ResolveDefault 解析默认端点——IsDefault 标记条目；无默认返回 false（不做首条回落——C# 同判据）。
 func (s *LlmAPIStore) ResolveDefault() (LlmAPIConfig, bool) {
 	if s == nil {

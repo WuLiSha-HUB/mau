@@ -49,7 +49,7 @@ type sessionWiring struct {
 // 失败面全部降级出声：cat.cfg 缺失按默认值、前文缺失按空、LLM 端点缺失由请求期诚实报错。
 // llmStore / delays 为共享实例（nil = 自建——单猫测试 / 直达场景）；多猫共用同一实例
 // （管理面写入即时可见 / 延迟队列单文件单写面，Pump 按 catKey 分发）。
-func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsResult *toolpool.BuildResult, schema *config.Schema, store *config.Store, llmStore *config.LlmAPIStore, delays *session.DelayQueue, catKey string) *sessionWiring {
+func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsResult *toolpool.BuildResult, schema *config.Schema, store *config.Store, llmStore *config.LlmAPIStore, modeStore *config.LlmModeStore, delays *session.DelayQueue, catKey string) *sessionWiring {
 	wiring := &sessionWiring{CatID: catKey, DisplayName: catKey}
 	catID := wiring.CatID
 	catDir := filepath.Join(dataRoot, "sessions", catID)
@@ -176,6 +176,21 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 		Settings: func(key string) string {
 			return store.Resolve(schema, key).Value
 		},
+	}
+	// 运行模式解析——会话当前生效模式（会话级选定 → 备用角色 → 默认）→ 端点身份 + 模型 + 思考；
+	// 模式池未配置 / 端点名称未解析到 → Active=false 回落既有解析（猫绑定 / 端点角色 / 猫级思考）。
+	client.RunModeProvider = func() llm.RunMode {
+		mode, ok := admin.ResolveActiveMode(sess, modeStore)
+		if !ok {
+			return llm.RunMode{}
+		}
+		endpointID := ""
+		if llmStore != nil {
+			if endpointCfg, found := llmStore.FindByDisplayName(mode.EndpointName); found {
+				endpointID = endpointCfg.APIConfigID
+			}
+		}
+		return llm.RunMode{Active: true, EndpointID: endpointID, Model: mode.Model, Thinking: mode.Thinking}
 	}
 	// G23：请求体预算摘图 → 会话面可见提示（工具回执「已登记」不等于图到了）
 	client.OnImagesDropped = func(dropped int) {

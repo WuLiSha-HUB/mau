@@ -179,19 +179,43 @@
                             <div id="rootsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
                         </div>
                     </div>
-                    <!-- M3b LLM API 池管理——列表/新建/编辑/删除（key 掩码） -->
+                    <!-- 运行模式——端点名称 + 模型 + 思考 的打包配置；默认 / 备用标记在此（原 LLM API 池列迁入） -->
+                    <div class="cfg-sec" data-cfg="modes" data-grp="access">
+                        <div class="cfg-sec-head">
+                            <span class="cfg-sec-mark">▾</span>
+                            <span class="cfg-sec-title">运行模式</span>
+                            <span class="cfg-sec-desc">端点名称 + 模型 + 思考 的打包配置——默认 = 常规使用，备用 = 上游异常时会话临时切换（180 秒自动回默认）；会话页顶栏「运行模式」即本表</span>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+                            <span id="modesMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
+                            <span style="flex:1"></span>
+                            <button id="modesRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                        </div>
+                        <table class="box-table" id="modesTable"><thead><tr><th style="width:16%">默认/备用</th><th style="width:22%">端点名称</th><th style="width:17%">模型</th><th style="width:10%">思考</th><th style="width:23%">模式（端点：模型：思考）</th><th style="width:8%">操作</th></tr></thead><tbody></tbody></table>
+                        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+                            <input id="modeNewEndpoint" placeholder="端点名称（LLM API 池的名称）" style="width:200px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="modeNewModel" placeholder="模型" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <select id="modeNewThinking" style="background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                                <option value="low">思考 low</option>
+                                <option value="high" selected>思考 high</option>
+                                <option value="max">思考 max</option>
+                            </select>
+                            <button id="modeAddBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">添加模式</button>
+                        </div>
+                    </div>
+                    <!-- M3b LLM API 池管理——列表/新建/编辑/删除（key 掩码）；默认 / 备用标记已移至「运行模式」 -->
                     <div class="cfg-sec" data-cfg="apis" data-grp="access">
                         <div class="cfg-sec-head">
                             <span class="cfg-sec-mark">▾</span>
                             <span class="cfg-sec-title">LLM API 池</span>
-                            <span class="cfg-sec-desc">多套 LLM 端点 / 密钥的候选池——猫级切换即生效；默认=常规消费站，备用=上游异常时会话临时切换站（180 秒自动回默认）；Key 掩码显示</span>
+                            <span class="cfg-sec-desc">多套 LLM 端点 / 密钥的候选池——猫级切换即生效；默认 / 备用标记在「运行模式」；Key 掩码显示</span>
                         </div>
                         <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
                             <span id="apisMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag)"></span>
                             <span style="flex:1"></span>
                             <button id="apisRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
                         </div>
-                        <table class="box-table" id="apisTable"><thead><tr><th style="width:16%">默认/备用</th><th style="width:10%">名称</th><th style="width:10%">配置 ID</th><th style="width:7%">类型</th><th style="width:19%">端点</th><th style="width:9%">模型</th><th style="width:9%">Key</th><th style="width:8%">操作</th><th style="width:12%">测试</th></tr></thead><tbody></tbody></table>
+                        <table class="box-table" id="apisTable"><thead><tr><th style="width:12%">名称</th><th style="width:10%">配置 ID</th><th style="width:7%">类型</th><th style="width:24%">端点</th><th style="width:12%">模型</th><th style="width:10%">Key</th><th style="width:8%">操作</th><th style="width:12%">测试</th></tr></thead><tbody></tbody></table>
                         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
                             <input id="apiNewName" placeholder="名称" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                             <input id="apiNewType" placeholder="类型(deepseek)" style="width:110px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">

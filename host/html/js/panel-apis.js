@@ -46,48 +46,7 @@ function renderApiRow(api) {
     };
     var inputs = {};
 
-    // 默认 / 备用列（最左）——紫星=当前默认 / 灰星=非默认；备用位绿菱 ◈ + 「取消备用」
-    // 互斥：默认行不出备用入口（默认与备用不得兼）；备用行仍可「设为默认」（后端置默认时清备用标记）
-    var tdDefault = document.createElement('td');
-    tdDefault.style.whiteSpace = 'nowrap';
-    var star = document.createElement('span');
-    star.className = api.isDefault ? 'api-star-on' : 'api-star-off';
-    star.textContent = '★';
-    tdDefault.appendChild(star);
-    if (api.isDefault) {
-        var nowTag = document.createElement('span');
-        nowTag.className = 'api-def-now';
-        nowTag.textContent = '已是默认';
-        tdDefault.appendChild(nowTag);
-    } else {
-        var defBtn = document.createElement('button');
-        defBtn.textContent = '设为默认';
-        defBtn.className = 'btn-mini accent';
-        defBtn.style.marginLeft = '4px';
-        defBtn.onclick = function () { setDefaultApi(api); };
-        tdDefault.appendChild(defBtn);
-        if (api.isBackup) {
-            var bStar = document.createElement('span');
-            bStar.className = 'api-backup-on';
-            bStar.textContent = '◈';
-            tdDefault.appendChild(bStar);
-            var bOff = document.createElement('button');
-            bOff.textContent = '取消备用';
-            bOff.className = 'btn-mini';
-            bOff.style.marginLeft = '4px';
-            bOff.onclick = function () { setBackupApi(api, true); };
-            tdDefault.appendChild(bOff);
-        } else {
-            var bBtn = document.createElement('button');
-            bBtn.textContent = '设为备用';
-            bBtn.className = 'btn-mini info';
-            bBtn.style.marginLeft = '4px';
-            bBtn.onclick = function () { setBackupApi(api, false); };
-            tdDefault.appendChild(bBtn);
-        }
-    }
-    tr.appendChild(tdDefault);
-
+    // 默认 / 备用列已移至「运行模式」区（该块只管端点与密钥）
     var tdName = document.createElement('td');
     tdName.style.color = 'var(--ch-identity)';
     inputs.displayName = cellInput(cells.displayName, '名称');
@@ -269,6 +228,241 @@ function setBackupApi(api, clear) {
             apisMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
         });
 }
+
+// [段14b] 运行模式池管理（config 页签——端点名称 + 模型 + 思考 打包配置）
+// 默认 / 备用标记在此（原 LLM API 池「默认/备用」列迁入）；会话页顶栏「现用的运行模式」即本表。
+var modesTableBody = document.querySelector('#modesTable tbody');
+var modesMsgEl = document.getElementById('modesMsg');
+
+function loadModes() {
+    fetch('/api/v1/llm-modes')
+        .then(function (r) { return r.json(); })
+        .then(function (d) { renderModes(d.items || []); })
+        .catch(function () { modesMsgEl.textContent = '运行模式加载失败——宿主未运行？'; });
+}
+
+function renderModes(items) {
+    modesTableBody.textContent = '';
+    modesMsgEl.textContent = items.length + ' 个运行模式';
+    for (var i = 0; i < items.length; i++) {
+        renderModeRow(items[i]);
+    }
+}
+
+// 模式行——默认/备用列（★ 紫星 / ◈ 绿菱，互斥）+ 端点名称 / 模型 / 思考 行内编辑 + 删除
+function renderModeRow(mode) {
+    var tr = document.createElement('tr');
+    var orig = {
+        endpointName: mode.endpointName || '',
+        model: mode.model || '',
+        thinking: mode.thinking || 'high'
+    };
+
+    var tdDefault = document.createElement('td');
+    tdDefault.style.whiteSpace = 'nowrap';
+    var star = document.createElement('span');
+    star.className = mode.isDefault ? 'api-star-on' : 'api-star-off';
+    star.textContent = '★';
+    tdDefault.appendChild(star);
+    if (mode.isDefault) {
+        var nowTag = document.createElement('span');
+        nowTag.className = 'api-def-now';
+        nowTag.textContent = '已是默认';
+        tdDefault.appendChild(nowTag);
+    } else {
+        var defBtn = document.createElement('button');
+        defBtn.textContent = '设为默认';
+        defBtn.className = 'btn-mini accent';
+        defBtn.style.marginLeft = '4px';
+        defBtn.onclick = function () { setDefaultMode(mode); };
+        tdDefault.appendChild(defBtn);
+        if (mode.isBackup) {
+            var bStar = document.createElement('span');
+            bStar.className = 'api-backup-on';
+            bStar.textContent = '◈';
+            tdDefault.appendChild(bStar);
+            var bOff = document.createElement('button');
+            bOff.textContent = '取消备用';
+            bOff.className = 'btn-mini';
+            bOff.style.marginLeft = '4px';
+            bOff.onclick = function () { setBackupMode(mode, true); };
+            tdDefault.appendChild(bOff);
+        } else {
+            var bBtn = document.createElement('button');
+            bBtn.textContent = '设为备用';
+            bBtn.className = 'btn-mini info';
+            bBtn.style.marginLeft = '4px';
+            bBtn.onclick = function () { setBackupMode(mode, false); };
+            tdDefault.appendChild(bBtn);
+        }
+    }
+    tr.appendChild(tdDefault);
+
+    var tdEndpoint = document.createElement('td');
+    tdEndpoint.style.color = 'var(--ch-identity)';
+    var inpEndpoint = cellInput(orig.endpointName, '端点名称（LLM API 池的名称）');
+    tdEndpoint.appendChild(inpEndpoint);
+    tr.appendChild(tdEndpoint);
+
+    var tdModel = document.createElement('td');
+    var inpModel = cellInput(orig.model, '模型');
+    tdModel.appendChild(inpModel);
+    tr.appendChild(tdModel);
+
+    var tdThinking = document.createElement('td');
+    var selThinking = document.createElement('select');
+    selThinking.style.width = '100%';
+    var thinkValues = ['low', 'high', 'max'];
+    for (var t = 0; t < thinkValues.length; t++) {
+        var opt = document.createElement('option');
+        opt.value = thinkValues[t];
+        opt.textContent = thinkValues[t];
+        if (thinkValues[t] === orig.thinking) { opt.selected = true; }
+        selThinking.appendChild(opt);
+    }
+    tdThinking.appendChild(selThinking);
+    tr.appendChild(tdThinking);
+
+    var tdLabel = document.createElement('td');
+    tdLabel.style.color = 'var(--ch-fg-weak)';
+    tdLabel.style.fontSize = '11px';
+    tdLabel.style.wordBreak = 'break-all';
+    tdLabel.textContent = mode.label || (orig.endpointName + '：' + orig.model + '：' + orig.thinking);
+    tr.appendChild(tdLabel);
+
+    var sendEdit = function (label) {
+        submitModeEdit(mode, {
+            endpointName: inpEndpoint.value.trim(),
+            model: inpModel.value.trim(),
+            thinking: selThinking.value
+        }, orig, label);
+    };
+    wireInlineEdit(inpEndpoint, orig.endpointName, function () { sendEdit('端点名称'); });
+    wireInlineEdit(inpModel, orig.model, function () { sendEdit('模型'); });
+    selThinking.addEventListener('change', function () {
+        if (selThinking.value === orig.thinking) { return; }
+        sendEdit('思考');
+    });
+
+    var tdOp = document.createElement('td');
+    var delBtn = document.createElement('button');
+    delBtn.textContent = '删除';
+    delBtn.className = 'btn-mini danger';
+    delBtn.onclick = function () {
+        if (!confirm('删除运行模式「' + (mode.label || mode.modeId) + '」？')) { return; }
+        fetch('/api/v1/llm-modes/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modeId: mode.modeId })
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                modesMsgEl.textContent = d.ok ? '已删除' : '删除失败: ' + d.error;
+                loadModes();
+            })
+            .catch(function (e) {
+                modesMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
+            });
+    };
+    tdOp.appendChild(delBtn);
+    tr.appendChild(tdOp);
+
+    modesTableBody.appendChild(tr);
+}
+
+// 行内提交——三字段整行送（后端按字段整体写入；默认 / 备用标记保留）
+function submitModeEdit(mode, next, orig, label) {
+    if (!next.endpointName) { next.endpointName = orig.endpointName; }
+    if (!next.model) { next.model = orig.model; }
+    if (!next.thinking) { next.thinking = orig.thinking; }
+    modesMsgEl.textContent = '保存中…（' + label + '）';
+    fetch('/api/v1/llm-modes/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            modeId: mode.modeId,
+            endpointName: next.endpointName,
+            model: next.model,
+            thinking: next.thinking
+        })
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            modesMsgEl.textContent = d.ok ? ('已保存（' + label + '）') : '保存失败: ' + d.error;
+            loadModes();
+        })
+        .catch(function (e) {
+            modesMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
+        });
+}
+
+// 添加运行模式——底部表单（端点名称 + 模型 + 思考）
+function modeSubmit() {
+    var payload = {
+        endpointName: document.getElementById('modeNewEndpoint').value.trim(),
+        model: document.getElementById('modeNewModel').value.trim(),
+        thinking: document.getElementById('modeNewThinking').value
+    };
+    fetch('/api/v1/llm-modes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            modesMsgEl.textContent = d.ok ? '已添加运行模式' : '失败: ' + d.error;
+            if (d.ok) {
+                document.getElementById('modeNewEndpoint').value = '';
+                document.getElementById('modeNewModel').value = '';
+                loadModes();
+            }
+        })
+        .catch(function (e) {
+            modesMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
+        });
+}
+
+// 设为默认模式——POST /api/v1/llm-modes/default
+function setDefaultMode(mode) {
+    fetch('/api/v1/llm-modes/default', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modeId: mode.modeId })
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            modesMsgEl.textContent = d.ok ? '默认模式已切换: ' + (mode.label || mode.modeId) : '失败: ' + d.error;
+            loadModes();
+        })
+        .catch(function (e) {
+            modesMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
+        });
+}
+
+// 设为备用 / 取消备用模式——POST /api/v1/llm-modes/backup（唯一备用；与默认互斥）
+function setBackupMode(mode, clear) {
+    fetch('/api/v1/llm-modes/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modeId: clear ? '' : mode.modeId })
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (d.ok) {
+                modesMsgEl.textContent = clear ? '已取消备用模式' : ('备用模式已设为: ' + (mode.label || mode.modeId));
+            } else {
+                modesMsgEl.textContent = '失败: ' + d.error;
+            }
+            loadModes();
+        })
+        .catch(function (e) {
+            modesMsgEl.textContent = '请求失败: ' + e.message + '（宿主未运行或端点不存在？）';
+        });
+}
+
+document.getElementById('modeAddBtn').onclick = modeSubmit;
+document.getElementById('modesRefresh').onclick = loadModes;
+loadModes();
 
 document.getElementById('apiAddBtn').onclick = apiSubmit;
 document.getElementById('apisRefresh').onclick = loadApis;

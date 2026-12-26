@@ -14,68 +14,99 @@ import (
 	"cathome5/host/session"
 )
 
-// apiRolePayload 端点角色信息（字段序对齐 C# GetApiRoleJson 的 JsonUtil.Object 顺序）。
+// apiRoleModeItem 运行模式下拉项。
+type apiRoleModeItem struct {
+	// ModeID 模式身份
+	ModeID string `json:"modeId"`
+	// EndpointName 端点名称
+	EndpointName string `json:"endpointName"`
+	// Model 模型名
+	Model string `json:"model"`
+	// Thinking 思考强度
+	Thinking string `json:"thinking"`
+	// Label 模式计划文本（端点名称：模型：思考）
+	Label string `json:"label"`
+	// IsDefault 默认模式标记
+	IsDefault bool `json:"isDefault"`
+	// IsBackup 备用模式标记
+	IsBackup bool `json:"isBackup"`
+}
+
+// apiRolePayload 运行模式标签信息（GET /api/v1/api-role 数据源）。
 type apiRolePayload struct {
 	// Role 当前角色（主要 / 备用）
 	Role string `json:"role"`
-	// Primary 主要站模型名
-	Primary string `json:"primary"`
-	// Backup 备用站模型名
-	Backup string `json:"backup"`
-	// PrimaryName 主要站端点名
-	PrimaryName string `json:"primaryName"`
-	// BackupName 备用站端点名
-	BackupName string `json:"backupName"`
-	// ActiveName 当前生效端点名
-	ActiveName string `json:"activeName"`
-	// ActiveModel 当前生效模型名
-	ActiveModel string `json:"activeModel"`
-	// Override 会话级临时模型（空 = 跟随端点默认）
+	// Active 是否解析到运行模式（false = 无模式，前端回落占位）
+	Active bool `json:"active"`
+	// ModeID 当前生效模式身份
+	ModeID string `json:"modeId"`
+	// ModeLabel 当前生效模式计划文本（端点名称：模型：思考）
+	ModeLabel string `json:"modeLabel"`
+	// EndpointName 当前生效模式端点名称
+	EndpointName string `json:"endpointName"`
+	// Model 当前生效模式模型名
+	Model string `json:"model"`
+	// Thinking 当前生效模式思考强度
+	Thinking string `json:"thinking"`
+	// Override 会话级选定模式（modeId；空 = 跟随默认 / 备用角色）
 	Override string `json:"override"`
+	// Modes 运行模式下拉源（全量）
+	Modes []apiRoleModeItem `json:"modes"`
 }
 
-// BuildAPIRoleJSON 端点角色信息 JSON——GET /api/v1/api-role 数据源（对话页 [API:端点名[模型]] 标签）。
-func BuildAPIRoleJSON(sess *session.Session, store *config.LlmAPIStore, apiConfigID string) string {
+// ResolveActiveMode 解析会话当前生效的运行模式——无模式返回 false（调用方回落既有解析）。
+//
+// 优先级：会话级选定（RunModeOverride）→ 备用角色（EndpointRole 生效且备用模式存在）→ 默认模式。
+func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (config.LlmModeConfig, bool) {
+	if modeStore == nil {
+		return config.LlmModeConfig{}, false
+	}
+	if sess != nil {
+		if id := sess.RunModeOverride(); id != "" {
+			if mode, ok := modeStore.TryGet(id); ok {
+				return mode, true
+			}
+		}
+		if sess.APIRoleBackup() {
+			if mode, ok := modeStore.ResolveBackup(); ok {
+				return mode, true
+			}
+		}
+	}
+	return modeStore.ResolveDefault()
+}
+
+// BuildAPIRoleJSON 运行模式标签 JSON——GET /api/v1/api-role 数据源（对话页顶栏「现用的运行模式」标签）。
+func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore) string {
 	role := "主要"
 	override := ""
 	if sess != nil {
 		role = sess.APIRoleText()
-		override = sess.ModelOverride()
+		override = sess.RunModeOverride()
 	}
-	primaryModel := ""
-	primaryName := ""
-	backupModel := ""
-	backupName := ""
-	if store != nil {
-		if primary := resolvePrimaryConfig(store, apiConfigID); primary != nil {
-			primaryModel = primary.DefaultModel
-			primaryName = primary.DisplayName
+	payload := apiRolePayload{Role: role, Override: override, Modes: []apiRoleModeItem{}}
+	if modeStore != nil {
+		for _, mode := range modeStore.Configs() {
+			payload.Modes = append(payload.Modes, apiRoleModeItem{
+				ModeID:       mode.ModeID,
+				EndpointName: mode.EndpointName,
+				Model:        mode.Model,
+				Thinking:     mode.Thinking,
+				Label:        mode.Label(),
+				IsDefault:    mode.IsDefault,
+				IsBackup:     mode.IsBackup,
+			})
 		}
-		if backup := resolveBackupConfig(store); backup != nil {
-			backupModel = backup.DefaultModel
-			backupName = backup.DisplayName
+		if active, ok := ResolveActiveMode(sess, modeStore); ok {
+			payload.Active = true
+			payload.ModeID = active.ModeID
+			payload.ModeLabel = active.Label()
+			payload.EndpointName = active.EndpointName
+			payload.Model = active.Model
+			payload.Thinking = active.Thinking
 		}
 	}
-	useBackup := role == "备用"
-	activeName := primaryName
-	activeModel := primaryModel
-	if useBackup {
-		activeName = backupName
-		activeModel = backupModel
-	}
-	if override != "" {
-		activeModel = override
-	}
-	return jsonText(apiRolePayload{
-		Role:        role,
-		Primary:     primaryModel,
-		Backup:      backupModel,
-		PrimaryName: primaryName,
-		BackupName:  backupName,
-		ActiveName:  activeName,
-		ActiveModel: activeModel,
-		Override:    override,
-	})
+	return jsonText(payload)
 }
 
 // apiModelsPayload 模型清单（字段序对齐 C# BuildApiModelsJsonAsync）。

@@ -114,6 +114,8 @@ type Session struct {
 	apiRole APIRole
 	// modelOverride 会话级临时模型（空=跟随端点默认；不回写端点池配置）
 	modelOverride string
+	// runModeOverride 会话级运行模式选定（modeId；空=跟随默认 / 备用模式角色；新会话重置）
+	runModeOverride string
 	// modelOverrideHook 覆盖值变更回调（装配层接线，把值同步到请求面 llm.Client；nil = 未接线）
 	//
 	// 用途：session.new 重建要重置覆盖，而 Session 不能 import llm（llm 已 import session）——
@@ -624,6 +626,8 @@ func (s *Session) ToggleAPIRole() string {
 	s.mu.Lock()
 	role := s.apiRole
 	catKey := s.CatKey
+	// 切换默认 / 备用模式即清会话级选定（点击意味着「回到默认 ⇄ 备用」）
+	s.runModeOverride = ""
 	s.mu.Unlock()
 	if role == nil {
 		return "主要"
@@ -695,6 +699,25 @@ func (s *Session) ModelOverride() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.modelOverride
+}
+
+// SetRunModeOverride 会话级运行模式选定——空串 = 清除选定（跟随默认 / 备用模式）；返回归一后的 modeId。
+//
+// 写面唯一入口：REST /api/v1/api-mode（下拉选模式 / 清选定）与 session.new 重建（重置）共用；
+// 请求面 llm.Client 经 RunModeProvider 实时读本字段（单一真相源，无第二份副本）。
+func (s *Session) SetRunModeOverride(modeID string) string {
+	value := strings.TrimSpace(modeID)
+	s.mu.Lock()
+	s.runModeOverride = value
+	s.mu.Unlock()
+	return value
+}
+
+// RunModeOverride 会话级运行模式选定（空 = 跟随默认 / 备用模式）。
+func (s *Session) RunModeOverride() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runModeOverride
 }
 
 // SetDelayQueue 接线延迟队列（timer 排程 + state.delay 段数据源；nil = 未接线）。

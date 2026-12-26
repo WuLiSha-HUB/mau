@@ -39,6 +39,8 @@ type Deps struct {
 	Groups *group.Store
 	// LLMStore 端点池存储（管理面读写与请求面同一实例——写入即时可见）
 	LLMStore *config.LlmAPIStore
+	// LlmModeStore 运行模式池存储（端点名称 + 模型 + 思考 的打包配置；默认 / 备用标记在此）
+	LlmModeStore *config.LlmModeStore
 	// DB 条目库服务（段 11 四端点 + allLibs 库池的数据源；nil = 服务未绑定）
 	DB *db.Service
 	// Session 默认会话（单猫形态回退——多猫面按 cat 走 SessionFor）
@@ -101,6 +103,13 @@ func Register(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("POST /api/v1/llm-apis/default", d.handleLlmApisDefault)
 	mux.HandleFunc("POST /api/v1/llm-apis/backup", d.handleLlmApisBackup)
 	mux.HandleFunc("POST /api/v1/llm-apis/probe", d.handleLlmApisProbe)
+	// [段1b] 运行模式池——端点名称 + 模型 + 思考 打包配置（默认 / 备用标记在此）
+	mux.HandleFunc("GET /api/v1/llm-modes", d.handleLlmModesGet)
+	mux.HandleFunc("POST /api/v1/llm-modes", d.handleLlmModesPost)
+	mux.HandleFunc("POST /api/v1/llm-modes/edit", d.handleLlmModesEdit)
+	mux.HandleFunc("POST /api/v1/llm-modes/delete", d.handleLlmModesDelete)
+	mux.HandleFunc("POST /api/v1/llm-modes/default", d.handleLlmModesDefault)
+	mux.HandleFunc("POST /api/v1/llm-modes/backup", d.handleLlmModesBackup)
 	// [段2] 每猫配置读写 + 会话详情
 	mux.HandleFunc("GET /api/v1/cat-config", d.handleCatConfigGet)
 	mux.HandleFunc("POST /api/v1/cat-config", d.handleCatConfigPost)

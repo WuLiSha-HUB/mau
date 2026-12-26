@@ -55,6 +55,9 @@ func (s *Server) routes() {
 	if s.apiModelSetter != nil {
 		s.mux.HandleFunc("POST /api/v1/api-model", s.handleAPIModelPost)
 	}
+	if s.apiModeSetter != nil {
+		s.mux.HandleFunc("POST /api/v1/api-mode", s.handleAPIModePost)
+	}
 	// 项目挂载三件——管理面已注册同名路由（段 12 同一实现）：此处不重复注册（ServeMux 同模式重复注册会 panic）。
 	// 管理面未挂载时由条件面补挂（C# 对话页实例 RouteRegistrar 同语义）。
 	if s.adminRegister != nil {

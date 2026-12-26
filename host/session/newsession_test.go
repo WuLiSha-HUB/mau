@@ -146,6 +146,25 @@ func TestRebuildDisplayNameKeep(t *testing.T) {
 	}
 }
 
+// TestRunModeOverrideReset 会话级运行模式选定——切换默认/备用即清；新会话重建重置。
+func TestRunModeOverrideReset(t *testing.T) {
+	dir := withSessionDirs(t)
+	s := newTestSessionInSessions(t, dir, "cat-mode-reset")
+	s.SetAPIRole(&fakeAPIRole{})
+	if got := s.SetRunModeOverride("  mode-1  "); got != "mode-1" || s.RunModeOverride() != "mode-1" {
+		t.Fatalf("选定未生效: %q", got)
+	}
+	s.ToggleAPIRole()
+	if got := s.RunModeOverride(); got != "" {
+		t.Fatalf("切换默认/备用后应清会话级选定: %q", got)
+	}
+	s.SetRunModeOverride("mode-2")
+	s.Rebuild(SessionNewOptions{DisplayName: "猫丁", SystemPrompt: "SYS"})
+	if got := s.RunModeOverride(); got != "" {
+		t.Fatalf("重建未重置运行模式选定: %q", got)
+	}
+}
+
 // TestRebuildResetsModelOverride 新会话重置会话级临时模型——作用域 = 会话级（关页重进沿用、session.new 重置）。
 //
 // 判据两条：① 重建后覆盖归空（标签回端点默认）；② 钩子随写面回调（请求面副本同步清）。

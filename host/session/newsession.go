@@ -44,6 +44,8 @@ func (s *Session) Rebuild(opts SessionNewOptions) string {
 	// 会话级临时模型随重建重置——新会话从端点默认模型起（作用域=会话级：关页重进沿用、
 	// session.new 重置；写经 SetModelOverride → 回调同步请求面副本）
 	s.SetModelOverride("")
+	// 会话级运行模式选定随重建重置——新会话从默认 / 备用模式角色起
+	s.SetRunModeOverride("")
 	// 前文落盘重写（空前文 = 只留 system）
 	if s.Store != nil {
 		s.Store.Rewrite(s.Context.Messages())
