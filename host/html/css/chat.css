@@ -148,10 +148,13 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 #chatApiRole:hover { background: var(--ch-bg-hover); }
 #chatApiRole.backup { color: var(--ch-ok); border-color: var(--ch-ok); }
 #chatApiRole .apirole-main { min-width: 0; }
-/* 运行模式右键小窗——上下两栏（上栏 当前使用的运行模式 · 本猫调整；下栏 默认模式的快速配置） */
-.apirole-pop { position: fixed; z-index: 70; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); border-radius: 6px; box-shadow: 0 8px 24px var(--ch-shadow-strong); width: 380px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+/* 运行模式右键小窗——上下两栏（上栏 当前使用的运行模式 · 跟随/独立 + 本猫调整；下栏 全部运行模式 · 设默认/备用/本猫用此方案/编辑） */
+.apirole-pop { position: fixed; z-index: 70; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); border-radius: 6px; box-shadow: 0 8px 24px var(--ch-shadow-strong); width: 380px; max-height: calc(100vh - 60px); overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .apirole-pop-sec { border: 1px solid var(--ch-line-faint); border-radius: 5px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
-.apirole-pop-head { color: var(--ch-identity); font-size: var(--ch-fs-tag); font-weight: bold; }
+.apirole-pop-head { color: var(--ch-identity); font-size: var(--ch-fs-tag); font-weight: bold; display: flex; align-items: center; gap: 6px; }
+.apirole-pop-badge { margin-left: auto; background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 1px 8px; cursor: default; font-family: inherit; font-size: var(--ch-fs-sub); border-radius: 3px; }
+.apirole-pop-badge.independent { border-color: var(--ch-ok); color: var(--ch-ok); cursor: pointer; }
+.apirole-pop-badge.independent:hover { background: var(--ch-bg-hover); }
 .apirole-pop-row { display: flex; align-items: center; gap: 6px; font-size: var(--ch-fs-tag); }
 .apirole-pop-label { flex: 0 0 56px; color: var(--ch-fg-weak); }
 .apirole-pop-input { flex: 1; min-width: 0; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 3px 6px; font-family: inherit; font-size: var(--ch-fs-tag); }
@@ -161,6 +164,13 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .apirole-pop-btn.primary { border-color: var(--ch-bg-accent); color: var(--ch-fg-strong); }
 .apirole-pop-msg { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
 .apirole-pop-hint { color: var(--ch-fg-weak); font-size: var(--ch-fs-sub); }
+.apirole-mode-row { border-top: 1px dashed var(--ch-line-faint); padding-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+.apirole-mode-line { display: flex; align-items: center; gap: 6px; font-size: var(--ch-fs-tag); }
+.apirole-mode-label { color: var(--ch-fg); min-width: 0; overflow-wrap: anywhere; }
+.apirole-mode-tag { border: 1px solid var(--ch-line); border-radius: 3px; padding: 0 5px; font-size: var(--ch-fs-sub); color: var(--ch-fg-weak); }
+.apirole-mode-tag.default { border-color: var(--ch-identity); color: var(--ch-identity); }
+.apirole-mode-tag.backup { border-color: var(--ch-ok); color: var(--ch-ok); }
+.apirole-mode-edit { border: 1px solid var(--ch-line-faint); border-radius: 4px; padding: 4px 6px; display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
 /* 前文弹层（js/chat/ctx.js）——信息位整行点击开的小窗口（四视图：按条 / 按 tokens / 关键信息 / 完整前文） */
 #chatInfo { cursor: pointer; }
 #chatInfo:hover { color: var(--ch-identity); }

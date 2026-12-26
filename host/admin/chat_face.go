@@ -58,6 +58,10 @@ type apiRolePayload struct {
 	Thinking string `json:"thinking"`
 	// Override 会话级选定模式（modeId；空 = 跟随默认 / 备用角色）
 	Override string `json:"override"`
+	// CatModeId 本猫独立选定的模式身份（cat.cfg runModeAdjust.ModeID；空 = 未独立）
+	CatModeId string `json:"catModeId"`
+	// Independent 独立态（true = 本猫有调整或会话级选定；false = 跟随默认 / 备用角色）
+	Independent bool `json:"independent"`
 	// CatModel 本猫调整模型（对当前生效模式；空 = 未调整）
 	CatModel string `json:"catModel"`
 	// CatThinking 本猫调整思考（对当前生效模式；空 = 未调整）
@@ -70,8 +74,8 @@ type apiRolePayload struct {
 
 // ResolveActiveMode 解析会话当前生效的运行模式——无模式返回 false（调用方回落既有解析）。
 //
-// 优先级：会话级选定（RunModeOverride）→ 备用角色（EndpointRole 生效且备用模式存在）→ 默认模式；
-// 末了按本猫调整（cat.cfg → Session.CatRunModeAdjust）覆盖同一 modeId 的 模型 / 思考（新会话保持）。
+// 优先级：会话级选定（RunModeOverride）→ 本猫独立选定（cat.cfg → runModeAdjust.ModeID）→ 备用角色
+// （EndpointRole 生效且备用模式存在）→ 默认模式；末了按本猫调整（同 modeId 的 模型 / 思考）覆盖（新会话保持）。
 func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (config.LlmModeConfig, bool) {
 	if modeStore == nil {
 		return config.LlmModeConfig{}, false
@@ -82,6 +86,13 @@ func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (c
 		if id := sess.RunModeOverride(); id != "" {
 			if picked, ok := modeStore.TryGet(id); ok {
 				mode, found = picked, true
+			}
+		}
+		if !found {
+			if adjustModeID, _, _ := sess.CatRunModeAdjust(); adjustModeID != "" {
+				if picked, ok := modeStore.TryGet(adjustModeID); ok {
+					mode, found = picked, true
+				}
 			}
 		}
 		if !found && sess.APIRoleBackup() {
@@ -117,15 +128,21 @@ func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (c
 func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llmStore *config.LlmAPIStore) string {
 	role := "主要"
 	override := ""
+	catModeID := ""
 	if sess != nil {
 		role = sess.APIRoleText()
 		override = sess.RunModeOverride()
+		if adjustModeID, _, _ := sess.CatRunModeAdjust(); adjustModeID != "" {
+			catModeID = adjustModeID
+		}
 	}
 	payload := apiRolePayload{
-		Role:      role,
-		Override:  override,
-		Modes:     []apiRoleModeItem{},
-		Endpoints: []apiRoleEndpointItem{},
+		Role:        role,
+		Override:    override,
+		CatModeId:   catModeID,
+		Independent: override != "" || catModeID != "",
+		Modes:       []apiRoleModeItem{},
+		Endpoints:   []apiRoleEndpointItem{},
 	}
 	if modeStore != nil {
 		for _, mode := range modeStore.Configs() {
@@ -180,9 +197,11 @@ type catRunModeAdjustResult struct {
 	Error string `json:"error,omitempty"`
 }
 
-// SetCatRunModeAdjust 写入本猫运行模式调整（对话页右键小窗「本猫调整」）——落 cat.cfg + Apply 实时生效。
+// SetCatRunModeAdjust 写入本猫运行模式调整（对话页右键小窗「本猫调整」/ 下栏「本猫用此方案」）——
+// 落 cat.cfg + Apply 实时生效。
 //
-// model / thinking 全空 = 清除本猫调整（RunModeAdjust=nil）；非空时 modeId 须为模式池内已存在的模式。
+// modeId 非空 = 本猫独立选定该模式（模型 / 思考可空 = 用模式自身字段）；三字段全空 = 清除本猫独立设置
+// （RunModeAdjust=nil，回到跟随）；已是未调整时清除为幂等空操作（不落盘）。
 // 新会话保持（cat.cfg 持久；与 session.new 会清掉的会话级选定相反）。
 func (d *Deps) SetCatRunModeAdjust(catKey, modeID, model, thinking string) string {
 	if catKey == "" || !config.IsSafeCatKey(catKey) {
@@ -196,7 +215,7 @@ func (d *Deps) SetCatRunModeAdjust(catKey, modeID, model, thinking string) strin
 	trimmedModel := strings.TrimSpace(model)
 	trimmedModeID := strings.TrimSpace(modeID)
 	var adjust *config.RunModeAdjust
-	if trimmedModel != "" || normalizedThinking != "" {
+	if trimmedModeID != "" || trimmedModel != "" || normalizedThinking != "" {
 		parsed := config.ParseGUID(trimmedModeID)
 		if parsed == "" || config.IsZeroGUID(parsed) {
 			return jsonText(catRunModeAdjustResult{OK: false, Error: "modeId 非法"})
@@ -213,6 +232,10 @@ func (d *Deps) SetCatRunModeAdjust(catKey, modeID, model, thinking string) strin
 	cfg, err := config.LoadCatCfg(path)
 	if err != nil || cfg == nil {
 		return jsonText(catRunModeAdjustResult{OK: false, Error: "cat.cfg 不存在: " + catKey})
+	}
+	if adjust == nil && cfg.RunModeAdjust == nil {
+		// 已是「未调整」——幂等清除（不重复写盘 / Apply）
+		return jsonText(catRunModeAdjustResult{OK: true})
 	}
 	cfg.RunModeAdjust = adjust
 	if err := config.SaveCatCfg(path, cfg); err != nil {

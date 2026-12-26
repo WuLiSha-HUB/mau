@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -191,5 +192,29 @@ func TestLlmModesCRUDFlow(t *testing.T) {
 	}
 	if items = listLlmModes(t, deps); len(items) != 0 {
 		t.Fatalf("删空后不应自动复活：%+v", items)
+	}
+}
+
+// TestRegisterChatPageRoutesLlmModes 对话页端口——运行模式 编辑 / 默认 / 备用 三路由已注册（非 404）。
+func TestRegisterChatPageRoutesLlmModes(t *testing.T) {
+	deps, _ := newModeTestDeps(t)
+	listLlmModes(t, deps) // 触发默认模式生成
+	mux := http.NewServeMux()
+	RegisterChatPageRoutes(mux, deps)
+	cases := []struct {
+		path string
+		body string
+	}{
+		{"/api/v1/llm-modes/default", `{"modeId":""}`},
+		{"/api/v1/llm-modes/backup", `{"modeId":""}`},
+		{"/api/v1/llm-modes/edit", `{"modeId":"","endpointName":"","model":"","thinking":""}`},
+	}
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s 应已注册（200），实际 %d（%s）", tc.path, rec.Code, rec.Body.String())
+		}
 	}
 }

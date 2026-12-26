@@ -79,6 +79,9 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	if payload["catModel"] != "" || payload["catThinking"] != "" {
 		t.Fatalf("未调整时 catModel / catThinking 应为空 %+v", payload)
 	}
+	if payload["independent"] != false || payload["catModeId"] != "" {
+		t.Fatalf("未调整时应为跟随态 %+v", payload)
+	}
 	modes := payload["modes"].([]any)
 	if len(modes) != 2 {
 		t.Fatalf("下拉源应列 2 条模式: %+v", modes)
@@ -95,6 +98,9 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
 	if payload["override"] != defaultID || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("会话级选定态不符 %+v", payload)
+	}
+	if payload["independent"] != true {
+		t.Fatalf("会话级选定应计独立态 %+v", payload)
 	}
 
 	// 池未绑定——字段为空串 / active=false（前端回落占位符）
@@ -127,7 +133,7 @@ func TestBuildAPIRoleJSONEndpoints(t *testing.T) {
 	}
 }
 
-// TestResolveActiveModeCatAdjust 本猫调整——只对同一 modeId 覆盖模型 / 思考（新会话保持）。
+// TestResolveActiveModeCatAdjust 本猫独立选定 / 调整——优先于角色（默认 / 备用）· 同 modeId 覆盖 模型 / 思考。
 func TestResolveActiveModeCatAdjust(t *testing.T) {
 	modeStore, defaultID, backupID := newChatFaceModeStore(t)
 	sess := session.NewSession("", session.NewContext(), nil, nil)
@@ -146,23 +152,38 @@ func TestResolveActiveModeCatAdjust(t *testing.T) {
 	if payload["catModel"] != "m-cat" || payload["catThinking"] != "low" || payload["model"] != "m-cat" {
 		t.Fatalf("payload 本猫调整字段不符：%+v", payload)
 	}
+	if payload["catModeId"] != defaultID || payload["independent"] != true {
+		t.Fatalf("独立态字段不符：%+v", payload)
+	}
 
-	// 切到备用模式——调整只对默认模式生效（备用模式不套用）
+	// 本猫独立优先于备用角色（切角色仍停在独立模式）
 	sess.ToggleAPIRole()
 	got, ok = ResolveActiveMode(sess, modeStore)
-	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
-		t.Fatalf("备用模式不应套用默认模式的本猫调整：%+v ok=%v", got, ok)
-	}
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
-	if payload["catModel"] != "" || payload["catThinking"] != "" {
-		t.Fatalf("备用模式 catModel / catThinking 应为空：%+v", payload)
+	if !ok || got.ModeID != defaultID || got.Model != "m-cat" || got.Thinking != "low" {
+		t.Fatalf("本猫独立应优先于备用角色：%+v ok=%v", got, ok)
 	}
 
-	// 清除调整
+	// 清除本猫独立 → 回落备用角色（备用模式）· 状态回跟随
 	sess.SetCatRunModeAdjust("", "", "")
-	got, _ = ResolveActiveMode(sess, modeStore)
-	if got.Model != "m-backup" {
-		t.Fatalf("清除后应回落模式自身字段：%+v", got)
+	got, ok = ResolveActiveMode(sess, modeStore)
+	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
+		t.Fatalf("清除后应回落备用角色：%+v ok=%v", got, ok)
+	}
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	if payload["catModeId"] != "" || payload["independent"] != false || payload["catModel"] != "" || payload["catThinking"] != "" {
+		t.Fatalf("清除后应为跟随态：%+v", payload)
+	}
+
+	// 本猫独立选定另一条模式（modeId 非空、模型 / 思考空 = 用模式自身字段；角色回主要仍走该模式）
+	sess.ToggleAPIRole()
+	sess.SetCatRunModeAdjust(backupID, "", "")
+	got, ok = ResolveActiveMode(sess, modeStore)
+	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
+		t.Fatalf("本猫独立选定未生效：%+v ok=%v", got, ok)
+	}
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	if payload["catModeId"] != backupID || payload["independent"] != true || payload["catModel"] != "" || payload["catThinking"] != "" {
+		t.Fatalf("本猫独立选定 payload 不符：%+v", payload)
 	}
 }
 
@@ -170,7 +191,7 @@ func TestResolveActiveModeCatAdjust(t *testing.T) {
 func TestSetCatRunModeAdjust(t *testing.T) {
 	dir := t.TempDir()
 	writeCatCfg(t, dir, "majordomo", "high")
-	modeStore, defaultID, _ := newChatFaceModeStore(t)
+	modeStore, defaultID, backupID := newChatFaceModeStore(t)
 	applied := ""
 	deps := &Deps{
 		DataRoot:     dir,
@@ -216,6 +237,29 @@ func TestSetCatRunModeAdjust(t *testing.T) {
 	cfg, _ = config.LoadCatCfg(filepath.Join(dir, "sessions", "majordomo", "cat.cfg"))
 	if cfg.RunModeAdjust != nil {
 		t.Fatalf("清除后 cat.cfg 应无 runModeAdjust：%+v", cfg.RunModeAdjust)
+	}
+
+	// 已是未调整→再次清除为幂等空操作（不重复写盘 / Apply）
+	dir2 := t.TempDir()
+	writeCatCfg(t, dir2, "majordomo", "high")
+	idempotent := &Deps{DataRoot: dir2, LlmModeStore: modeStore}
+	again := decodePayload(t, idempotent.SetCatRunModeAdjust("majordomo", "", "", ""))
+	if again["ok"] != true {
+		t.Fatalf("空操作清除应成功：%+v", again)
+	}
+
+	// 仅 modeId（本猫独立选定方案——模型 / 思考空 = 用模式自身字段）
+	applied = ""
+	sel := decodePayload(t, deps.SetCatRunModeAdjust("majordomo", backupID, "", ""))
+	if sel["ok"] != true || sel["modeId"] != backupID {
+		t.Fatalf("本猫独立选定回执不符：%+v", sel)
+	}
+	if applied != "majordomo="+backupID+"//" {
+		t.Fatalf("本猫独立选定 Apply 不符：%q", applied)
+	}
+	cfg, _ = config.LoadCatCfg(filepath.Join(dir, "sessions", "majordomo", "cat.cfg"))
+	if cfg.RunModeAdjust == nil || cfg.RunModeAdjust.ModeID != backupID || cfg.RunModeAdjust.Model != "" || cfg.RunModeAdjust.Thinking != "" {
+		t.Fatalf("本猫独立选定 cat.cfg 不符：%+v", cfg.RunModeAdjust)
 	}
 }
 

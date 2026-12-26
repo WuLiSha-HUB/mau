@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -192,6 +193,10 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 		})
 		srv.BindAPIRoleToggle(func() string {
 			role := sess.ToggleAPIRole()
+			// 切角色 = 回到「默认 ⇄ 备用」跟随态——清本猫独立设置（已是未调整时空操作）
+			if deps.Admin != nil {
+				deps.Admin.SetCatRunModeAdjust(inst.id, "", "", "")
+			}
 			return `{"ok":true,"role":` + session.JSONString(role) + `}`
 		})
 		srv.BindAPIMode(func(modeID string) string {
@@ -200,8 +205,12 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 		})
 		if deps.Admin != nil {
 			srv.BindAPIModeCat(func(modeID, model, thinking string) string {
-				// 本猫运行模式调整（模型 / 思考覆盖；落 cat.cfg，新会话保持）
-				return deps.Admin.SetCatRunModeAdjust(inst.id, modeID, model, thinking)
+				// 本猫运行模式调整 / 独立选定（落 cat.cfg，新会话保持）——生效即清会话级临时选定
+				reply := deps.Admin.SetCatRunModeAdjust(inst.id, modeID, model, thinking)
+				if catRunModeReplyOK(reply) {
+					sess.SetRunModeOverride("")
+				}
+				return reply
 			})
 		}
 		if wiring != nil && wiring.LLMStore != nil {
@@ -545,4 +554,12 @@ func (m *groupHostManager) allocateLocked() int {
 		}
 	}
 	return -1
+}
+
+// catRunModeReplyOK 本猫运行模式调整回执是否受理成功（json {"ok":true,...}）。
+func catRunModeReplyOK(reply string) bool {
+	var parsed struct {
+		OK bool `json:"ok"`
+	}
+	return json.Unmarshal([]byte(reply), &parsed) == nil && parsed.OK
 }

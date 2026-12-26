@@ -2,20 +2,24 @@
 // chat/apirole.js —— 现用的运行模式标签（侧翼件）
 //
 // 定位：顶栏 `[端点：模型：思考]` 标签的**唯一实现处**——只显模式本体（无「运行模式」四字、无小三角）。
-// 交互：左键点击 = 默认运行模式 ⇄ 备用运行模式（会话级角色）；右键 = 两栏小窗（上栏 当前使用的运行模式 · 本猫调整；
-//       下栏 默认模式的快速配置）。本猫调整落 cat.cfg（新会话保持）；默认模式快速配置写回默认模式条目（全局）。
+// 交互：左键点击 = 默认运行模式 ⇄ 备用运行模式（会话级角色，兼清本猫独立设置）；右键 = 两栏小窗：
+//       上栏 当前使用的运行模式（跟随 / 独立 徽标 · 运行模式 / 模型 / 思考 本猫调整）；
+//       下栏 全部运行模式（一键设默认 / 设备用 / 取消备用 · 本猫用此方案 · 行内编辑）。
 // 数据源：GET  /api/v1/api-role → {role, active, modeId, modeLabel, endpointName, model, thinking, override,
-//         catModel, catThinking, modes:[…], endpoints:[{endpointName, models}]}
+//         catModeId, independent, catModel, catThinking, modes:[…], endpoints:[{endpointName, models}]}
 // 写面：  POST /api/v1/api-role/toggle（默认 ⇄ 备用）· POST /api/v1/api-mode {modeId}（会话级选定；空串 = 清除）
-//         · POST /api/v1/api-mode/cat {modeId, model, thinking}（本猫调整；全空 = 清除）
-//         · POST /api/v1/llm-modes/edit {modeId, endpointName, model, thinking}（默认模式的快速配置）
+//         · POST /api/v1/api-mode/cat {modeId, model, thinking}（本猫独立：modeId 非空 = 选定该方案；
+//           三字段全空 = 清除回到跟随）
+//         · POST /api/v1/llm-modes/default {modeId} · POST /api/v1/llm-modes/backup {modeId}（空 = 取消备用）
+//         · POST /api/v1/llm-modes/edit {modeId, endpointName, model, thinking}（行内编辑）
 // 失败面：读取失败回落占位并出声（不静默显示假值）；写入失败出声（不静默翻转）。
 // ═══════════════════════════════════════════
 
 /// 最近一次读取的运行模式状态（下拉数据源 + 当前选中判据）
 var apiRoleState = {
     active: false, modeId: '', modeLabel: '', endpointName: '', model: '', thinking: '',
-    override: '', catModel: '', catThinking: '', role: '主要', modes: [], endpoints: []
+    override: '', catModeId: '', independent: false, catModel: '', catThinking: '',
+    role: '主要', modes: [], endpoints: []
 };
 
 /// 标签文本——只显模式本体（端点：模型：思考）；未命中运行模式回落空串（调用方给占位）
@@ -57,6 +61,8 @@ function apiRoleRefresh() {
                 model: (d && typeof d.model === 'string') ? d.model : '',
                 thinking: (d && typeof d.thinking === 'string') ? d.thinking : '',
                 override: (d && typeof d.override === 'string') ? d.override : '',
+                catModeId: (d && typeof d.catModeId === 'string') ? d.catModeId : '',
+                independent: !!(d && d.independent),
                 catModel: (d && typeof d.catModel === 'string') ? d.catModel : '',
                 catThinking: (d && typeof d.catThinking === 'string') ? d.catThinking : '',
                 role: (d && typeof d.role === 'string') ? d.role : '主要',
@@ -99,7 +105,7 @@ function apiRoleEndpointModels(endpointName) {
     return [];
 }
 
-/// 端点别名清单（LLM API 池——默认模式快速配置的端点下拉源）
+/// 端点别名清单（LLM API 池——模式编辑的端点下拉源）
 function apiRoleEndpointNames() {
     var list = apiRoleState.endpoints || [];
     var out = [];
@@ -182,13 +188,14 @@ function apiModePopPlace(panel) {
     panel.style.top = (rect.bottom + 4) + 'px';
 }
 
-/// 选定运行模式——会话级（空串 = 清除选定，跟随默认 / 备用角色）；写后重读标签
-function apiModeSelect(modeId) {
+/// 本猫选定运行模式方案 / 清除——POST /api/v1/api-mode/cat（modeId 空 = 清除本猫独立设置 → 跟随）
+// 下栏「本猫用此方案」与上栏「运行模式」下拉共用（均为本猫独立·新会话保持）
+function apiModeCatSelect(modeId) {
     var value = (typeof modeId === 'string') ? modeId : '';
-    return fetch('/api/v1/api-mode', {
+    return fetch('/api/v1/api-mode/cat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modeId: value })
+        body: JSON.stringify({ modeId: value, model: '', thinking: '' })
     })
         .then(function (r) { return r.json(); })
         .then(function (res) {
@@ -199,6 +206,41 @@ function apiModeSelect(modeId) {
         })
         .catch(function (e) {
             if (typeof warn === 'function') { warn('运行模式选定失败', e); }
+        });
+}
+
+/// 跟随——清会话级选定 + 本猫独立设置（上栏「独立」徽标 / 「清除本猫调整」共用）
+// 还原回默认运行模式（角色 默认 / 备用 仍按左键切换）
+function apiModeFollow() {
+    var msgEl = document.getElementById('apiPopMsg');
+    var chain = Promise.resolve();
+    if (apiRoleState.override !== '') {
+        chain = chain.then(function () {
+            return fetch('/api/v1/api-mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modeId: '' })
+            });
+        });
+    }
+    return chain
+        .then(function () {
+            return fetch('/api/v1/api-mode/cat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modeId: '', model: '', thinking: '' })
+            });
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+            if (res && res.ok === false) {
+                if (msgEl) { msgEl.textContent = '清除失败: ' + (res.error || ''); }
+                return;
+            }
+            return apiRoleRefresh();
+        })
+        .catch(function (e) {
+            if (msgEl) { msgEl.textContent = '请求失败: ' + e.message; }
         });
 }
 
@@ -241,28 +283,45 @@ function apiModeCatSave() {
         });
 }
 
-/// 本猫调整清除——全空（回到跟随当前模式自身的 模型 / 思考）
-function apiModeCatClear() {
-    var msgEl = document.getElementById('apiPopMsg');
-    fetch('/api/v1/api-mode/cat', {
+/// 一键设默认模式——POST /api/v1/llm-modes/default
+function apiModeSetDefault(modeId) {
+    return fetch('/api/v1/llm-modes/default', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modeId: '', model: '', thinking: '' })
+        body: JSON.stringify({ modeId: modeId })
     })
         .then(function (r) { return r.json(); })
         .then(function (res) {
-            if (res && res.ok === false) {
-                if (msgEl) { msgEl.textContent = '清除失败: ' + (res.error || ''); }
-                return;
+            if (res && res.ok === false && typeof warn === 'function') {
+                warn('设默认模式失败', res.error || '');
             }
             return apiRoleRefresh();
         })
         .catch(function (e) {
-            if (msgEl) { msgEl.textContent = '请求失败: ' + e.message; }
+            if (typeof warn === 'function') { warn('设默认模式失败', e); }
         });
 }
 
-/// 默认模式快速配置——写回默认模式条目（全局）；成功后重读
+/// 一键设备用 / 取消备用（modeId 空 = 取消备用）——POST /api/v1/llm-modes/backup
+function apiModeSetBackup(modeId) {
+    return fetch('/api/v1/llm-modes/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modeId: modeId })
+    })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+            if (res && res.ok === false && typeof warn === 'function') {
+                warn('设备用模式失败', res.error || '');
+            }
+            return apiRoleRefresh();
+        })
+        .catch(function (e) {
+            if (typeof warn === 'function') { warn('设备用模式失败', e); }
+        });
+}
+
+/// 模式行内编辑保存——写回 /api/v1/llm-modes/edit（modeId + 端点别名 + 模型 + 思考）
 function apiModeDefaultSave(modeId) {
     var endEl = document.getElementById('apiPopDefEndpoint');
     var modelEl = document.getElementById('apiPopDefModel');
@@ -286,7 +345,7 @@ function apiModeDefaultSave(modeId) {
         .then(function (res) {
             if (res && res.ok === false) {
                 if (msgEl) { msgEl.textContent = '保存失败: ' + (res.error || ''); }
-                if (typeof warn === 'function') { warn('默认模式保存失败', res.error || ''); }
+                if (typeof warn === 'function') { warn('模式保存失败', res.error || ''); }
                 return;
             }
             return apiRoleRefresh();
@@ -323,19 +382,167 @@ function apiModeThinkingControl(current) {
     return sel;
 }
 
-/// 展开运行模式小窗——上下两栏：上栏 当前使用的运行模式（本猫调整）；下栏 默认模式的快速配置
+/// 下栏模式行——标签 + 默认 / 备用标记 + 一键 设默认 / 设备用(取消备用) / 本猫用此方案 / 编辑
+function apiModeListRow(mode) {
+    var row = document.createElement('div');
+    row.className = 'apirole-mode-row';
+    if (mode && mode.modeId) {
+        row.setAttribute('data-mode-id', mode.modeId);
+    }
+
+    var line = document.createElement('div');
+    line.className = 'apirole-mode-line';
+    var label = document.createElement('span');
+    label.className = 'apirole-mode-label';
+    label.textContent = (typeof mode.label === 'string' && mode.label.length > 0)
+        ? mode.label
+        : (mode.endpointName + '：' + mode.model + '：' + mode.thinking);
+    line.appendChild(label);
+    if (mode.isDefault) {
+        var defTag = document.createElement('span');
+        defTag.className = 'apirole-mode-tag default';
+        defTag.textContent = '默认';
+        line.appendChild(defTag);
+    }
+    if (mode.isBackup) {
+        var bakTag = document.createElement('span');
+        bakTag.className = 'apirole-mode-tag backup';
+        bakTag.textContent = '备用';
+        line.appendChild(bakTag);
+    }
+    row.appendChild(line);
+
+    var actions = document.createElement('div');
+    actions.className = 'apirole-pop-actions';
+    if (!mode.isDefault) {
+        var setDef = document.createElement('button');
+        setDef.className = 'apirole-pop-btn';
+        setDef.textContent = '设默认';
+        setDef.onclick = function () { apiModeSetDefault(mode.modeId); };
+        actions.appendChild(setDef);
+    }
+    if (mode.isBackup) {
+        var unBak = document.createElement('button');
+        unBak.className = 'apirole-pop-btn';
+        unBak.textContent = '取消备用';
+        unBak.onclick = function () { apiModeSetBackup(''); };
+        actions.appendChild(unBak);
+    } else if (!mode.isDefault) {
+        var setBak = document.createElement('button');
+        setBak.className = 'apirole-pop-btn';
+        setBak.textContent = '设备用';
+        setBak.onclick = function () { apiModeSetBackup(mode.modeId); };
+        actions.appendChild(setBak);
+    }
+    var useBtn = document.createElement('button');
+    useBtn.className = 'apirole-pop-btn';
+    useBtn.textContent = '本猫用此方案';
+    useBtn.onclick = function () { apiModeCatSelect(mode.modeId); };
+    actions.appendChild(useBtn);
+
+    var editBtn = document.createElement('button');
+    editBtn.className = 'apirole-pop-btn';
+    editBtn.textContent = '编辑';
+    editBtn.onclick = function () { apiModeRowEdit(row, mode); };
+    actions.appendChild(editBtn);
+    row.appendChild(actions);
+    return row;
+}
+
+/// 行内编辑框（一次只开一个）——端点别名 + 模型 + 思考 + 保存模式
+function apiModeRowEdit(row, mode) {
+    if (!row || !mode) {
+        return;
+    }
+    var existing = row.querySelector('.apirole-mode-edit');
+    if (existing) {
+        existing.remove();
+        return;
+    }
+    var panel = document.getElementById('apiModePop');
+    if (panel) {
+        var opens = panel.querySelectorAll('.apirole-mode-edit');
+        for (var i = 0; i < opens.length; i++) { opens[i].remove(); }
+    }
+    var box = document.createElement('div');
+    box.className = 'apirole-mode-edit';
+
+    var endSel = document.createElement('select');
+    endSel.id = 'apiPopDefEndpoint';
+    endSel.className = 'apirole-pop-input';
+    var endNames = apiRoleEndpointNames();
+    if (mode.endpointName && endNames.indexOf(mode.endpointName) < 0) {
+        endNames.push(mode.endpointName);
+    }
+    for (var k = 0; k < endNames.length; k++) {
+        var eOpt = document.createElement('option');
+        eOpt.value = endNames[k];
+        eOpt.textContent = endNames[k];
+        if (endNames[k] === mode.endpointName) { eOpt.selected = true; }
+        endSel.appendChild(eOpt);
+    }
+    box.appendChild(apiModePopRow('端点别名', endSel));
+
+    var modelCtl = apiRoleModelControl(mode.model, apiRoleEndpointModels(mode.endpointName));
+    modelCtl.id = 'apiPopDefModel';
+    box.appendChild(apiModePopRow('模型', modelCtl));
+
+    var thinkCtl = apiModeThinkingControl(mode.thinking || 'high');
+    thinkCtl.id = 'apiPopDefThinking';
+    box.appendChild(apiModePopRow('思考', thinkCtl));
+
+    // 端点别名切换 → 模型下拉候选随端点绑定模型重建
+    endSel.addEventListener('change', function () {
+        var wrap = document.getElementById('apiPopDefModel');
+        if (!wrap || !wrap.parentNode) {
+            return;
+        }
+        var next = apiRoleModelControl('', apiRoleEndpointModels(endSel.value));
+        next.id = 'apiPopDefModel';
+        wrap.parentNode.replaceChild(next, wrap);
+    });
+
+    var actions = document.createElement('div');
+    actions.className = 'apirole-pop-actions';
+    var saveBtn = document.createElement('button');
+    saveBtn.className = 'apirole-pop-btn primary';
+    saveBtn.textContent = '保存模式';
+    saveBtn.onclick = function () { apiModeDefaultSave(mode.modeId); };
+    actions.appendChild(saveBtn);
+    var msg = document.createElement('span');
+    msg.id = 'apiPopDefMsg';
+    msg.className = 'apirole-pop-msg';
+    actions.appendChild(msg);
+    box.appendChild(actions);
+    row.appendChild(box);
+}
+
+/// 展开运行模式小窗——上下两栏：上栏 当前使用的运行模式（跟随 / 独立 · 本猫调整）；下栏 全部运行模式
 function apiModePopShow() {
     var panel = apiModePop();
     panel.textContent = '';
     panel.style.display = 'flex';
     apiModePopPlace(panel);
 
-    // ── 上栏：当前使用的运行模式（本猫调整——模型 / 思考；新会话保持） ──
+    // ── 上栏：当前使用的运行模式（跟随 / 独立 徽标 · 本猫调整——新会话保持） ──
     var sec1 = document.createElement('div');
     sec1.className = 'apirole-pop-sec';
     var head1 = document.createElement('div');
     head1.className = 'apirole-pop-head';
-    head1.textContent = '当前使用的运行模式' + ((apiRoleState.catModel !== '' || apiRoleState.catThinking !== '') ? ' · 已本猫调整' : '');
+    var headText = document.createElement('span');
+    headText.textContent = '当前使用的运行模式';
+    head1.appendChild(headText);
+    var badge = document.createElement('button');
+    badge.id = 'apiPopFollow';
+    badge.className = 'apirole-pop-badge' + (apiRoleState.independent ? ' independent' : '');
+    badge.textContent = apiRoleState.independent ? '独立' : '跟随';
+    badge.title = apiRoleState.independent
+        ? '独立（本猫有调整）——点击回到跟随：清本猫调整 · 还原回默认运行模式'
+        : '跟随（未修改——按默认 / 备用角色解析）';
+    if (apiRoleState.independent) {
+        badge.onclick = apiModeFollow;
+    }
+    head1.appendChild(badge);
     sec1.appendChild(head1);
 
     var modeSel = document.createElement('select');
@@ -363,7 +570,7 @@ function apiModePopShow() {
     } else {
         modeSel.value = '';
     }
-    modeSel.addEventListener('change', function () { apiModeSelect(this.value); });
+    modeSel.addEventListener('change', function () { apiModeCatSelect(this.value); });
     sec1.appendChild(apiModePopRow('运行模式', modeSel));
 
     var boundModels = apiRoleEndpointModels(apiRoleState.endpointName);
@@ -385,7 +592,7 @@ function apiModePopShow() {
     var clearBtn = document.createElement('button');
     clearBtn.className = 'apirole-pop-btn';
     clearBtn.textContent = '清除本猫调整';
-    clearBtn.onclick = apiModeCatClear;
+    clearBtn.onclick = apiModeFollow;
     actions1.appendChild(clearBtn);
     var msg1 = document.createElement('span');
     msg1.id = 'apiPopMsg';
@@ -394,82 +601,29 @@ function apiModePopShow() {
     sec1.appendChild(actions1);
     var hint1 = document.createElement('div');
     hint1.className = 'apirole-pop-hint';
-    hint1.textContent = '本猫调整——仅本猫生效、新会话保持（落 cat.cfg）；模型 / 思考空 = 不覆盖';
+    hint1.textContent = '本猫调整——仅本猫生效、新会话保持（落 cat.cfg）；点为独立可回到跟随（还原默认运行模式）';
     sec1.appendChild(hint1);
     panel.appendChild(sec1);
 
-    // ── 下栏：默认模式的快速配置（写回默认模式条目；全局） ──
+    // ── 下栏：全部运行模式（一键 设默认 / 设备用 / 取消备用 / 本猫用此方案 / 行内编辑） ──
     var sec2 = document.createElement('div');
     sec2.className = 'apirole-pop-sec';
     var head2 = document.createElement('div');
     head2.className = 'apirole-pop-head';
-    head2.textContent = '默认模式的快速配置';
+    head2.textContent = '运行模式（设默认 / 备用 · 本猫用此方案）';
     sec2.appendChild(head2);
 
-    var defMode = null;
-    for (var j = 0; j < modes.length; j++) {
-        if (modes[j] && modes[j].isDefault) { defMode = modes[j]; break; }
-    }
-    if (!defMode) {
+    if (modes.length === 0) {
         var none = document.createElement('div');
         none.className = 'apirole-pop-msg';
-        none.textContent = '未配置默认运行模式（配置页 → 运行模式 添加）';
+        none.textContent = '未配置运行模式（配置页 → 运行模式 添加）';
         sec2.appendChild(none);
         panel.appendChild(sec2);
         return;
     }
-
-    var endSel = document.createElement('select');
-    endSel.id = 'apiPopDefEndpoint';
-    endSel.className = 'apirole-pop-input';
-    var endNames = apiRoleEndpointNames();
-    if (defMode.endpointName && endNames.indexOf(defMode.endpointName) < 0) {
-        endNames.push(defMode.endpointName);
+    for (var j = 0; j < modes.length; j++) {
+        sec2.appendChild(apiModeListRow(modes[j]));
     }
-    for (var k = 0; k < endNames.length; k++) {
-        var eOpt = document.createElement('option');
-        eOpt.value = endNames[k];
-        eOpt.textContent = endNames[k];
-        if (endNames[k] === defMode.endpointName) { eOpt.selected = true; }
-        endSel.appendChild(eOpt);
-    }
-    sec2.appendChild(apiModePopRow('端点别名', endSel));
-
-    var defModelCtl = apiRoleModelControl(defMode.model, apiRoleEndpointModels(defMode.endpointName));
-    defModelCtl.id = 'apiPopDefModel';
-    sec2.appendChild(apiModePopRow('模型', defModelCtl));
-
-    var defThinkCtl = apiModeThinkingControl(defMode.thinking || 'high');
-    defThinkCtl.id = 'apiPopDefThinking';
-    sec2.appendChild(apiModePopRow('思考', defThinkCtl));
-
-    // 端点别名切换 → 模型下拉候选随端点绑定模型重建
-    endSel.addEventListener('change', function () {
-        var wrap = document.getElementById('apiPopDefModel');
-        if (!wrap || !wrap.parentNode) {
-            return;
-        }
-        var next = apiRoleModelControl('', apiRoleEndpointModels(endSel.value));
-        next.id = 'apiPopDefModel';
-        wrap.parentNode.replaceChild(next, wrap);
-    });
-
-    var actions2 = document.createElement('div');
-    actions2.className = 'apirole-pop-actions';
-    var defSave = document.createElement('button');
-    defSave.className = 'apirole-pop-btn primary';
-    defSave.textContent = '保存默认模式';
-    defSave.onclick = function () { apiModeDefaultSave(defMode.modeId); };
-    actions2.appendChild(defSave);
-    var msg2 = document.createElement('span');
-    msg2.id = 'apiPopDefMsg';
-    msg2.className = 'apirole-pop-msg';
-    actions2.appendChild(msg2);
-    sec2.appendChild(actions2);
-    var hint2 = document.createElement('div');
-    hint2.className = 'apirole-pop-hint';
-    hint2.textContent = '默认模式——全局（所有未选定模式的猫都走它）';
-    sec2.appendChild(hint2);
     panel.appendChild(sec2);
 }
 

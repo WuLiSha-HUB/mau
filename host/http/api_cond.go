@@ -205,7 +205,8 @@ func (s *Server) handleAPIModePost(w http.ResponseWriter, r *http.Request) {
 
 // handleAPIModeCatPost 服务 POST /api/v1/api-mode/cat——body {"modeId":"…","model":"…","thinking":"…"}。
 //
-// 本猫运行模式调整（右键小窗「本猫调整」）：model / thinking 全空 = 清除调整；落 cat.cfg。
+// 本猫独立设置（右键小窗「本猫调整」/ 下栏「本猫用此方案」）：modeId 非空 = 本猫选定该方案
+// （模型 / 思考可空 = 用模式自身字段）；三字段全空 = 清除本猫独立设置；落 cat.cfg。
 func (s *Server) handleAPIModeCatPost(w http.ResponseWriter, r *http.Request) {
 	if s.apiModeCatSetter == nil {
 		http.NotFound(w, r)

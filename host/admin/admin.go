@@ -189,6 +189,9 @@ func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	RegisterFingerprintRoutes(mux, d)
 	// 运行模式默认模式快速配置（对话页运行模式右键小窗「默认模式的快速配置」——写回默认模式条目）
 	mux.HandleFunc("POST /api/v1/llm-modes/edit", d.handleLlmModesEdit)
+	// 运行模式下栏快速设默认 / 备用（右键小窗全量运行模式列表——设默认 / 设备用 / 取消备用）
+	mux.HandleFunc("POST /api/v1/llm-modes/default", d.handleLlmModesDefault)
+	mux.HandleFunc("POST /api/v1/llm-modes/backup", d.handleLlmModesBackup)
 }
 
 // writeJSON 写 JSON 响应——关闭 HTML 转义（中文直出）、去尾换行（同 C# JsonUtil.Serialize 紧凑形态）。
