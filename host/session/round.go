@@ -643,6 +643,9 @@ func (s *Session) launchLlm() {
 		// 输出达上限续写请求——临时消息序列（不落 Context；不走前文巡检）
 		messages = contMsgs
 	} else {
+		// 注入面热刷新（Base / Base_e 加载文件变动 → 本请求即用新 system）：必须先于巡检——
+		// 刷新会把留档头一并改写到新 system，巡检（HeadMatches）才不会把新头当「前文丢头」打回旧版。
+		s.applyInjectRefresh()
 		// 前文巡检（design-ch4-ctx-rebuild §二）：首段与留档不一致 → 按留档重建；节流 60 s 见 ctxPatrolInterval
 		messages = s.PatrolFullContext(s.Context.Messages())
 	}

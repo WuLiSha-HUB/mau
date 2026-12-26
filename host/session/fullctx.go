@@ -164,6 +164,32 @@ func (f *FullContextStore) Finalize() string {
 	return done
 }
 
+// RewriteHead 显式改写留档（含头部）——注入面热刷新换代 system 提示词后按当前前文全量重写。
+//
+// 与 capture 的头部漂移守卫方向相反：capture 拒绝改头（防「前文丢头」）；这里是有意的头部变更，
+// 重写后留档头与新前文对齐，后续巡检（HeadMatches）一致、增量追加从新头起算。
+func (f *FullContextStore) RewriteHead(msgs []Message) error {
+	if f == nil {
+		return nil
+	}
+	f.gate.Lock()
+	defer f.gate.Unlock()
+	if len(msgs) == 0 {
+		return nil
+	}
+	path, err := f.ensurePath()
+	if err != nil {
+		return err
+	}
+	newText := f.buildText(msgs)
+	if err := writeFullCtxFile(path, newText); err != nil {
+		return err
+	}
+	f.headDriftWarned = false
+	f.lastCapture = time.Now()
+	return nil
+}
+
 // BuildView 完整前文视图 JSON——对话页弹层「完整前文」数据源（GET /api/v1/fullctx）。
 //
 // 读取前强制采集一次（展示面不受 30 秒节流滞后影响）；条目形态与 /api/v1/context、/api/v1/keyinfo 同构。

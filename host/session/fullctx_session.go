@@ -100,6 +100,22 @@ func (s *Session) PatrolFullContext(messages []Message) []Message {
 	return rebuilt
 }
 
+// RewriteFullContextHead 注入面热刷新后同步留档头——全量重写当前份留档（显式改头，不走漂移守卫）。
+//
+// 判据：刷新已把 Context 的 system 换成新提示词；留档头随即改写为新前文头，使 PatrolFullContext
+// 的 HeadMatches 一致（不回滚），后续采集重新按新头增量追加。
+func (s *Session) RewriteFullContextHead() {
+	s.mu.Lock()
+	store := s.fullCtx
+	s.mu.Unlock()
+	if store == nil || s.Context == nil {
+		return
+	}
+	if err := store.RewriteHead(s.Context.Messages()); err != nil {
+		logAt(fullCtxModule, 3, "留档头部改写失败："+err.Error(), LogCategoryChat)
+	}
+}
+
 // FinalizeFullContext 会话定稿——当前份转历史 + 份数轮转（session.new 清前文之前调用）。
 //
 // 返回定稿文件绝对路径（空串 = 本会话无落盘 / 未挂载）。

@@ -68,6 +68,10 @@ type FileResult struct {
 	Chars int
 	// Bytes 文件字节数（FileInfo.Length）
 	Bytes int64
+	// AbsPath 注入文件的绝对路径（仅 Status=ok 有值——注入面热刷新按它做变动比对）
+	AbsPath string
+	// Mtime 注入文件修改时刻（UnixNano；仅 Status=ok 有值）
+	Mtime int64
 }
 
 // PromptResult 注入提示词构建结果——提示词全文 + 逐文件结果。
@@ -174,6 +178,8 @@ func BuildPrompt(resolve Resolver, readText ReadText, baseRole, persona string, 
 				fr.Status = StatusOK
 				fr.Chars = utf16Length(content)
 				fr.Bytes = info.Size()
+				fr.AbsPath = target
+				fr.Mtime = info.ModTime().UnixNano()
 				files = append(files, fr)
 			}
 		}

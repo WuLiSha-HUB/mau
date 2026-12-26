@@ -52,6 +52,13 @@ func (c *Context) SetSystemPrompt(prompt string) {
 	c.recountCharsLocked()
 }
 
+// SystemPrompt 当前系统提示词（空 = 未设置）——注入面热刷新比对用。
+func (c *Context) SystemPrompt() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.systemPrompt
+}
+
 // AddUserMessage 追加用户消息——返回追加的消息（空文本不入上下文）。
 func (c *Context) AddUserMessage(text string) *Message {
 	return c.AddUserMessageWithImages(text, "")

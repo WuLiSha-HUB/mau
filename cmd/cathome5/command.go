@@ -99,6 +99,8 @@ type commandRouter struct {
 	pendingMu sync.Mutex
 	// pendingRebuild 挂起的会话重建请求（cat key → 请求；Idle 时消费，轮内不重建）
 	pendingRebuild map[string]pendingRebuildRequest
+	// injectWatch 注入面热刷新指纹表（每猫一条——上次注入面里「进了前文」的 Base / Base_e 文件；懒初始化）
+	injectWatch *injectWatcher
 }
 
 // pendingRebuildRequest 是挂起的会话重建请求——重复登记不覆盖首次请求（C# ChatSession._pendingRebuild 同语义）。
@@ -461,7 +463,26 @@ func (r *commandRouter) rebuildSpecsFor(catID string, sess *session.Session, cfg
 // 注入清单按生效运行模式重算：基础挂载（前文方案）替换基础段 + L3挂载档位重算挂载段。
 // 🔴 生效运行模式与 api-role / 请求面同一解析（admin.ResolveActiveMode：会话级选定 → 本猫独立选定 →
 // 备用角色 → 默认）——点「切备用」后新会话按备用模式的 基础挂载 / L3挂载 注入（否则仍按默认模式）。
+// injectSurfaceResult 注入面构建产物——提示词 / 报告 / 清单条数 + 逐文件结果（热刷新按 Files 取指纹）。
+type injectSurfaceResult struct {
+	// Prompt 注入提示词全文
+	Prompt string
+	// Report 注入报告 JSON
+	Report string
+	// Count 注入清单条数
+	Count int
+	// Files 逐文件注入结果（含 AbsPath / Mtime——仅 Status=ok 有值）
+	Files []inject.FileResult
+}
+
+// buildInjectSurface 注入面构建——只要提示词 / 报告 / 条数的薄壳（session.new 与 modeinject 测试用）。
 func (r *commandRouter) buildInjectSurface(cfg *config.CatCfg, sess *session.Session, specs []session.ToolSpec) (prompt, report string, count int) {
+	res := r.buildInjectSurfaceEx(cfg, sess, specs)
+	return res.Prompt, res.Report, res.Count
+}
+
+// buildInjectSurfaceEx 注入面构建（含逐文件结果）——session.new 与注入面热刷新共用同一实现。
+func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.Session, specs []session.ToolSpec) injectSurfaceResult {
 	svc := &fs.Service{Roots: fsRoots(r.Workspace)}
 	resolve := func(spec string) (string, error) { return svc.Resolve(spec, false) }
 	readText := func(abs string) (string, error) { return svc.ReadTextAuto(abs) }
@@ -503,9 +524,9 @@ func (r *commandRouter) buildInjectSurface(cfg *config.CatCfg, sess *session.Ses
 			ownerFlow[tool.Name] = "工具包 " + pack.Name
 		}
 	}
-	report = inject.BuildReportJSON(result.Files, injectList, specs, ownerFlow,
+	report := inject.BuildReportJSON(result.Files, injectList, specs, ownerFlow,
 		cfg.ProjectMount, level, cfg.MountAuto, mountDesc, toolPackID)
-	return result.Prompt, report, len(injectList)
+	return injectSurfaceResult{Prompt: result.Prompt, Report: report, Count: len(injectList), Files: result.Files}
 }
 
 // applySessionAuth 重算会话授权面——名单落盘即改本次运行的可调工具集（注入面仍新会话刷新）。

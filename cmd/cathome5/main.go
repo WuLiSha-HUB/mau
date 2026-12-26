@@ -445,6 +445,9 @@ func main() {
 			logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)
 		},
 	}
+	// 注入面实时刷新——ccbp:Base / Base_e 加载文件变动 → 下一请求立即生效（不点新会话）。
+	// 判据只认「确实进了前文」的受监视文件；未变零动作（不破前缀缓存）。
+	session.InjectRefresher = router.refreshInjectFor
 	server.BindCommand(router.HandleResult)
 	// 附件包裹组装——指令载荷带 images / files 时在 `Chat ` 行前拼 `[image-open]` / `[file-open]` 包裹
 	// （编号取当前前文条数真值；A65 / design-ch4-chat-images §五；文件契约同构）
