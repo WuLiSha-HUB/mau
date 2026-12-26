@@ -1044,6 +1044,14 @@ body.chat-imgbox-open { overflow: hidden; }
 .ch-fp-cmp-jsd { flex: none; color: var(--ch-fg); font-variant-numeric: tabular-nums; }
 .ch-fp-cmp-n, .ch-fp-dist-n { flex: none; color: var(--ch-fg-weak); font-variant-numeric: tabular-nums; }
 .ch-fp-dist-top { flex: 1 1 100%; color: var(--ch-fg-muted); word-break: break-all; }
+/* 已进行过的测试记录（2026-12-26 · G51）——「最后一次测试」行 + 历史列表（服务端持久化 · 全局共享 · 点一行载入） */
+.ch-fp-runs { display: flex; flex-direction: column; gap: 3px; padding: 2px 0 6px; border-bottom: 1px solid var(--ch-line-faint); }
+.ch-fp-runs-head { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.ch-fp-run-last { font-size: var(--ch-fs-tag); color: var(--ch-fg); cursor: pointer; word-break: break-all; }
+.ch-fp-run-last:hover { color: var(--ch-note-fg-hover); }
+.ch-fp-run-row { font-size: var(--ch-fs-tag); color: var(--ch-fg-muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-fp-run-row:hover { color: var(--ch-note-fg-hover); }
+.ch-fp-run-cur { color: var(--ch-bg-accent); }
 /* ── 过滤型视图（filter）——渲染在 #chatViewAlt（视图层适配器）：气泡流复用块渲染函数，与消息流同形；
    行级过滤在 JS（VIEW_SPECS 的 rows / need / lastRound），本档只管块内形态与压缩。
    🔴 本组规则**只服务 filter 档**——code 自 v10 起是 rebuild 档（终端风格），不得命中：

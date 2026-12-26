@@ -6,7 +6,8 @@ package admin
 //
 //	GET  /api/v1/fingerprint/options   端点池（只给掩码后信息）+ 参照清单（内置论文数据集 + 本机保存）+ 预设
 //	POST /api/v1/fingerprint/run       开一次采样任务 {configId? | cat?, model?, preset?} → {runId}
-//	GET  /api/v1/fingerprint/run?id=   轮询任务（done / total / errors / state / result）
+//	GET  /api/v1/fingerprint/runs      已进行过的测试记录（持久化 · 全局共享 · 最新在前）
+//	GET  /api/v1/fingerprint/run?id=   轮询任务（done / total / errors / state / result；内存过期 / 重启后从盘上记录读回）
 //	POST /api/v1/fingerprint/cancel    {id} 取消
 //	POST /api/v1/fingerprint/compare   {id, ref} → meanJsd + verdict + 逐格 JSD
 //	POST /api/v1/fingerprint/refs/save {id, name} → 把任务指纹存为参照（data:root/fingerprints/refs/）
@@ -25,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -168,6 +170,8 @@ type fingerprintJob struct {
 	model string
 	// endpointName 端点显示名
 	endpointName string
+	// configID 端点配置 id（落盘记录用）
+	configID string
 	// preset 预设 id
 	preset string
 	// startedAt 开始时间
@@ -180,6 +184,348 @@ type fingerprintJob struct {
 	cancel context.CancelFunc
 	// result 完成的指纹数据
 	result *llm.FingerprintData
+}
+
+// fingerprintRunKeep 是已进行过的测试记录保留上限（超出按写入时间删最旧）。
+const fingerprintRunKeep = 200
+
+// fingerprintRunRecord 是一次指纹测试的持久化记录（<DataRoot>/fingerprints/runs/<id>.json）。
+type fingerprintRunRecord struct {
+	// ID 任务 id
+	ID string `json:"id"`
+	// State done | error | canceled
+	State string `json:"state"`
+	// Model 模型名
+	Model string `json:"model"`
+	// Endpoint 端点显示名
+	Endpoint string `json:"endpoint,omitempty"`
+	// ConfigID 端点配置 id
+	ConfigID string `json:"configId,omitempty"`
+	// Preset 预设 id
+	Preset string `json:"preset,omitempty"`
+	// StartedAt 开始时间（RFC3339）
+	StartedAt string `json:"startedAt,omitempty"`
+	// FinishedAt 结束时间（RFC3339）
+	FinishedAt string `json:"finishedAt,omitempty"`
+	// ElapsedMs 耗时
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// Done 已完成样本数
+	Done int `json:"done"`
+	// Total 总样本数
+	Total int `json:"total"`
+	// Errors 请求失败数
+	Errors int `json:"errors"`
+	// Error 失败原因（state=error / canceled）
+	Error string `json:"error,omitempty"`
+	// Adapter 思考关闭适配器
+	Adapter string `json:"adapter,omitempty"`
+	// Result 完成的指纹数据
+	Result *llm.FingerprintData `json:"result,omitempty"`
+}
+
+// fingerprintRunSummary 是 GET /api/v1/fingerprint/runs 的列表项（不含逐格分布正文）。
+type fingerprintRunSummary struct {
+	// ID 任务 id
+	ID string `json:"id"`
+	// State done | error | canceled
+	State string `json:"state"`
+	// Model 模型名
+	Model string `json:"model"`
+	// Endpoint 端点显示名
+	Endpoint string `json:"endpoint,omitempty"`
+	// Preset 预设 id
+	Preset string `json:"preset,omitempty"`
+	// StartedAt 开始时间（RFC3339）
+	StartedAt string `json:"startedAt,omitempty"`
+	// FinishedAt 结束时间（RFC3339）
+	FinishedAt string `json:"finishedAt,omitempty"`
+	// ElapsedMs 耗时
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// Done 已完成样本数
+	Done int `json:"done"`
+	// Total 总样本数
+	Total int `json:"total"`
+	// Errors 请求失败数
+	Errors int `json:"errors"`
+	// Error 失败原因
+	Error string `json:"error,omitempty"`
+	// Adapter 思考关闭适配器
+	Adapter string `json:"adapter,omitempty"`
+	// SplitHalfJSD 分半自洽 JSD
+	SplitHalfJSD *float64 `json:"splitHalfJsd,omitempty"`
+	// CellCount 格数
+	CellCount int `json:"cellCount,omitempty"`
+	// ValidSamples 有效样本合计
+	ValidSamples int `json:"validSamples,omitempty"`
+}
+
+// fingerprintRunsResponse 是 GET /api/v1/fingerprint/runs 的响应体。
+type fingerprintRunsResponse struct {
+	// OK 受理标志
+	OK bool `json:"ok"`
+	// Runs 已进行过的测试记录（最新在前）
+	Runs []fingerprintRunSummary `json:"runs"`
+}
+
+// fingerprintRunsDir 是已进行过的测试记录的落盘目录（<DataRoot>/fingerprints/runs）。
+func (d *Deps) fingerprintRunsDir() string {
+	if d.DataRoot == "" {
+		return ""
+	}
+	return filepath.Join(d.DataRoot, "fingerprints", "runs")
+}
+
+// fingerprintRunFileSafe 判 run id 能否直接当文件名（防路径穿越）。
+func fingerprintRunFileSafe(id string) bool {
+	if id == "" || strings.Contains(id, "..") {
+		return false
+	}
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// recordSnapshot 取终态快照（running / 空状态 = ok false）。
+func (j *fingerprintJob) recordSnapshot() (fingerprintRunRecord, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.state == "" || j.state == "running" {
+		return fingerprintRunRecord{}, false
+	}
+	rec := fingerprintRunRecord{
+		ID:        j.id,
+		State:     j.state,
+		Model:     j.model,
+		Endpoint:  j.endpointName,
+		ConfigID:  j.configID,
+		Preset:    j.preset,
+		StartedAt: j.startedAt.Format(time.RFC3339),
+		ElapsedMs: j.elapsedMs,
+		Done:      j.done,
+		Total:     j.total,
+		Errors:    j.errors,
+		Error:     j.errMsg,
+		Adapter:   j.adapter,
+		Result:    j.result,
+	}
+	if !j.startedAt.IsZero() && j.elapsedMs > 0 {
+		rec.FinishedAt = j.startedAt.Add(time.Duration(j.elapsedMs) * time.Millisecond).Format(time.RFC3339)
+	}
+	return rec, true
+}
+
+// persistFingerprintRun 把一条测试记录原子落盘（tmp + rename）。
+func (d *Deps) persistFingerprintRun(rec fingerprintRunRecord) error {
+	dir := d.fingerprintRunsDir()
+	if dir == "" {
+		return fmt.Errorf("数据根未绑定")
+	}
+	if !fingerprintRunFileSafe(rec.ID) {
+		return fmt.Errorf("run id 非法: %s", rec.ID)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	body, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(dir, rec.ID+".json")
+	tmp := target + ".tmp"
+	if err := os.WriteFile(tmp, body, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	d.pruneFingerprintRuns(dir)
+	return nil
+}
+
+// pruneFingerprintRuns 超出保留上限时按写入时间删最旧（fingerprintRunKeep）。
+func (d *Deps) pruneFingerprintRuns(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type runItem struct {
+		name string
+		mod  time.Time
+	}
+	items := make([]runItem, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		items = append(items, runItem{name: entry.Name(), mod: info.ModTime()})
+	}
+	if len(items) <= fingerprintRunKeep {
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].mod.Before(items[j].mod) })
+	remove := len(items) - fingerprintRunKeep
+	for i := 0; i < remove; i++ {
+		_ = os.Remove(filepath.Join(dir, items[i].name))
+	}
+}
+
+// loadFingerprintRuns 读全部已进行过的测试记录（最新在前；坏文件跳过并出声）。
+func (d *Deps) loadFingerprintRuns() []fingerprintRunRecord {
+	dir := d.fingerprintRunsDir()
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]fingerprintRunRecord, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			d.log(2, "模型指纹记录读取失败: "+entry.Name()+" — "+err.Error())
+			continue
+		}
+		var rec fingerprintRunRecord
+		if err := json.Unmarshal(raw, &rec); err != nil || rec.ID == "" {
+			d.log(2, "模型指纹记录解析失败: "+entry.Name())
+			continue
+		}
+		out = append(out, rec)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ti, _ := time.Parse(time.RFC3339, out[i].StartedAt)
+		tj, _ := time.Parse(time.RFC3339, out[j].StartedAt)
+		if ti.Equal(tj) {
+			return out[i].ID > out[j].ID
+		}
+		return ti.After(tj)
+	})
+	return out
+}
+
+// loadFingerprintRunRecord 按 id 读一条持久记录（不存在 / 坏文件 = nil）。
+func (d *Deps) loadFingerprintRunRecord(id string) *fingerprintRunRecord {
+	dir := d.fingerprintRunsDir()
+	if dir == "" || !fingerprintRunFileSafe(id) {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, id+".json"))
+	if err != nil {
+		return nil
+	}
+	var rec fingerprintRunRecord
+	if err := json.Unmarshal(raw, &rec); err != nil || rec.ID == "" {
+		return nil
+	}
+	return &rec
+}
+
+// fingerprintRunSummaryOf 记录 → 列表摘要。
+func fingerprintRunSummaryOf(rec fingerprintRunRecord) fingerprintRunSummary {
+	s := fingerprintRunSummary{
+		ID:         rec.ID,
+		State:      rec.State,
+		Model:      rec.Model,
+		Endpoint:   rec.Endpoint,
+		Preset:     rec.Preset,
+		StartedAt:  rec.StartedAt,
+		FinishedAt: rec.FinishedAt,
+		ElapsedMs:  rec.ElapsedMs,
+		Done:       rec.Done,
+		Total:      rec.Total,
+		Errors:     rec.Errors,
+		Error:      rec.Error,
+		Adapter:    rec.Adapter,
+	}
+	if rec.Result != nil {
+		s.SplitHalfJSD = rec.Result.SplitHalfJSD
+		s.CellCount = len(rec.Result.Cells)
+		for _, cell := range rec.Result.Cells {
+			s.ValidSamples += cell.ValidCount
+		}
+	}
+	return s
+}
+
+// fingerprintRunViewFromRecord 持久记录 → 轮询响应形态（内存任务过期 / 宿主重启后的读回）。
+func fingerprintRunViewFromRecord(rec fingerprintRunRecord) fingerprintRunView {
+	return fingerprintRunView{
+		OK:        true,
+		ID:        rec.ID,
+		State:     rec.State,
+		Done:      rec.Done,
+		Total:     rec.Total,
+		Errors:    rec.Errors,
+		Error:     rec.Error,
+		Model:     rec.Model,
+		Endpoint:  rec.Endpoint,
+		Preset:    rec.Preset,
+		StartedAt: rec.StartedAt,
+		ElapsedMs: rec.ElapsedMs,
+		Adapter:   rec.Adapter,
+		Result:    rec.Result,
+	}
+}
+
+// persistFingerprintJob 把内存任务终态落盘（失败出声，不打断任务主流程）。
+func (d *Deps) persistFingerprintJob(job *fingerprintJob) {
+	rec, ok := job.recordSnapshot()
+	if !ok {
+		return
+	}
+	if err := d.persistFingerprintRun(rec); err != nil {
+		d.log(2, "模型指纹记录落盘失败："+rec.ID+" — "+err.Error())
+	}
+}
+
+// backfillFingerprintRuns 把内存任务表中已终态、盘上还没有的记录补写盘（lazy 回填）。
+func (d *Deps) backfillFingerprintRuns() {
+	dir := d.fingerprintRunsDir()
+	if dir == "" {
+		return
+	}
+	d.fingerprintMu.Lock()
+	jobs := make([]*fingerprintJob, 0, len(d.fingerprintJobs))
+	for _, job := range d.fingerprintJobs {
+		jobs = append(jobs, job)
+	}
+	d.fingerprintMu.Unlock()
+	for _, job := range jobs {
+		rec, ok := job.recordSnapshot()
+		if !ok {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, rec.ID+".json")); err == nil {
+			continue
+		}
+		if err := d.persistFingerprintRun(rec); err != nil {
+			d.log(2, "模型指纹记录回填失败："+rec.ID+" — "+err.Error())
+		}
+	}
+}
+
+// handleFingerprintRuns 服务 GET /api/v1/fingerprint/runs——已进行过的测试记录（持久化 · 全局共享 · 最新在前）。
+func (d *Deps) handleFingerprintRuns(w http.ResponseWriter, r *http.Request) {
+	d.backfillFingerprintRuns()
+	records := d.loadFingerprintRuns()
+	out := make([]fingerprintRunSummary, 0, len(records))
+	for _, rec := range records {
+		out = append(out, fingerprintRunSummaryOf(rec))
+	}
+	writeJSON(w, fingerprintRunsResponse{OK: true, Runs: out})
 }
 
 // fingerprintRefDir 是保存参照的目录（<DataRoot>/fingerprints/refs）。
@@ -437,6 +783,7 @@ func (d *Deps) handleFingerprintRun(w http.ResponseWriter, r *http.Request) {
 		total:        total,
 		model:        model,
 		endpointName: found.DisplayName,
+		configID:     found.APIConfigID,
 		preset:       preset,
 		startedAt:    time.Now(),
 		cancel:       cancel,
@@ -485,7 +832,6 @@ func (d *Deps) handleFingerprintRun(w http.ResponseWriter, r *http.Request) {
 			},
 		})
 		job.mu.Lock()
-		defer job.mu.Unlock()
 		job.elapsedMs = time.Since(job.startedAt).Milliseconds()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -495,7 +841,9 @@ func (d *Deps) handleFingerprintRun(w http.ResponseWriter, r *http.Request) {
 				job.state = "error"
 				job.errMsg = err.Error()
 			}
+			job.mu.Unlock()
 			d.log(2, "模型指纹失败："+id+" — "+err.Error())
+			d.persistFingerprintJob(job)
 			return
 		}
 		data := result.Data
@@ -503,7 +851,9 @@ func (d *Deps) handleFingerprintRun(w http.ResponseWriter, r *http.Request) {
 		job.adapter = result.Adapter
 		job.state = "done"
 		job.done = job.total
+		job.mu.Unlock()
 		d.log(1, "模型指纹完成："+id+" · "+model+" · "+preset+" · "+fmt.Sprintf("%d ms", result.DurationMs))
+		d.persistFingerprintJob(job)
 	}()
 
 	writeJSON(w, fingerprintRunResponse{OK: true, RunID: id, Total: total, Model: model, Preset: preset})
@@ -518,6 +868,11 @@ func (d *Deps) handleFingerprintRunGet(w http.ResponseWriter, r *http.Request) {
 	}
 	job := d.fingerprintJobByID(id)
 	if job == nil {
+		// 内存任务已过期 / 宿主重启 → 从盘上持久记录读回（已进行过的测试不丢）
+		if rec := d.loadFingerprintRunRecord(id); rec != nil {
+			writeJSON(w, fingerprintRunViewFromRecord(*rec))
+			return
+		}
 		writeErr(w, "任务不存在或已过期: "+id)
 		return
 	}
@@ -583,16 +938,23 @@ func (d *Deps) handleFingerprintCompare(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, "缺 id 或 ref")
 		return
 	}
-	job := d.fingerprintJobByID(id)
-	if job == nil {
+	var data *llm.FingerprintData
+	if job := d.fingerprintJobByID(id); job != nil {
+		job.mu.Lock()
+		data = job.result
+		job.mu.Unlock()
+		if data == nil {
+			writeErr(w, "任务未完成，无指纹可比较")
+			return
+		}
+	} else if rec := d.loadFingerprintRunRecord(id); rec != nil {
+		if rec.Result == nil {
+			writeErr(w, "任务未完成，无指纹可比较")
+			return
+		}
+		data = rec.Result
+	} else {
 		writeErr(w, "任务不存在或已过期: "+id)
-		return
-	}
-	job.mu.Lock()
-	data := job.result
-	job.mu.Unlock()
-	if data == nil {
-		writeErr(w, "任务未完成，无指纹可比较")
 		return
 	}
 	ref, err := d.fingerprintRefByName(refName)
@@ -621,17 +983,26 @@ func (d *Deps) handleFingerprintRefSave(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, "缺 id")
 		return
 	}
-	job := d.fingerprintJobByID(id)
-	if job == nil {
+	var data *llm.FingerprintData
+	var model string
+	if job := d.fingerprintJobByID(id); job != nil {
+		job.mu.Lock()
+		data = job.result
+		model = job.model
+		job.mu.Unlock()
+		if data == nil {
+			writeErr(w, "任务未完成，无指纹可保存")
+			return
+		}
+	} else if rec := d.loadFingerprintRunRecord(id); rec != nil {
+		if rec.Result == nil {
+			writeErr(w, "任务未完成，无指纹可保存")
+			return
+		}
+		data = rec.Result
+		model = rec.Model
+	} else {
 		writeErr(w, "任务不存在或已过期: "+id)
-		return
-	}
-	job.mu.Lock()
-	data := job.result
-	model := job.model
-	job.mu.Unlock()
-	if data == nil {
-		writeErr(w, "任务未完成，无指纹可保存")
 		return
 	}
 	if name == "" {
@@ -730,6 +1101,7 @@ func (d *Deps) handleFingerprintRefDelete(w http.ResponseWriter, r *http.Request
 func RegisterFingerprintRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/fingerprint/options", d.handleFingerprintOptions)
 	mux.HandleFunc("POST /api/v1/fingerprint/run", d.handleFingerprintRun)
+	mux.HandleFunc("GET /api/v1/fingerprint/runs", d.handleFingerprintRuns)
 	mux.HandleFunc("GET /api/v1/fingerprint/run", d.handleFingerprintRunGet)
 	mux.HandleFunc("POST /api/v1/fingerprint/cancel", d.handleFingerprintCancel)
 	mux.HandleFunc("POST /api/v1/fingerprint/compare", d.handleFingerprintCompare)

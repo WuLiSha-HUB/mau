@@ -5,6 +5,7 @@
 //       点击弹出面板 #chatFpPanel：端点 / 模型 / 档位 → 跑指纹（单 token 输出分布，arXiv:2607.10252）。
 // 数据源：GET  /api/v1/fingerprint/options          选项（端点池 / 参照 / 预设）
 //         POST /api/v1/fingerprint/run              开任务 {configId, model, preset, cat} → {runId, total}
+//         GET  /api/v1/fingerprint/runs             已进行过的测试记录（持久化 · 全局共享 · 最新在前）
 //         GET  /api/v1/fingerprint/run?id=          轮询（state / done / total / errors / result）
 //         POST /api/v1/fingerprint/cancel           {id} 取消
 //         POST /api/v1/fingerprint/compare          {id, ref} → meanJsd / verdict / cells
@@ -18,6 +19,8 @@ var fpState = {
     endpoints: [],
     refs: [],
     presets: [],
+    runs: [],
+    runsLoaded: false,
     runId: '',
     pollTimer: 0,
     running: false,
@@ -45,6 +48,104 @@ function fpNode(tag, cls, text) {
 function fpSetProgress(text) {
     var node = document.getElementById('fpProgress');
     if (node) { node.textContent = text || ''; }
+}
+
+/// 本地时间格式（RFC3339 → YYYY-MM-DD HH:mm）。
+function fpFmtTime(iso) {
+    if (!iso) { return ''; }
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) { return String(iso); }
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate())
+        + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+
+/// 一次测试记录的摘要行（「最后一次测试」/ 历史列表共用）。
+function fpRunSummaryText(run) {
+    var parts = [];
+    if (run.startedAt) { parts.push(fpFmtTime(run.startedAt)); }
+    if (run.model) { parts.push(run.model); }
+    if (run.preset) { parts.push(run.preset); }
+    parts.push((run.done || 0) + '/' + (run.total || 0) + ' 样本');
+    if (run.state === 'done') {
+        if (run.splitHalfJsd !== null && run.splitHalfJsd !== undefined) {
+            parts.push('分半 ' + Number(run.splitHalfJsd).toFixed(3));
+        }
+    } else {
+        parts.push(run.state === 'canceled' ? '已取消' : '失败');
+    }
+    if (run.elapsedMs) { parts.push((run.elapsedMs / 1000).toFixed(1) + 's'); }
+    return parts.join(' · ');
+}
+
+/// 拉已进行过的测试记录——GET /api/v1/fingerprint/runs（服务端持久化 · 各窗口 / 各猫共享）。
+function fpRefreshRuns() {
+    fetch('/api/v1/fingerprint/runs')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.ok) { return; }
+            fpState.runs = d.runs || [];
+            fpState.runsLoaded = true;
+            fpRenderRuns();
+        })
+        .catch(function () { /* 记录读取失败不打断主面板 */ });
+}
+
+/// 渲染「最后一次测试」+ 已进行过的测试历史列表（点一行 → 载入该记录）。
+function fpRenderRuns() {
+    var box = document.getElementById('fpRuns');
+    if (!box) { return; }
+    box.textContent = '';
+    var runs = fpState.runs || [];
+    if (!runs.length) {
+        box.appendChild(fpNode('div', 'ch-fp-runs-head', '已进行过的测试'));
+        box.appendChild(fpNode('div', 'ch-fp-hint', '（还没有测试记录）'));
+        return;
+    }
+    var last = runs[0];
+    box.appendChild(fpNode('div', 'ch-fp-runs-head', '最后一次测试（共 ' + runs.length + ' 条记录 · 全局共享）'));
+    var lastRow = fpNode('div', 'ch-fp-run-last' + (fpState.runId === last.id ? ' ch-fp-run-cur' : ''),
+        fpRunSummaryText(last));
+    lastRow.title = (last.endpoint ? '端点：' + last.endpoint + ' · ' : '') + 'id：' + last.id + '（点击载入该记录的逐格数据）';
+    lastRow.addEventListener('click', function () { fpLoadRun(last.id); });
+    box.appendChild(lastRow);
+    for (var i = 0; i < runs.length; i++) {
+        var run = runs[i];
+        var row = fpNode('div', 'ch-fp-run-row' + (fpState.runId === run.id ? ' ch-fp-run-cur' : ''),
+            (i + 1) + '. ' + fpRunSummaryText(run));
+        row.title = 'id：' + run.id + (run.endpoint ? ' · 端点：' + run.endpoint : '') + '（点击载入）';
+        (function (rid) {
+            row.addEventListener('click', function () { fpLoadRun(rid); });
+        })(run.id);
+        box.appendChild(row);
+    }
+}
+
+/// 载入一条历史记录（GET /api/v1/fingerprint/run?id=）→ 结果区（可对比 / 存参照 / 逐格看）。
+function fpLoadRun(id) {
+    if (!id) { return; }
+    fpSetProgress('载入记录 ' + id + '…');
+    fetch('/api/v1/fingerprint/run?id=' + encodeURIComponent(id))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.ok) {
+                fpSetProgress('载入失败：' + ((d && d.error) || ''));
+                return;
+            }
+            if (d.state !== 'done' || !d.result) {
+                fpSetProgress('该记录无指纹数据（' + (d.state || '?') + '）');
+                return;
+            }
+            fpState.runId = d.id;
+            fpState.result = d.result;
+            fpState.resultMeta = d;
+            fpState.lastCompare = null;
+            fpSetProgress('已载入 ' + fpFmtTime(d.startedAt) + ' 的记录 · ' + (d.model || '') + ' · '
+                + (d.total || 0) + ' 样本 · ' + ((d.elapsedMs || 0) / 1000).toFixed(1) + 's');
+            fpRenderResult();
+            fpRenderRuns();
+        })
+        .catch(function (e) { fpSetProgress('载入失败：' + e); });
 }
 
 /// 运行态 → 按钮可用性（跑 / 取消）。
@@ -148,6 +249,7 @@ function fingerprintPanelShow() {
     panel.style.display = 'block';
     head.classList.add('on');
     if (!fpState.loaded) { fpRefreshOptions(); }
+    fpRefreshRuns();
 }
 
 function fingerprintPanelHide() {
@@ -252,6 +354,7 @@ function fpPoll() {
                     + (d.errors ? '（错误 ' + d.errors + '）' : '')
                     + ' · ' + ((d.elapsedMs || 0) / 1000).toFixed(1) + 's' + (d.adapter ? ' · ' + d.adapter : ''));
                 fpRenderResult();
+                fpRefreshRuns();
             } else {
                 fpSetProgress((d.state === 'canceled' ? '已取消' : '失败') + (d.error ? '：' + d.error : ''));
             }

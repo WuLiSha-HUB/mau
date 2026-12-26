@@ -36,6 +36,8 @@ beforeEach(() => {
     window.fpState.endpoints = [];
     window.fpState.refs = [];
     window.fpState.presets = [];
+    window.fpState.runs = [];
+    window.fpState.runsLoaded = false;
     window.fpState.runId = '';
     window.fpState.result = null;
     window.fpState.resultMeta = null;
@@ -149,5 +151,56 @@ describe('模型指纹按钮与面板', () => {
         expect(out.textContent).toContain('MISMATCH');
         expect(out.textContent).toContain('0.512');
         expect(out.textContent).toContain('random-number-1-100:en');
+    });
+
+    it('已进行过的测试：最后一次测试行 + 历史列表 + 点击载入结果', async () => {
+        var runs = [
+            {
+                id: 'fp-2', state: 'done', model: 'high', endpoint: 'Rushiera:WBX', preset: 'quick', done: 60, total: 60,
+                elapsedMs: 28073, startedAt: '2026-12-26T16:34:07+08:00', splitHalfJsd: 0.1233, cellCount: 4
+            },
+            {
+                id: 'fp-1', state: 'done', model: 'deepseek-v4.1-flash', endpoint: 'Rushiera:WBX', preset: 'quick',
+                done: 60, total: 60, elapsedMs: 39606, startedAt: '2026-12-26T16:25:08+08:00', splitHalfJsd: 0.1456
+            },
+            {
+                id: 'fp-0', state: 'canceled', model: 'deepseek-v4.1-flash', preset: 'quick', done: 0, total: 60,
+                elapsedMs: 3400, startedAt: '2026-12-26T16:29:10+08:00'
+            }
+        ];
+        globalThis.fetch = async (url) => {
+            if (String(url).indexOf('/api/v1/fingerprint/runs') === 0) {
+                return { json: async () => ({ ok: true, runs: runs }) };
+            }
+            if (String(url).indexOf('/api/v1/fingerprint/run?id=fp-2') === 0) {
+                return {
+                    json: async () => ({
+                        ok: true, id: 'fp-2', state: 'done', model: 'high', endpoint: 'Rushiera:WBX', preset: 'quick',
+                        done: 60, total: 60, elapsedMs: 28073, startedAt: '2026-12-26T16:34:07+08:00',
+                        result: {
+                            protocol: 'one-token/v1', model: 'high', samplesPerCell: 15, splitHalfJsd: 0.1233,
+                            cells: { 'random-color:en': { validCount: 15, counts: { blue: 14, teal: 1 } } }
+                        }
+                    })
+                };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+        window.fpRefreshRuns();
+        await flushMicro();
+        await flushMicro();
+        var box = document.getElementById('fpRuns');
+        expect(box.textContent).toContain('最后一次测试');
+        expect(box.textContent).toContain('high');
+        expect(box.textContent).toContain('分半 0.123');
+        expect(box.textContent).toContain('已取消');
+        expect(box.querySelectorAll('.ch-fp-run-row').length).toBe(3);
+        // 点「最后一次测试」行 → 拉 run?id= → 结果区载入该记录的逐格数据
+        box.querySelector('.ch-fp-run-last').click();
+        await flushMicro();
+        await flushMicro();
+        expect(window.fpState.runId).toBe('fp-2');
+        expect(document.getElementById('fpResult').textContent).toContain('high');
+        expect(document.getElementById('fpResult').textContent).toContain('分半自洽 JSD 0.123');
     });
 });
