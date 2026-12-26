@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"cathome5/host/config"
 	"cathome5/host/group"
@@ -84,6 +85,10 @@ type Deps struct {
 	CatKnown func(catKey string) bool
 	// CatDeliver 目标猫投递（组派单 / 订阅；nil = 投给默认会话）
 	CatDeliver func(catKey, content, origin string) bool
+	// fingerprintMu 保护指纹任务表（懒初始化）
+	fingerprintMu sync.Mutex
+	// fingerprintJobs 指纹采样任务（id → job；运行中 + 最近完成，1 小时过期）
+	fingerprintJobs map[string]*fingerprintJob
 }
 
 // Register 登记管理端第一批路由（段 1 / 段 2 / 段 4）。
@@ -103,6 +108,8 @@ func Register(mux *http.ServeMux, d *Deps) {
 	// [段2b] 工具包选择——mau 模式（当前默认）/ 八家厂商工具包（tools schema 包）
 	mux.HandleFunc("GET /api/v1/toolpack", d.handleToolPackGet)
 	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)
+	// [段2c] 模型指纹——单 token 输出分布指纹（七端点 · arXiv:2607.10252）
+	RegisterFingerprintRoutes(mux, d)
 	// [段4] 新猫默认模板
 	mux.HandleFunc("GET /api/v1/cat-default", d.handleCatDefaultGet)
 	mux.HandleFunc("POST /api/v1/cat-default", d.handleCatDefaultPost)
@@ -169,6 +176,8 @@ func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	// 工具包选择（对话页「工具包」按钮读/写；cat 走查询参数 / body——与 inject 四件同形）
 	mux.HandleFunc("GET /api/v1/toolpack", d.handleToolPackGet)
 	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)
+	// 模型指纹（对话页「模型指纹」按钮读/写——七端点）
+	RegisterFingerprintRoutes(mux, d)
 }
 
 // writeJSON 写 JSON 响应——关闭 HTML 转义（中文直出）、去尾换行（同 C# JsonUtil.Serialize 紧凑形态）。

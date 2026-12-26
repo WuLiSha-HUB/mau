@@ -987,6 +987,63 @@ body.chat-imgbox-open { overflow: hidden; }
 .ch-toolpack-panel { width: 340px; }
 .ch-tp-count { flex: none; color: var(--ch-fg-faint); font-variant-numeric: tabular-nums; }
 .ch-tp-hint { padding: 5px 10px 7px; color: var(--ch-fg-faint); border-top: 1px solid var(--ch-line); }
+/* 模型指纹按钮（2026-12-26）——左预留带第三枚（展开思考下、工具包上；top 由 input.js coreToggleLayout 串联写入）：
+   点击弹出 #chatFpPanel（单 token 输出分布指纹 · arXiv:2607.10252） */
+.ch-fingerprint {
+    position: fixed;
+    left: calc(var(--ch-col-left) - var(--ch-send-w) - 6px);
+    top: 0;
+    bottom: auto;
+    z-index: 30;
+    width: auto;
+    min-width: var(--ch-send-w);
+    max-width: 160px;
+    height: 22px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ch-line);
+    border-radius: var(--ch-radius-bubble);
+    background: var(--ch-bg-panel);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--ch-fs-tag);
+    line-height: 1;
+    color: var(--ch-fg-weak);
+}
+.ch-fingerprint:hover { filter: brightness(1.1); }
+.ch-fingerprint.on { color: var(--ch-bg-accent); border-color: color-mix(in srgb, var(--ch-bg-accent) 45%, transparent); }
+.ch-fp-panel { width: 460px; }
+.ch-fp-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.ch-fp-row { display: flex; align-items: center; gap: 6px; }
+.ch-fp-label { flex: none; width: 34px; color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.ch-fp-input { flex: 1; min-width: 0; background: var(--ch-bg-panel); border: 1px solid var(--ch-line); color: var(--ch-fg); padding: 3px 6px; font-family: inherit; font-size: var(--ch-fs-tag); border-radius: 4px; }
+.ch-fp-input:focus { outline: none; border-color: var(--ch-focus); }
+.ch-fp-actions { flex-wrap: wrap; }
+.ch-fp-btn { background: var(--ch-bg-raised); border: 1px solid var(--ch-line); color: var(--ch-fg-muted); padding: 3px 10px; cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); border-radius: 4px; }
+.ch-fp-btn:hover:not(:disabled) { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
+.ch-fp-btn:disabled { opacity: 0.45; cursor: default; }
+#fpRun { background: var(--ch-bg-accent); border-color: var(--ch-bg-accent); color: var(--ch-fg-inverse); }
+.ch-fp-hint { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.ch-fp-err { color: var(--ch-warn); }
+.ch-fp-result { display: flex; flex-direction: column; gap: 6px; }
+.ch-fp-summary { border-top: 1px solid var(--ch-line-faint); padding-top: 6px; }
+.ch-fp-section { border-top: 1px solid var(--ch-line-faint); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ch-fp-sec-head { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); }
+.ch-fp-compare-row { display: flex; gap: 4px; align-items: center; }
+.ch-fp-cmp-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ch-fp-verdict { font-weight: bold; }
+.ch-fp-verdict-match { color: var(--ch-note-done); }
+.ch-fp-verdict-uncertain { color: var(--ch-warn); }
+.ch-fp-verdict-mismatch { color: var(--ch-err); }
+.ch-fp-verdict-insufficient { color: var(--ch-fg-weak); }
+.ch-fp-cmp-row, .ch-fp-dist-row { display: flex; gap: 6px; align-items: baseline; font-size: var(--ch-fs-tag); flex-wrap: wrap; }
+.ch-fp-cmp-cell, .ch-fp-dist-cell { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ch-fg-muted); }
+.ch-fp-cmp-jsd { flex: none; color: var(--ch-fg); font-variant-numeric: tabular-nums; }
+.ch-fp-cmp-n, .ch-fp-dist-n { flex: none; color: var(--ch-fg-weak); font-variant-numeric: tabular-nums; }
+.ch-fp-dist-top { flex: 1 1 100%; color: var(--ch-fg-muted); word-break: break-all; }
 /* ── 过滤型视图（filter）——渲染在 #chatViewAlt（视图层适配器）：气泡流复用块渲染函数，与消息流同形；
    行级过滤在 JS（VIEW_SPECS 的 rows / need / lastRound），本档只管块内形态与压缩。
    🔴 本组规则**只服务 filter 档**——code 自 v10 起是 rebuild 档（终端风格），不得命中：

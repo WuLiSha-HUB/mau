@@ -87,6 +87,40 @@
         <span id="chatThinkLabel">展开思考</span>
     </div>
 
+    <!-- ═══ 模型指纹按钮（2026-12-26）——左预留带第三枚（展开思考下、工具包上）：
+         单 token 输出分布指纹（arXiv:2607.10252 · One Token Is Enough）；
+         点击弹出面板 #chatFpPanel（端点 / 模型 / 档位 → 跑指纹 → 参照对比）；逻辑归 js/chat/fingerprint.js ═══ -->
+    <div id="chatFingerprint" class="ch-fingerprint" title="模型指纹——单 token 输出分布指纹（One Token Is Enough）">
+        <span id="chatFingerprintLabel">模型指纹</span>
+    </div>
+    <div id="chatFpPanel" class="ch-viewpanel ch-fp-panel" style="display:none">
+        <div class="ch-vp-head">
+            <span>模型指纹 · 单 token 输出分布</span>
+            <span class="ch-vp-key">arXiv:2607.10252</span>
+        </div>
+        <div id="chatFpBody" class="ch-fp-body">
+            <div class="ch-fp-row">
+                <label class="ch-fp-label" for="fpEndpoint">端点</label>
+                <select id="fpEndpoint" class="ch-fp-input"></select>
+            </div>
+            <div class="ch-fp-row">
+                <label class="ch-fp-label" for="fpModel">模型</label>
+                <input id="fpModel" class="ch-fp-input" placeholder="默认取端点默认模型">
+            </div>
+            <div class="ch-fp-row">
+                <label class="ch-fp-label" for="fpPreset">档位</label>
+                <select id="fpPreset" class="ch-fp-input"></select>
+            </div>
+            <div class="ch-fp-row ch-fp-actions">
+                <button id="fpRun" class="ch-fp-btn">跑指纹</button>
+                <button id="fpCancel" class="ch-fp-btn" disabled>取消</button>
+                <span id="fpProgress" class="ch-fp-hint"></span>
+            </div>
+            <div id="fpResult" class="ch-fp-result"></div>
+        </div>
+        <div class="ch-tp-hint">同模型分半 JSD ≈ 0.14 · 跨供应商同模型 ≈ 0.227 · 不同模型 ≈ 0.463（阈值 match ≤ 0.25 · uncertain ≤ 0.35）</div>
+    </div>
+
     <!-- ═══ 工具包按钮（2026-12-19）——左预留带第三枚（视图模式 → 展开思考 正下方）：
          显示当前工具包（mau 模式 / 各家包）；点击弹出工具包面板（mau 模式 + 八家 tools schema 包）；
          读 GET /api/v1/toolpack?cat=… · 写 POST /api/v1/toolpack（新会话生效）；逻辑归 js/chat/toolpack.js ═══ -->
@@ -420,6 +454,8 @@
     <script src="js/chat/effort.js?v=__V__"></script>
     <!-- 工具包按钮（/api/v1/toolpack 读 + 写——mau 模式 ↔ 八家 tools schema 包；2026-12-19） -->
     <script src="js/chat/toolpack.js?v=__V__"></script>
+    <!-- 模型指纹面板（/api/v1/fingerprint/* 读 + 写——单 token 输出分布指纹；2026-12-26） -->
+    <script src="js/chat/fingerprint.js?v=__V__"></script>
 
     <!-- ⑥ 独立功能（fx）——每功能一件 · registry.js 在段末（表持有各件入口名）；启动由引导层 fxBoot() 统一执行 -->
     <script src="js/chat/fx/pet.js?v=__V__"></script>
