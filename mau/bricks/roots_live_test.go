@@ -36,9 +36,6 @@ func TestServiceSetRootsLive(t *testing.T) {
 	if _, msg := py.resolveRunScript(filepath.Join(rootB, "s.py")); msg != "" {
 		t.Fatalf("热更新后脚本应可解析: %q", msg)
 	}
-	if dir := py.defaultDir(); !strings.EqualFold(dir, filepath.Join(rootB, "tools")) {
-		t.Fatalf("Py 默认扫描目录未跟随: %q", dir)
-	}
 
 	// GoService：SetRoots 后默认工作目录跟随含 go.mod 的可写根
 	gs := NewGoService([]fs.Root{{ID: "mau", Path: rootA, Writable: true}}, func(string) string { return "" }, nil)

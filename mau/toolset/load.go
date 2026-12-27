@@ -386,15 +386,43 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		"proc.list": func(args []string) (string, bool) {
 			return bricks.ProcList(opts.Proc, argAt(args, 0))
 		},
-		// ── PY（PyCat 三条认领线——短命脚本 / 脚本发现 / 常驻服务启停查；进程归服务层）──
+		// ── PY（PyCat 十二条认领线——执行面 py.run / py.run_async / py.list / py.get；
+		//     书写面 py.info / py.check / py.symbols / py.read / py.find_ref / py.patch / py.docstring / py.lint）──
 		"py.run": func(args []string) (string, bool) {
 			return bricks.PyRun(opts.Py, argAt(args, 0))
+		},
+		"py.run_async": func(args []string) (string, bool) {
+			return bricks.PyRunAsync(opts.Py, argAt(args, 0))
 		},
 		"py.list": func(args []string) (string, bool) {
 			return bricks.PyList(opts.Py, argAt(args, 0))
 		},
-		"py.service": func(args []string) (string, bool) {
-			return bricks.PyServiceControl(opts.Py, argAt(args, 0))
+		"py.get": func(args []string) (string, bool) {
+			return bricks.PyGet(opts.Py, argAt(args, 0))
+		},
+		"py.info": func(args []string) (string, bool) {
+			return bricks.PyInfo(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.check": func(args []string) (string, bool) {
+			return bricks.PyCheck(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.symbols": func(args []string) (string, bool) {
+			return bricks.PySymbols(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.read": func(args []string) (string, bool) {
+			return bricks.PyRead(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.find_ref": func(args []string) (string, bool) {
+			return bricks.PyFindRef(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.patch": func(args []string) (string, bool) {
+			return bricks.PyPatch(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.docstring": func(args []string) (string, bool) {
+			return bricks.PyDocstring(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
+		},
+		"py.lint": func(args []string) (string, bool) {
+			return bricks.PyLint(svcOf(argAt(args, 0)), opts.Py, argAt(args, 0))
 		},
 		// ── GO（GoCat 十条认领线——go 工具链判定面 build / test / vet / fmt + 读写面 info / list / read / findRef / patch / check）──
 		"go.build": func(args []string) (string, bool) {

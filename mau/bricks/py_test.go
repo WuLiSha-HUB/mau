@@ -13,54 +13,62 @@ import (
 	"cathome5/mau/fs"
 )
 
-// TestPyBricksArgs 三件参数面 + 服务未注入（C# 文案逐字；参数校验全在服务层）。
+// TestPyBricksArgs 十二件参数面 + 服务未注入（Validate 文案对齐 C# JsonArgs）。
 func TestPyBricksArgs(t *testing.T) {
 	root := t.TempDir()
 	svc := NewPyService([]fs.Root{{ID: "ws", Path: root, Writable: true}}, pyMapConfig{}.get, nil, nil)
+	badJSON := "ERR|BAD_ARGS|工具参数 JSON 解析失败（LLM 生成参数可能被截断——超长内容请分段写入）"
 
-	// 空参——C# 积木层文案（先判空，再看服务是否注入）
-	if got, ok := PyRun(nil, ""); ok || got != "ERR|PY_BAD_ARGS|缺少参数 script" {
+	// 空参——Validate 先行拒（py.run / py.run_async 必填 script）
+	if got, ok := PyRun(nil, ""); ok || got != badJSON {
 		t.Fatalf("py.run 空参: %s ok=%v", got, ok)
 	}
-	if got, ok := PyServiceControl(nil, ""); ok || got != "ERR|PY_BAD_ARGS|缺少参数 name" {
-		t.Fatalf("py.service 空参: %s ok=%v", got, ok)
-	}
-	// py.list 空参合法（走默认扫描面；nil 服务先行报未注入）
-	if got, ok := PyList(nil, ""); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
-		t.Fatalf("py.list 空参: %s ok=%v", got, ok)
-	}
-	// 未知键忽略——C# py 三件无 JsonArgs.Validate，未知键不进服务层判定面
-	if got, ok := PyRun(svc, `{"script":"ws:missing.py","bogus":1}`); !ok || !strings.HasPrefix(got, "ERR|PY_SCRIPT_NOT_FOUND|脚本不存在：") {
-		t.Fatalf("py.run 未知参数应忽略: %s ok=%v", got, ok)
-	}
-	// 缺必填（服务层文案，不是 Validate 的「缺参数 X（必填：X）」）
-	if got, ok := PyRun(svc, `{}`); !ok || got != "ERR|PY_BAD_ARGS|缺少参数 script" {
+	if got, ok := PyRun(nil, `{}`); ok || got != "ERR|BAD_ARGS|缺参数 script（必填：script）" {
 		t.Fatalf("py.run 缺 script: %s ok=%v", got, ok)
 	}
-	if got, ok := PyServiceControl(svc, `{"name":"x"}`); !ok || got != "ERR|PY_BAD_ARGS|缺少参数 action（start|stop|status）" {
-		t.Fatalf("py.service 缺 action: %s ok=%v", got, ok)
+	if got, ok := PyRun(svc, `{"script":"ws:missing.py","bogus":1}`); ok || got != "ERR|BAD_ARGS|未知参数: bogus（支持 script args cwd timeout_ms）" {
+		t.Fatalf("py.run 未知参数: %s ok=%v", got, ok)
 	}
-	if got, ok := PyServiceControl(svc, `{"action":"status"}`); !ok || got != "ERR|PY_BAD_ARGS|缺少参数 name" {
-		t.Fatalf("py.service 缺 name: %s ok=%v", got, ok)
+	if got, ok := PyRun(svc, `{"script":"ws:missing.py"}`); !ok || !strings.HasPrefix(got, "ERR|PY_SCRIPT_NOT_FOUND|脚本不存在：") {
+		t.Fatalf("py.run 脚本不存在: %s ok=%v", got, ok)
 	}
-	// 枚举非法（PY_BAD_ARGS 前缀，由服务层回——C# PyService.Service 同文案）
-	if got, ok := PyServiceControl(svc, `{"name":"x","action":"restart"}`); !ok ||
-		got != "ERR|PY_BAD_ARGS|action 非法值: restart（start|stop|status）" {
-		t.Fatalf("py.service 非法 action: %s ok=%v", got, ok)
-	}
-	// 参数 JSON 非法——按缺参处理（C# JsonArgs.Get 解析失败回 §PARSE_FAIL§）
-	if got, ok := PyRun(svc, `{`); !ok || got != "ERR|PY_BAD_ARGS|缺少参数 script" {
-		t.Fatalf("py.run 非法 JSON: %s ok=%v", got, ok)
-	}
-	// 服务未注入（参数判空已过后）
 	if got, ok := PyRun(nil, `{"script":"a.py"}`); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
 		t.Fatalf("py.run 未注入: %s ok=%v", got, ok)
 	}
-	if got, ok := PyList(nil, `{"dir":"a"}`); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
-		t.Fatalf("py.list 未注入: %s ok=%v", got, ok)
+	if got, ok := PyRunAsync(nil, `{"script":"a.py"}`); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
+		t.Fatalf("py.run_async 未注入: %s ok=%v", got, ok)
 	}
-	if got, ok := PyServiceControl(nil, `{"name":"x","action":"status"}`); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
-		t.Fatalf("py.service 未注入: %s ok=%v", got, ok)
+	if got, ok := PyList(nil, ""); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
+		t.Fatalf("py.list 空参: %s ok=%v", got, ok)
+	}
+	if got, ok := PyList(nil, `{"dir":"a"}`); ok || got != "ERR|BAD_ARGS|未知参数: dir（本工具无参数）" {
+		t.Fatalf("py.list 未知参数: %s ok=%v", got, ok)
+	}
+	if got, ok := PyGet(nil, `{}`); ok || got != "ERR|BAD_ARGS|缺参数 id（必填：id）" {
+		t.Fatalf("py.get 缺 id: %s ok=%v", got, ok)
+	}
+	if got, ok := PyGet(nil, `{"id":"py-1"}`); ok || got != "ERR|PY_NO_SERVICE|宿主未注入 IPyService" {
+		t.Fatalf("py.get 未注入: %s ok=%v", got, ok)
+	}
+	// 书写面——参数面 + 服务未注入（PY_SERVICE_NOT_INJECTED 文案对齐 C# 书写八件）
+	if got, ok := PyCheck(nil, nil, `{}`); ok || got != "ERR|BAD_ARGS|缺参数 path（必填：path）" {
+		t.Fatalf("py.check 缺 path: %s ok=%v", got, ok)
+	}
+	if got, ok := PyCheck(nil, nil, `{"path":"x.py"}`); ok || got != "ERR|PY_SERVICE_NOT_INJECTED|宿主未注入 IPyHostService" {
+		t.Fatalf("py.check 未注入: %s ok=%v", got, ok)
+	}
+	if got, ok := PySymbols(nil, nil, `{"path":"x.py","kind":"bogus"}`); ok ||
+		got != "ERR|BAD_ARGS|kind 非法值: bogus（all|class|function|method|const）" {
+		t.Fatalf("py.symbols 枚举: %s ok=%v", got, ok)
+	}
+	if got, ok := PyPatch(nil, nil, `{}`); ok || got != "ERR|BAD_ARGS|缺参数 file（必填：file）" {
+		t.Fatalf("py.patch 缺 file: %s ok=%v", got, ok)
+	}
+	if got, ok := PyInfo(nil, nil, ""); ok || got != badJSON {
+		t.Fatalf("py.info 空参: %s ok=%v", got, ok)
+	}
+	if got, ok := PyLint(nil, nil, `{"path":"x.py"}`); ok || got != "ERR|PY_SERVICE_NOT_INJECTED|宿主未注入 IPyHostService" {
+		t.Fatalf("py.lint 未注入: %s ok=%v", got, ok)
 	}
 }
 
@@ -117,48 +125,6 @@ func TestPyPathAndPythonErrors(t *testing.T) {
 	// stop（未启动）
 	if got := svc.Service(`{"name":"probe","action":"stop"}`); got != `{"name":"probe","state":"stopped","alive":false,"note":"服务未启动"}` {
 		t.Fatalf("stop 未启动: %s", got)
-	}
-}
-
-// TestPyListScan 脚本扫描——跳过依赖与构建目录、按上限收敛、受控根寻址。
-func TestPyListScan(t *testing.T) {
-	root := t.TempDir()
-	files := []string{
-		"a.py",
-		"nested/b.py",
-		"bin/skip.py",
-		"node_modules/skip.py",
-		"__pycache__/skip.py",
-		"note.txt",
-	}
-	for _, name := range files {
-		full := filepath.Join(root, "scan", filepath.FromSlash(name))
-		_ = os.MkdirAll(filepath.Dir(full), 0o755)
-		_ = os.WriteFile(full, []byte("x"), 0o644)
-	}
-	svc := NewPyService([]fs.Root{{ID: "ws", Path: root, Writable: true}}, pyMapConfig{}.get, nil, nil)
-	reply := svc.List(`{"dir":"ws:scan"}`)
-	var got struct {
-		Count   int      `json:"count"`
-		Scripts []string `json:"scripts"`
-	}
-	if err := json.Unmarshal([]byte(reply), &got); err != nil {
-		t.Fatalf("list 回执不可解析: %s（%v）", reply, err)
-	}
-	if got.Count != 2 || len(got.Scripts) != 2 {
-		t.Fatalf("扫描结果 count=%d scripts=%v", got.Count, got.Scripts)
-	}
-	if !strings.HasSuffix(got.Scripts[0], "a.py") {
-		t.Fatalf("首条应为 a.py: %v", got.Scripts)
-	}
-	// 目录不存在
-	if reply := svc.List(`{"dir":"ws:nope"}`); !strings.HasPrefix(reply, "ERR|PY_DIR_NOT_FOUND|目录不存在：") {
-		t.Fatalf("目录不存在: %s", reply)
-	}
-	// 无 mau 根且未给 dir
-	empty := NewPyService(nil, pyMapConfig{}.get, nil, nil)
-	if reply := empty.List("{}"); reply != "ERR|PY_NOT_CONFIGURED|默认脚本面缺失（无 mau 根）——请显式给 dir" {
-		t.Fatalf("默认扫描面缺失: %s", reply)
 	}
 }
 

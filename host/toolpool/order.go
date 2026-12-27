@@ -37,7 +37,8 @@ var readOnlyNames = []string{
 	"temp-info",
 	"browser-open", "browser-read", "browser-shot",
 	"majordomo-catinfo",
-	"py-list", "proc-list",
+	"py-list", "py-info", "py-check", "py-read", "py-find-ref", "py-docstring", "py-lint",
+	"py-run-list", "py-run-get", "proc-list",
 	"go-vet", "go-info", "go-list", "go-read", "go-find-ref", "go-check",
 	"db-query", "db-get", "dbAdmin-libs",
 	"host-flows", "info", "time", "random", "pack", "Note",
@@ -50,6 +51,7 @@ var writeNames = []string{
 	"text-write", "text-append", "text-replace",
 	"file-move", "file-delete", "file-copy",
 	"config-set", "config-reset", "config-cat-set",
+	"py-patch",
 	"image-inject",
 	"browser-eval", "browser-tabs",
 	"web-fetch", "web-fetch-jobs",
@@ -71,7 +73,7 @@ var buildNames = []string{
 	"powershell", "powershell7",
 	"mau-gen", "mau-proj", "host-reload", "mau-setup",
 	"restart-full", "restart-incr", "restart-host", "majordomo-cmd",
-	"py-run", "py-service",
+	"py-run", "py-run-async",
 	"temp-exec", "proc-run",
 }
 

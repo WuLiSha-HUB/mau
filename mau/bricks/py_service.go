@@ -34,18 +34,11 @@ const (
 	pyMaxOutputChars = 60000
 	// pyDefaultTimeoutMs 是默认超时毫秒（与工具执行层统一口径）。
 	pyDefaultTimeoutMs = 120000
-	// pyMaxScanScripts 是脚本扫描上限（对齐 C# found.Count >= 200）。
-	pyMaxScanScripts = 200
 )
 
-// pySkippedSegments 是扫描跳过的路径片段（依赖与构建目录不进清单，对齐 C# IsSkippedPath）。
-var pySkippedSegments = []string{
-	`\.venv\`, `\venv\`, `\node_modules\`, `\bin\`, `\obj\`, `\.git\`, `\__pycache__\`, `\site-packages\`,
-}
-
-// PyService 是 py 执行服务——短命脚本执行 + 常驻服务池。
+// PyService 是 py 执行服务——短命脚本执行 + 异步任务表 + 常驻服务池。
 type PyService struct {
-	// roots 可写受控根槽（脚本 / 目录归属校验面；只收 writable=true；热更新）
+	// roots 可写受控根槽（脚本归属校验面；只收 writable=true；热更新）
 	roots *fs.RootsSlot
 	// cfg 配置读取（py.* 段；nil = 全部按未配置口径）
 	cfg func(key string) string
@@ -53,15 +46,26 @@ type PyService struct {
 	values func() [][2]string
 	// logf 日志出口（nil = 不出声）
 	logf func(level int, message string)
-	// dirMu 保护 defaultScanDir 热重算
-	dirMu sync.RWMutex
-	// defaultScanDir 默认脚本扫描面（mau 根下 tools；空 = 无 mau 根）
-	defaultScanDir string
 
 	// mu 串行锁——服务池与调用纯串行（C# lock (_gate) 同语义）
 	mu sync.Mutex
 	// servers 服务池（服务名 → 协议宿主）
 	servers map[string]*stdioHost
+
+	// jobMu 异步任务表锁（独立于 mu——Invoke 长调用不阻塞任务表读写）
+	jobMu sync.Mutex
+	// seq 任务号自增序号
+	seq int64
+	// jobs 任务表——运行中 + 已完成（已完成最多保留 pyMaxFinishedJobs 个）
+	jobs []*pyJob
+	// disposed 释放标志
+	disposed bool
+	// cacheMu 保护执行缓存根惰性初始化
+	cacheMu sync.Mutex
+	// cacheInit 缓存根是否已初始化
+	cacheInit bool
+	// cacheDir 执行缓存根（空 = 隔离未启用）
+	cacheDir string
 }
 
 // NewPyService 构造 py 执行服务。
@@ -71,43 +75,20 @@ type PyService struct {
 func NewPyService(roots []fs.Root, cfg func(key string) string, values func() [][2]string, logf func(level int, message string)) *PyService {
 	writable := fs.WritableOnly(roots)
 	return &PyService{
-		roots:          fs.NewRootsSlot(writable),
-		cfg:            cfg,
-		values:         values,
-		logf:           logf,
-		defaultScanDir: pyDefaultScanDir(writable),
-		servers:        map[string]*stdioHost{},
+		roots:   fs.NewRootsSlot(writable),
+		cfg:     cfg,
+		values:  values,
+		logf:    logf,
+		servers: map[string]*stdioHost{},
 	}
 }
 
-// SetRoots 热替换受控根表（只保留可写根；默认扫描目录一并重算——受控根保存后立即生效）。
+// SetRoots 热替换受控根表（只保留可写根——受控根保存后立即生效）。
 func (s *PyService) SetRoots(roots []fs.Root) {
 	if s == nil {
 		return
 	}
-	writable := fs.WritableOnly(roots)
-	s.roots.Replace(writable)
-	scanDir := pyDefaultScanDir(writable)
-	s.dirMu.Lock()
-	s.defaultScanDir = scanDir
-	s.dirMu.Unlock()
-}
-
-// pyDefaultScanDir 默认扫描目录——mau 可写根下 tools（空 = 无 mau 根）。
-func pyDefaultScanDir(roots []fs.Root) string {
-	for _, root := range roots {
-		if strings.EqualFold(root.ID, "mau") && root.Path != "" {
-			return filepath.Join(root.Path, "tools")
-		}
-	}
-	return ""
-}
-
-// defaultDir 当前默认扫描目录（热更新安全读）。
-func (s *PyService) defaultDir() string {
-	s.dirMu.RLock()
-	defer s.dirMu.RUnlock()
-	return s.defaultScanDir
+	s.roots.Replace(fs.WritableOnly(roots))
 }
 
 // Run 执行一个 py 脚本（短命进程）——起-跑-退。
@@ -132,7 +113,10 @@ func (s *PyService) Run(argsJSON string) string {
 		extra = ""
 	}
 	timeoutMs := parsePyTimeout(Get(argsJSON, "timeout_ms"))
-	workDir := filepath.Dir(script)
+	workDir := Get(argsJSON, "cwd")
+	if workDir == "" || workDir == ParseFail {
+		workDir = filepath.Dir(script)
+	}
 
 	// [段1] 命令行组装——-u 后接脚本，args 按空白追加（含空格参数需调用方自行拆分）
 	argv := make([]string, 0, 2)
@@ -194,35 +178,6 @@ func (s *PyService) Run(argsJSON string) string {
 		exitCode = cmd.ProcessState.ExitCode()
 	}
 	return pyRunJSON(exitCode, timeout, outBuf.String(), errBuf.String(), script, elapsed)
-}
-
-// List 列出可用脚本——默认扫 mau 根下 tools（py 工具线约定面；跳过依赖与构建目录）。
-func (s *PyService) List(argsJSON string) string {
-	dirRaw := ""
-	if argsJSON != "" {
-		dirRaw = Get(argsJSON, "dir")
-	}
-	if dirRaw == ParseFail {
-		return "ERR|PY_BAD_ARGS|参数 JSON 解析失败"
-	}
-	startDir := ""
-	if strings.TrimSpace(dirRaw) != "" {
-		resolved, errText := s.resolveDirectory(dirRaw)
-		if errText != "" {
-			return errText
-		}
-		startDir = resolved
-	} else {
-		scanDir := s.defaultDir()
-		if scanDir == "" {
-			return "ERR|PY_NOT_CONFIGURED|默认脚本面缺失（无 mau 根）——请显式给 dir"
-		}
-		startDir = scanDir
-	}
-	found := make([]string, 0, 16)
-	seen := map[string]bool{}
-	collectPyScripts(startDir, &found, seen)
-	return pyListJSON(found)
 }
 
 // Service 服务控制——start（拉起并等 ready）/ stop（优雅退出 + 强杀兜底）/ status（查进程态）。
@@ -339,10 +294,22 @@ func (s *PyService) Autostart() string {
 	return `{"started":` + jsonRelaxedArray(started) + `,"skipped":` + jsonRelaxedArray(skipped) + `,"errors":` + jsonRelaxedArray(failed) + `}`
 }
 
-// Shutdown 停止全部服务进程——宿主退出时统一清理，不留孤儿。
+// Shutdown 停止全部服务进程与运行中任务——宿主退出时统一清理，不留孤儿。
 func (s *PyService) Shutdown() {
 	if s == nil {
 		return
+	}
+	s.jobMu.Lock()
+	kill := make([]*exec.Cmd, 0, len(s.jobs))
+	for _, job := range s.jobs {
+		if !job.finished && job.proc != nil {
+			kill = append(kill, job.proc)
+		}
+	}
+	s.disposed = true
+	s.jobMu.Unlock()
+	for _, proc := range kill {
+		killCmdTree(proc)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -425,22 +392,6 @@ func (s *PyService) resolveServiceScript(name string) (string, string) {
 	return full, ""
 }
 
-// resolveDirectory 解析扫描目录——必须在可写受控根内且存在。
-func (s *PyService) resolveDirectory(raw string) (string, string) {
-	base, _ := os.Getwd()
-	full, _, code, msg, ok := fs.ResolveOwnedRoot(raw, s.roots.Snapshot(), base)
-	if !ok {
-		if code == fs.ErrOutOfScope {
-			return "", "ERR|PY_OUT_OF_ROOT|目录超出受控根范围：" + full
-		}
-		return "", "ERR|PY_BAD_PATH|目录路径非法: " + msg
-	}
-	if stat, err := os.Stat(full); err != nil || !stat.IsDir() {
-		return "", "ERR|PY_DIR_NOT_FOUND|目录不存在：" + full
-	}
-	return full, ""
-}
-
 // resolvePython 解析解释器路径——服务级覆盖优先，回退全局；未配置 / 路径不存在即明示 ERR。
 func (s *PyService) resolvePython(serviceName string) (string, string) {
 	path := ""
@@ -486,56 +437,6 @@ func parsePyTimeout(raw string) int {
 	return value
 }
 
-// collectPyScripts 递归收集 *.py——跳过依赖与构建目录，上限 200，按路径去重（忽略大小写）。
-func collectPyScripts(dir string, found *[]string, seen map[string]bool) {
-	if len(*found) >= pyMaxScanScripts {
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		full := filepath.Join(dir, entry.Name())
-		if entry.IsDir() {
-			if isSkippedPyPath(full) {
-				continue
-			}
-			collectPyScripts(full, found, seen)
-			if len(*found) >= pyMaxScanScripts {
-				return
-			}
-			continue
-		}
-		if !strings.HasSuffix(strings.ToLower(entry.Name()), ".py") {
-			continue
-		}
-		if isSkippedPyPath(full) {
-			continue
-		}
-		key := strings.ToLower(full)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		*found = append(*found, full)
-		if len(*found) >= pyMaxScanScripts {
-			return
-		}
-	}
-}
-
-// isSkippedPyPath 扫描跳过判定——依赖与构建目录不进清单（对齐 C# IsSkippedPath）。
-func isSkippedPyPath(path string) bool {
-	lower := strings.ToLower(path)
-	for _, segment := range pySkippedSegments {
-		if strings.Contains(lower, segment) {
-			return true
-		}
-	}
-	return false
-}
-
 // scanCappedLines 逐行读流并累积（每行追加换行，达上限即停——对齐 C# AppendCapped）。
 func scanCappedLines(pipe io.Reader, buffer *cappedText) {
 	scanner := bufio.NewScanner(pipe)
@@ -553,11 +454,14 @@ type cappedText struct {
 	units int
 	// cap 上限码元数
 	cap int
+	// truncated 是否因达上限丢弃过行
+	truncated bool
 }
 
 // appendLine 追加一行（已达上限即丢弃本行——对齐 C# 先判后追加）。
 func (c *cappedText) appendLine(line string) {
 	if c.units >= c.cap {
+		c.truncated = true
 		return
 	}
 	c.builder.WriteString(line)
@@ -604,11 +508,6 @@ func pyRunJSON(exitCode int, timeout bool, stdout, stderr, script string, elapse
 	b.WriteString(jsonRelaxedString(script))
 	b.WriteByte('}')
 	return b.String()
-}
-
-// pyListJSON 组装 List 回执——{count, scripts} 固定序。
-func pyListJSON(scripts []string) string {
-	return `{"count":` + strconv.Itoa(len(scripts)) + `,"scripts":` + jsonRelaxedArray(scripts) + `}`
 }
 
 // pyServiceJSON 组装服务态回执——四键固定序：name / state / alive / note（对齐 C# ServiceJson）。

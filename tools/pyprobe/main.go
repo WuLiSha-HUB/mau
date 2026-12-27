@@ -80,7 +80,8 @@ func main() {
 	}
 
 	if !*viaFlow {
-		reply, ok := executeDirect(pySvc, *toolName, *args)
+		fsSvc := &fs.Service{Roots: roots}
+		reply, ok := executeDirect(pySvc, fsSvc, *toolName, *args)
 		fmt.Printf("direct ok=%v\n%s\n", ok, preview(reply))
 		return
 	}
@@ -136,15 +137,33 @@ func main() {
 	fmt.Println("flow 未在限定 tick 内完成")
 }
 
-// executeDirect 直调积木层——py-* 三件（与语料消费同一实现）。
-func executeDirect(pySvc *bricks.PyService, tool, argsJSON string) (string, bool) {
+// executeDirect 直调积木层——py-* 十二件（与语料消费同一实现）。
+func executeDirect(pySvc *bricks.PyService, svc *fs.Service, tool, argsJSON string) (string, bool) {
 	switch tool {
 	case "py-run":
 		return bricks.PyRun(pySvc, argsJSON)
-	case "py-list":
+	case "py-run-async":
+		return bricks.PyRunAsync(pySvc, argsJSON)
+	case "py-run-list":
 		return bricks.PyList(pySvc, argsJSON)
-	case "py-service":
-		return bricks.PyServiceControl(pySvc, argsJSON)
+	case "py-run-get":
+		return bricks.PyGet(pySvc, argsJSON)
+	case "py-info":
+		return bricks.PyInfo(svc, pySvc, argsJSON)
+	case "py-check":
+		return bricks.PyCheck(svc, pySvc, argsJSON)
+	case "py-list":
+		return bricks.PySymbols(svc, pySvc, argsJSON)
+	case "py-read":
+		return bricks.PyRead(svc, pySvc, argsJSON)
+	case "py-find-ref":
+		return bricks.PyFindRef(svc, pySvc, argsJSON)
+	case "py-patch":
+		return bricks.PyPatch(svc, pySvc, argsJSON)
+	case "py-docstring":
+		return bricks.PyDocstring(svc, pySvc, argsJSON)
+	case "py-lint":
+		return bricks.PyLint(svc, pySvc, argsJSON)
 	}
 	return "ERR|BAD_ARGS|未知工具: " + tool, false
 }
