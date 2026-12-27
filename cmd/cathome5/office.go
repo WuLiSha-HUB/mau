@@ -248,6 +248,25 @@ func buildToolRuntime(workspace *config.WorkspaceConfig, bricksIndex, corpusDir,
 	if svc != nil {
 		fileRoots = svc.RootList()
 	}
+	// 嵌入服务（DB 向量化）——配置三键齐备才注入（db.embed.python / db.embed.script / db.embed.model_dir）；
+	// 缺任一 → 不注入（dbAdmin-reindex 回 MODEL_NOT_FOUND，搜索降级纯词通道并 note 出声）。
+	// script 支持受控根寻址（如 mau:tools/py/bge_embed.py）。
+	if result.DBSvc != nil && cfgGet != nil {
+		embedPython := strings.TrimSpace(cfgGet("db.embed.python"))
+		embedScript := strings.TrimSpace(cfgGet("db.embed.script"))
+		embedModelDir := strings.TrimSpace(cfgGet("db.embed.model_dir"))
+		if embedPython != "" && embedScript != "" && embedModelDir != "" {
+			if full, _, _, _, ok := fs.ResolveOwnedRoot(embedScript, fileRoots, ""); ok {
+				embedScript = full
+			}
+			embedSvc := maudb.NewEmbeddingService(embedModelDir, maudb.DefaultModelID, embedPython, embedScript)
+			embedSvc.SetLogger(func(level int, message string) {
+				report(level, message)
+			})
+			result.DBSvc.SetEmbedder(embedSvc)
+			report(1, "db 嵌入服务已接线：python="+embedPython+" · model="+embedModelDir+" · available="+strconv.FormatBool(embedSvc.IsAvailable()))
+		}
+	}
 	gitBase, _ := os.Getwd()
 	gitSvc := bricks.NewGitService(fileRoots, gitBase)
 	result.Git = gitSvc

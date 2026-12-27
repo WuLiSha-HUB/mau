@@ -90,6 +90,82 @@ func TestCollectCsBridge(t *testing.T) {
 	}
 }
 
+// TestCollectModels 模型目录收集——缺失出声跳过（不阻断），存在整棵复制到暂存区 models/，
+// 重跑清理旧产物；源序：--models > 运行区现有 <target>/models。
+func TestCollectModels(t *testing.T) {
+	dir := t.TempDir()
+	staging := filepath.Join(dir, "staging")
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 缺失：出声、返回 nil、不建目标目录、不登记产物
+	r := &deployRun{o: deployOptions{}, artifacts: map[string]string{}}
+	if err := r.collectModels(staging); err != nil {
+		t.Fatalf("缺失不应阻断：%v", err)
+	}
+	if len(r.steps) != 1 || r.steps[0].Name != "models" || r.steps[0].OK {
+		t.Fatalf("缺失应记一条 ok=false 的 models 步骤：%+v", r.steps)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "models")); !os.IsNotExist(err) {
+		t.Fatalf("缺失时不应创建目标目录")
+	}
+	if _, exists := r.artifacts["models"]; exists {
+		t.Fatalf("缺失时不应登记产物")
+	}
+	// 运行区现有（target/models）被沿用
+	target := filepath.Join(dir, "MauOut")
+	modelDir := filepath.Join(target, "models", "bge-small-zh-v1.5")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"model.onnx", "tokenizer.json", "vocab.txt", "config.json"} {
+		if err := os.WriteFile(filepath.Join(modelDir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = &deployRun{o: deployOptions{Target: target}, artifacts: map[string]string{}}
+	if err := r.collectModels(staging); err != nil {
+		t.Fatalf("收集失败：%v", err)
+	}
+	if len(r.steps) != 1 || !r.steps[0].OK {
+		t.Fatalf("存在应记一条 ok=true 的 models 步骤：%+v", r.steps)
+	}
+	for _, name := range []string{"model.onnx", "tokenizer.json", "vocab.txt", "config.json"} {
+		if _, err := os.Stat(filepath.Join(staging, "models", "bge-small-zh-v1.5", name)); err != nil {
+			t.Fatalf("复制应含 %q：%v", name, err)
+		}
+	}
+	// 重跑幂等（清理旧产物）
+	if err := os.WriteFile(filepath.Join(staging, "models", "stale.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = &deployRun{o: deployOptions{Target: target}, artifacts: map[string]string{}}
+	if err := r.collectModels(staging); err != nil {
+		t.Fatalf("重跑失败：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "models", "stale.txt")); !os.IsNotExist(err) {
+		t.Fatalf("重跑应清理旧产物")
+	}
+	// --models 显式覆盖优先
+	override := filepath.Join(dir, "alt-models")
+	if err := os.MkdirAll(override, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(override, "model.onnx"), []byte("m"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = &deployRun{o: deployOptions{Target: target, Models: override}, artifacts: map[string]string{}}
+	if err := r.collectModels(staging); err != nil {
+		t.Fatalf("显式覆盖失败：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "models", "model.onnx")); err != nil {
+		t.Fatalf("显式覆盖应复制覆盖源：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "models", "bge-small-zh-v1.5")); !os.IsNotExist(err) {
+		t.Fatalf("显式覆盖应替换旧产物")
+	}
+}
+
 // TestRelaunchSkipsAutostartWhenHostRunning 自启前检（CH4 1.8.266 同因）——运行区已有宿主实例：
 // 跳过自启、不新增第二个实例（退出码 0，报告出「自启跳过」步骤）；无实例时才走起实例路径。
 func TestRelaunchSkipsAutostartWhenHostRunning(t *testing.T) {

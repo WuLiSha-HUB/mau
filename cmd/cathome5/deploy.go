@@ -66,6 +66,8 @@ type deployOptions struct {
 	ConfigSrc string
 	// CsBridge cs 桥产物源目录（空 = <repo>/host/csbridge/bin/Debug/net10.0）
 	CsBridge string
+	// Models 模型目录源（BGE 模型——空 = 沿用运行区现有 models/）
+	Models string
 	// GoExe go 可执行文件（空 = PATH 或 tools/go）
 	GoExe string
 	// Mode relaunch 模式：full / incr / host
@@ -268,6 +270,10 @@ func (r *deployRun) prepare() error {
 	if err := r.collectCsBridge(staging); err != nil {
 		return err
 	}
+	// [段4b] models——部署包自持 models/（BGE 模型——DB 向量化用）；缺失出声跳过
+	if err := r.collectModels(staging); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -349,6 +355,39 @@ func (r *deployRun) collectCsBridge(staging string) error {
 	files, _ := countTree(dst)
 	r.add("csbridge", true, src+" → "+dst+"（"+strconv.Itoa(files)+" 文件）")
 	r.artifacts["csbridge"] = dst
+	return nil
+}
+
+// collectModels 收集 BGE 模型目录到暂存区 models/（部署实例 DB 向量化用）。
+//
+// 源序：--models > 运行区现有 <target>/models。缺失出声跳过（不阻断主部署链——
+// 未装模型的部署实例向量通道按既有明示语义不可用：dbAdmin-reindex 回 MODEL_NOT_FOUND）。
+func (r *deployRun) collectModels(staging string) error {
+	src := r.o.Models
+	if src == "" && r.o.Target != "" {
+		candidate := filepath.Join(r.o.Target, "models")
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			src = candidate
+		}
+	}
+	if src == "" {
+		r.add("models", false, "跳过——未给 --models 且运行区无 models/（DB 向量化模型缺失——向量通道不可用）")
+		return nil
+	}
+	if info, err := os.Stat(src); err != nil || !info.IsDir() {
+		r.add("models", false, "跳过——模型源目录不存在: "+src)
+		return nil
+	}
+	dst := filepath.Join(staging, "models")
+	if err := os.RemoveAll(dst); err != nil {
+		return fmt.Errorf("清理旧产物失败（models）: %w", err)
+	}
+	if err := copyTree(src, dst); err != nil {
+		return fmt.Errorf("复制失败（models）: %w", err)
+	}
+	files, _ := countTree(dst)
+	r.add("models", true, src+" → "+dst+"（"+strconv.Itoa(files)+" 文件）")
+	r.artifacts["models"] = dst
 	return nil
 }
 
@@ -1320,6 +1359,7 @@ func registerDeployFlags(fs *flag.FlagSet, o *deployOptions) {
 	fs.StringVar(&o.Bricks, "bricks", o.Bricks, "积木源目录（空 = 沿用运行区现有 Bricks/）")
 	fs.StringVar(&o.ConfigSrc, "config", o.ConfigSrc, "配置模板源目录（空 = 沿用运行区现有 config/）")
 	fs.StringVar(&o.CsBridge, "csbridge", "", "cs 桥产物源目录（空 = <repo>/host/csbridge/bin/Debug/net10.0）")
+	fs.StringVar(&o.Models, "models", "", "BGE 模型目录源（空 = 沿用运行区现有 models/）")
 	fs.StringVar(&o.GoExe, "go", "", "go 可执行文件（空 = PATH / tools/go）")
 	fs.StringVar(&o.Mode, "mode", "incr", "relaunch 模式：full / incr / host")
 	fs.IntVar(&o.WaitPID, "wait-pid", 0, "起新实例前等待退出的旧进程 pid")
