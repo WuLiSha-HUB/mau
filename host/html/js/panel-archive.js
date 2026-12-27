@@ -297,7 +297,7 @@
     return html;
   }
 
-  // ── 消息序列(简易)——只展示输入与回复（对齐会话页「只看回复」：user + 文本回复）──
+  // ── 消息序列(简易)——只展示输入与回复；观感对齐猫会话页「只看回复」（user 右气泡 / assistant 左气泡）──
 
   function renderSimple(d) {
     var msgs = d.messages || [];
@@ -308,7 +308,7 @@
       if (role !== 1 && role !== 2) { continue; }
       var text = m.Content || '';
       if (!text.replace(/\s+/g, '')) { continue; }
-      items.push({ role: role, index: i + 1, text: text, at: m.CreatedAt, images: m.ImagesJSON });
+      items.push({ role: role, text: text });
     }
     var users = 0;
     var replies = 0;
@@ -318,17 +318,17 @@
     var html = '<div class="arc-sec-head">只看输入与回复（同会话页「只看回复」）· 输入 <b>' + users +
       '</b> 条 · 回复 <b>' + replies + '</b> 条</div>';
     if (!items.length) { return html + '<div class="arc-empty">（本快照没有输入 / 回复文本）</div>'; }
-    html += '<div class="arc-msgs">';
+    html += '<div class="arc-chat">';
     for (i = 0; i < items.length; i++) {
       var it = items[i];
-      var rn = roleName(it.role);
-      var meta = [];
-      if (it.at) { meta.push('<span class="arc-mtime">' + esc(fmtTime(it.at)) + '</span>'); }
-      if (it.images) { meta.push(chip('含图', 'arc-chip-warn')); }
-      html += '<div class="arc-msg arc-role-' + esc(rn) + '">' +
-        '<div class="arc-msg-head"><span class="arc-role-badge">' + esc(rn) + '</span>' +
-        '<span class="arc-msg-idx">#' + it.index + '</span>' + meta.join('') + '</div>' +
-        textBlock(it.text) + '</div>';
+      if (it.role === 1) {
+        html += '<div class="arc-chat-row user"><div class="arc-chat-bubble user">' + esc(it.text) + '</div></div>';
+      } else {
+        var body = (typeof mdToHtml === 'function')
+          ? '<div class="md-block">' + mdToHtml(it.text) + '</div>'
+          : esc(it.text);
+        html += '<div class="arc-chat-row assistant"><div class="arc-chat-bubble assistant">' + body + '</div></div>';
+      }
     }
     html += '</div>';
     return html;
@@ -431,18 +431,35 @@
       toolTotal += parseToolCallList(msgs[spans[s].index] && msgs[spans[s].index].ToolCallsJSON).length;
     }
     var metaRound = readRoundRequests(d);
-    var html = '<div class="arc-sec-head">本回合（最近一次输入起 #' + (start + 1) + '）· 消息 <b>' + (msgs.length - start) +
-      '</b> 条 · 请求（向 LLM 的调用）<b>' + spans.length + '</b> 次 · 工具调用 <b>' + toolTotal + '</b> 次 · 全快照 <b>' +
-      allSpans.length + '</b> 次' + (metaRound != null ? chip('轮记账 RoundRequests ' + metaRound) : '') + '</div>';
+    // 请求编号 = 全快照请求序（#1 = 会话里第一次发往上游的请求；不是本回合内重编）
+    var ordOf = {};
+    for (s = 0; s < allSpans.length; s++) { ordOf[allSpans[s].index] = s + 1; }
+    var roundOrds = [];
+    for (s = 0; s < spans.length; s++) { roundOrds.push(ordOf[spans[s].index]); }
+    var roundRange = roundOrds.length
+      ? ('#' + roundOrds[0] + (roundOrds.length > 1 ? '–#' + roundOrds[roundOrds.length - 1] : ''))
+      : '';
+    var html = '<div class="arc-sec-head">消息序列(调用) · 全快照 <b>' + allSpans.length + '</b> 次请求（向 LLM 的调用）· 本回合（最近一次输入起 #' +
+      (start + 1) + '）<b>' + spans.length + '</b> 次' + (roundRange ? '（' + roundRange + '）' : '') +
+      ' · 本回合工具调用 <b>' + toolTotal + '</b> 次' + (metaRound != null ? chip('轮记账 RoundRequests ' + metaRound) : '') + '</div>';
+    if (!allSpans.length) { return html + '<div class="arc-empty">本快照没有向上游发出的请求</div>'; }
+    if (!spans.length) { html += '<div class="arc-empty">本回合没有向上游发出的请求（下方为全快照请求）</div>'; }
     var inputMsg = msgs[start] && Number(msgs[start].Role) === 1 ? msgs[start] : null;
-    if (inputMsg && (inputMsg.Content || '').replace(/\s+/g, '')) {
-      html += '<div class="arc-call-input"><span class="arc-part-label">本回合输入（#' + (start + 1) + '）</span>' +
-        textBlock(inputMsg.Content) + '</div>';
-    }
-    if (!spans.length) { return html + '<div class="arc-empty">本回合没有向上游发出的请求</div>'; }
+    var inputPlaced = false;
     html += '<div class="arc-calls">';
-    for (s = 0; s < spans.length; s++) {
-      var sp = spans[s];
+    for (s = 0; s < allSpans.length; s++) {
+      var sp = allSpans[s];
+      var ord = s + 1;
+      var inRound = spans.length > 0 && sp.index >= start;
+      if (inRound && !inputPlaced) {
+        inputPlaced = true;
+        if (ord > 1) {
+          html += '<div class="arc-round-sep">本回合开始 · 最近一次输入 #' + (start + 1) + ' · 本回合 ' + spans.length + ' 次（' + roundRange + '）</div>';
+        }
+        if (inputMsg && (inputMsg.Content || '').replace(/\s+/g, '')) {
+          html += '<div class="arc-call-input"><div class="arc-chat-row user"><div class="arc-chat-bubble user">' + esc(inputMsg.Content) + '</div></div></div>';
+        }
+      }
       var a = msgs[sp.index] || {};
       var calls = parseToolCallList(a.ToolCallsJSON);
       var results = {};
@@ -459,18 +476,13 @@
       var added = 1 + toolMsgs.length;
       var upd = '更新前文：assistant +1（思考 ' + thinkLen + ' 字 · 文本 ' + textLen + ' 字 · 工具调用 ' + calls.length + ' 个）';
       if (toolMsgs.length) { upd += ' · 工具回执 +' + toolMsgs.length + ' 条'; }
-      html += '<div class="arc-call">' +
-        '<div class="arc-call-head"><span class="arc-call-seq">#' + (s + 1) + '</span>' +
-        '<span class="arc-call-name">请求</span>' +
-        (a.CreatedAt ? '<span class="arc-call-args">' + esc(fmtTime(a.CreatedAt)) + '</span>' : '') +
-        '<span class="arc-call-size">' + added + ' 条 · ' + fmtBytes(thinkLen + textLen + toolChars) + '</span></div>' +
-        '<div class="arc-call-upd">' + esc(upd) + '</div>';
+      var parts = '';
       if (thinkLen) {
-        html += '<div class="arc-msg-part"><span class="arc-part-label">思考（' + thinkLen + ' 字）</span>' +
+        parts += '<div class="arc-msg-part"><span class="arc-part-label">思考（' + thinkLen + ' 字）</span>' +
           textBlock(a.ReasoningContent) + '</div>';
       }
       if (textLen) {
-        html += '<div class="arc-msg-part"><span class="arc-part-label">文本 / 回复（' + textLen + ' 字）</span>' +
+        parts += '<div class="arc-msg-part"><span class="arc-part-label">文本 / 回复（' + textLen + ' 字）</span>' +
           textBlock(a.Content) + '</div>';
       }
       for (i = 0; i < calls.length; i++) {
@@ -482,17 +494,24 @@
         var brief = argBrief(argObj, argRaw);
         var paired = callID ? results[callID] : null;
         var rtext = paired ? (paired.Content || '') : null;
-        html += '<div class="arc-subcall">' +
+        parts += '<div class="arc-subcall">' +
           '<div class="arc-subcall-head"><span class="arc-call-name">' + esc(fn.name || '?') + '</span>' +
           (brief ? '<span class="arc-call-args" title="' + esc(argObj ? JSON.stringify(argObj) : argRaw) + '">' + esc(brief) + '</span>' : '') +
           '<span class="arc-call-size">' + (rtext == null ? '无回执' : '回执 ' + esc(fmtBytes(rtext.length))) + '</span></div>';
         if (argRaw) {
-          html += foldBlock('参数（' + argRaw.length + ' 字符）', argObj ? JSON.stringify(argObj, null, 2) : argRaw);
+          parts += foldBlock('参数（' + argRaw.length + ' 字符）', argObj ? JSON.stringify(argObj, null, 2) : argRaw);
         }
-        if (rtext) { html += textBlock(rtext); }
-        html += '</div>';
+        if (rtext) { parts += textBlock(rtext); }
+        parts += '</div>';
       }
-      html += '</div>';
+      html += '<details class="arc-call' + (inRound ? ' is-round' : '') + '"' + (inRound ? ' open' : '') + '>' +
+        '<summary class="arc-call-head"><span class="arc-call-seq">#' + ord + '</span>' +
+        '<span class="arc-call-name">请求</span>' +
+        (inRound ? '<span class="arc-chip arc-chip-round">本回合</span>' : '') +
+        (a.CreatedAt ? '<span class="arc-call-args">' + esc(fmtTime(a.CreatedAt)) + '</span>' : '') +
+        '<span class="arc-call-size">' + added + ' 条 · ' + fmtBytes(thinkLen + textLen + toolChars) + '</span></summary>' +
+        '<div class="arc-call-upd">' + esc(upd) + '</div>' + parts +
+        '</details>';
     }
     html += '</div>';
     return html;

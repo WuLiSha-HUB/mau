@@ -85,7 +85,7 @@ function installCaptureEventSource() {
   };
 }
 
-async function boot() {
+async function boot(snap = SNAP) {
   listItems = [ROW_A, ROW_B];
   calls = [];
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf-8');
@@ -100,13 +100,14 @@ async function boot() {
       return { json: async () => ({ ok: true, items: listItems, count: listItems.length }) };
     }
     if (u.indexOf('/api/v1/archive/detail?file=') === 0) {
-      return { text: async () => JSON.stringify(SNAP) };
+      return { text: async () => JSON.stringify(snap) };
     }
     if (u === '/api/v1/archive/fork') {
       return { json: async () => ({ ok: true, cat: '999000111222' }) };
     }
     return { json: async () => ({ ok: true }) };
   };
+  await runGlobalScript(new URL('../../js/chat/lib/md.js', import.meta.url));
   await runGlobalScript(new URL('../../js/panel-archive.js', import.meta.url));
   await tick();
   await tick();
@@ -197,22 +198,28 @@ test('查看详情——切换七种查看方式纯前端重绘：不重新拉�
   expect(detail.textContent).toContain('assistant');
   expect(detail.textContent).toContain('先看一下');
 
-  // 消息序列(简易)——只展示输入与回复（同会话页「只看回复」）
+  // 消息序列(简易)——只展示输入与回复；观感对齐猫会话页「只看回复」（user 右气泡 / assistant 左气泡 + md）
   sel.value = 'simple';
   sel.dispatchEvent(new Event('change'));
   expect(detail.textContent).toContain('只看输入与回复');
+  expect(detail.textContent).toContain('输入 1 条 · 回复 1 条');
   expect(detail.textContent).toContain('上工 Mau');
   expect(detail.textContent).toContain('好的');
   expect(detail.textContent).not.toContain('先看一下');    // 思考不展示
   expect(detail.textContent).not.toContain('看下工具');    // 只有 toolcalls 的 assistant 不展示
   expect(detail.textContent).not.toContain('hello world');  // 工具回执不展示
+  expect(detail.querySelectorAll('.arc-chat-row.user').length).toBe(1);
+  expect(detail.querySelectorAll('.arc-chat-row.assistant').length).toBe(1);
+  expect(detail.querySelector('.arc-chat-row.user .arc-chat-bubble').textContent).toBe('上工 Mau');
+  expect(detail.querySelector('.arc-chat-row.assistant .md-block')).not.toBeNull();
+  expect(detail.querySelector('.arc-chat-row.assistant .chat-row')).toBeNull();
 
-  // 消息序列(调用)——一次调用 = 一次发往上游的请求（assistant 消息 + 其后 tool 回执）
+  // 消息序列(调用)——一次调用 = 一次发往上游的请求（assistant 消息 + 其后 tool 回执）；# 号 = 全快照请求序
   sel.value = 'calls';
   sel.dispatchEvent(new Event('change'));
-  expect(detail.textContent).toContain('本回合（最近一次输入起 #2）');
-  expect(detail.textContent).toContain('请求（向 LLM 的调用）2 次');
-  expect(detail.textContent).toContain('工具调用 2 次');
+  expect(detail.textContent).toContain('全快照 2 次请求（向 LLM 的调用）');
+  expect(detail.textContent).toContain('本回合（最近一次输入起 #2）2 次（#1–#2）');
+  expect(detail.textContent).toContain('本回合工具调用 2 次');
   expect(detail.textContent).toContain('更新前文：assistant +1（思考 4 字 · 文本 2 字 · 工具调用 0 个）');
   expect(detail.textContent).toContain('更新前文：assistant +1（思考 4 字 · 文本 0 字 · 工具调用 2 个） · 工具回执 +2 条');
   expect(detail.textContent).toContain('info');
@@ -220,8 +227,10 @@ test('查看详情——切换七种查看方式纯前端重绘：不重新拉�
   expect(detail.textContent).toContain('path=a.md');
   expect(detail.textContent).toContain('回执 25 B');
   expect(detail.textContent).toContain('hello world');
-  expect(detail.textContent).toContain('全快照 2 次');
   expect(detail.querySelectorAll('.arc-call').length).toBe(2);
+  expect(detail.querySelectorAll('.arc-call.is-round').length).toBe(2);
+  expect(detail.querySelectorAll('details.arc-call[open]').length).toBe(2);
+  expect(Array.from(detail.querySelectorAll('.arc-call-seq')).map((n) => n.textContent)).toEqual(['#1', '#2']);
 
   // 请求体（body 原文字符串 → 格式化）
   sel.value = 'body';
@@ -299,4 +308,41 @@ test('复制原文——复制的是接口返回的原始快照 JSON 文本', as
   await tick();
   expect(globalThis.__clipboardWrites.length).toBe(1);
   expect(globalThis.__clipboardWrites[0]).toBe(JSON.stringify(SNAP));
+});
+
+test('消息序列(调用)——请求编号按全快照编（#1 = 会话首请求）· 旧请求折叠 · 本回合展开带分隔线', async () => {
+  const snap2 = {
+    ...SNAP,
+    messages: [
+      { Role: 0, Content: 'sys' },
+      { Role: 1, Content: '旧输入' },
+      { Role: 2, Content: '旧回复1' },
+      { Role: 3, Content: 'tool1', ToolCallID: 'c1', ToolName: 'info' },
+      { Role: 2, Content: '旧回复2' },
+      { Role: 1, Content: '新输入' },
+      { Role: 2, Content: '新回复' }
+    ],
+    files: { ...SNAP.files, viewJsonl: '{"Timestamp":1,"RenderType":"user","Payload":"{}","MsgIndex":5,"Round":0,"t":"b"}\n' }
+  };
+  await boot(snap2);
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  const sel = document.getElementById('archiveViewMode');
+  sel.value = 'calls';
+  sel.dispatchEvent(new Event('change'));
+  const detail = document.getElementById('archiveDetail');
+  expect(detail.textContent).toContain('全快照 3 次请求（向 LLM 的调用）');
+  expect(detail.textContent).toContain('本回合（最近一次输入起 #6）1 次（#3）');
+  expect(Array.from(detail.querySelectorAll('.arc-call-seq')).map((n) => n.textContent)).toEqual(['#1', '#2', '#3']);
+  const blocks = detail.querySelectorAll('.arc-call');
+  expect(blocks.length).toBe(3);
+  expect(blocks[0].tagName).toBe('DETAILS');
+  expect(blocks[0].hasAttribute('open')).toBe(false);
+  expect(blocks[1].hasAttribute('open')).toBe(false);
+  expect(blocks[2].hasAttribute('open')).toBe(true);
+  expect(blocks[2].classList.contains('is-round')).toBe(true);
+  expect(blocks[2].querySelector('.arc-chip-round')).not.toBeNull();
+  expect(detail.textContent).toContain('本回合开始 · 最近一次输入 #6 · 本回合 1 次（#3）');
+  expect(detail.textContent).toContain('新输入');
 });

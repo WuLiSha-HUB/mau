@@ -477,6 +477,48 @@ h2 { font-size: var(--ch-fs-strong); color: var(--ch-title); margin: 10px 12px 6
 .arc-call-upd { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); margin: 2px 0 2px 0; word-break: break-all; }
 .arc-subcall { border-top: 1px dashed var(--ch-line-soft); margin-top: 6px; padding-top: 4px; min-width: 0; }
 .arc-subcall-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* 调用档：请求编号 = 全快照请求序（旧请求可折叠 / 本回合展开 · 分隔线） */
+.arc-calls details.arc-call > summary.arc-call-head { list-style: none; cursor: pointer; }
+.arc-calls details.arc-call > summary.arc-call-head::-webkit-details-marker { display: none; }
+.arc-calls details.arc-call > summary.arc-call-head::before { content: '▸'; color: var(--ch-fg-faint); font-size: var(--ch-fs-tag); }
+.arc-calls details.arc-call[open] > summary.arc-call-head::before { content: '▾'; }
+.arc-call.is-round { border-left-color: var(--ch-ok); }
+.arc-chip-round { color: var(--ch-ok); border-color: var(--ch-ok); }
+.arc-round-sep { display: flex; align-items: center; gap: 8px; color: var(--ch-ok); font-size: var(--ch-fs-tag); margin: 4px 0; }
+.arc-round-sep::before, .arc-round-sep::after { content: ''; flex: 1; border-top: 1px dashed var(--ch-line); }
+/* 消息序列(简易)——对齐猫会话页「只看回复」气泡：user 右 accent 底 / assistant 左 panel 底描边 */
+.arc-chat { display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px; }
+.arc-chat-row { display: flex; }
+.arc-chat-row.user { justify-content: flex-end; }
+.arc-chat-row.assistant { justify-content: flex-start; }
+.arc-chat-bubble { max-width: 86%; padding: 8px 12px; border-radius: 8px; font-size: var(--ch-fs-sub); line-height: 1.7; white-space: pre-wrap; word-break: break-all; }
+.arc-chat-row.user .arc-chat-bubble { background: var(--ch-bg-accent); color: var(--ch-fg-inverse); }
+.arc-chat-row.assistant .arc-chat-bubble { background: var(--ch-bg-panel); color: var(--ch-fg-strong); border: 1px solid var(--ch-line); }
+.arc-chat-bubble .md-block { white-space: normal; word-break: normal; color: var(--ch-md-text); }
+.arc-chat-bubble .md-block > *:first-child { margin-top: 0; }
+.arc-chat-bubble .md-block > *:last-child { margin-bottom: 0; }
+.arc-chat-bubble .md-block h1, .arc-chat-bubble .md-block h2, .arc-chat-bubble .md-block h3, .arc-chat-bubble .md-block h4, .arc-chat-bubble .md-block h5, .arc-chat-bubble .md-block h6 { margin: 8px 0 4px; line-height: 1.4; font-weight: bold; color: var(--ch-md-heading); white-space: normal; word-break: break-all; }
+.arc-chat-bubble .md-block h1 { font-size: 1.4em; border-bottom: 1px solid var(--ch-md-line); padding-bottom: 2px; }
+.arc-chat-bubble .md-block h2 { font-size: 1.25em; border-bottom: 1px solid var(--ch-md-line); padding-bottom: 2px; }
+.arc-chat-bubble .md-block h3 { font-size: 1.1em; }
+.arc-chat-bubble .md-block h4 { font-size: 1em; }
+.arc-chat-bubble .md-block h5 { font-size: 0.95em; color: var(--ch-md-heading-weak); }
+.arc-chat-bubble .md-block h6 { font-size: 0.9em; color: var(--ch-md-heading-weak); }
+.arc-chat-bubble .md-block p { margin: 4px 0; white-space: pre-wrap; word-break: break-all; }
+.arc-chat-bubble .md-block code { background: var(--ch-md-inline-code-bg); border-radius: 3px; padding: 1px 4px; font-family: var(--ch-font-content); font-size: 0.9em; color: var(--ch-md-inline-code-fg); }
+.arc-chat-bubble .md-block pre { background: var(--ch-md-code-bg); border: 1px solid var(--ch-md-line); border-radius: 4px; padding: 8px 10px; margin: 6px 0; font-family: var(--ch-font-content); font-size: 0.9em; line-height: 1.5; white-space: pre; word-break: normal; overflow-x: auto; max-width: 100%; }
+.arc-chat-bubble .md-block pre code { background: none; padding: 0; font-size: 1em; color: var(--ch-md-code-fg); }
+.arc-chat-bubble .md-block blockquote { margin: 6px 0; padding: 2px 10px; border-left: 3px solid var(--ch-md-quote-bar); color: var(--ch-md-quote-fg); white-space: pre-wrap; word-break: break-all; }
+.arc-chat-bubble .md-block ul, .arc-chat-bubble .md-block ol { margin: 4px 0; padding-left: 22px; white-space: normal; word-break: break-all; }
+.arc-chat-bubble .md-block li { margin: 2px 0; line-height: 1.6; }
+.arc-chat-bubble .md-block li.md-task { list-style: none; margin-left: -22px; padding-left: 2px; }
+.arc-chat-bubble .md-block li.md-task.done { color: var(--ch-md-task-done); text-decoration: line-through; }
+.arc-chat-bubble .md-block hr { border: none; border-top: 1px solid var(--ch-md-line); margin: 8px 0; }
+.arc-chat-bubble .md-block table { border-collapse: collapse; margin: 6px 0; max-width: 100%; display: block; overflow-x: auto; white-space: normal; word-break: normal; font-size: 0.92em; }
+.arc-chat-bubble .md-block th, .arc-chat-bubble .md-block td { border: 1px solid var(--ch-md-table-line); padding: 4px 8px; text-align: left; vertical-align: top; white-space: normal; word-break: break-all; overflow-wrap: break-word; background: var(--ch-md-table-bg); }
+.arc-chat-bubble .md-block thead th, .arc-chat-bubble .md-block thead td { background: var(--ch-md-table-head-bg); color: var(--ch-md-table-head-fg); font-weight: bold; }
+.arc-chat-bubble .md-block tbody tr:nth-child(even) td { background: var(--ch-md-table-zebra); }
+.arc-chat-bubble .md-block .md-copy-btn { display: none; }
 @media (max-width: 980px) {
     .arc-main { flex-direction: column; }
     .arc-list-pane { flex: none; max-width: none; width: auto; max-height: 38vh; border-right: none; border-bottom: 1px solid var(--ch-line-faint); }
