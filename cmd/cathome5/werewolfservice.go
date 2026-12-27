@@ -11,7 +11,7 @@ import (
 	"cathome5/mau/bricks"
 )
 
-// werewolfService 狼人杀本体对接——WwCat 四件积木的宿主执行面（对齐 C# Mau.Providers.WerewolfService）。
+// werewolfService 狼人杀本体对接——WwCat 三件积木的宿主执行面（对齐 C# Mau.Providers.WerewolfService；A421 删 003 events）。
 //
 // 🔴 零配置项：地址内定（本机 8765），凭证 = 调用者猫 key（catId 宿主注入）打 X-Werewolf-Key 头，
 // 由本体自行匹配座位——CH4 侧不存座位表、不存本体 Key；猫永远不知道被打出去的是什么。

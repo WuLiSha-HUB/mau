@@ -180,7 +180,6 @@ var TOOL_SKELETONS = {
     // ww——狼人杀（WwCat · A409）
     'ww-state': 'json',
     'ww-whoami': 'json',
-    'ww-events': 'json',
     'ww-act': 'json'
 };
 

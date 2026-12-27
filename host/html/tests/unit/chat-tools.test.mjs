@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-// 工具池基准——114 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表）
+// 工具池基准——113 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表；A421 删 ww-events）
 const POOL = [
     // TextCat 7
     'text-read', 'text-read_lines', 'text-read_between', 'text-write', 'text-append', 'text-replace', 'text-grep',
@@ -61,8 +61,8 @@ const POOL = [
     'info', 'Note', 'time', 'random', 'pack', 'host-reload', 'host-flows', 'sleep', 'timer', 'timeback-start', 'timeback-back',
     // ShCat 1（Linux bash · 仅 Linux 侧入池；A393 同期）
     'sh-exec',
-    // WwCat 4（A409——狼人杀：牌面 / 身份 / 事件 / 动作）
-    'ww-state', 'ww-whoami', 'ww-events', 'ww-act'
+    // WwCat 3（A409——狼人杀：牌面 / 身份 / 动作；A421 删 ww-events）
+    'ww-state', 'ww-whoami', 'ww-act'
 ].sort();
 
 /** 工具卡载荷——参数 JSON + 结果原文 */
@@ -84,9 +84,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 114 件', () => {
+    it('落位表 = 工具池 113 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(114);
+        expect(POOL.length).toBe(113);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {

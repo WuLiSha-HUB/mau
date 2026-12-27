@@ -26,7 +26,7 @@ func (s *stubWerewolfService) WhoAmI(argsJSON string) string {
 	return s.reply
 }
 
-// Events 记录 werewolf.events 调用。
+// Events 实现 WerewolfService 接口（A421 后积木面已删——契约保留对齐 C# IWerewolfOps）。
 func (s *stubWerewolfService) Events(argsJSON string) string {
 	s.method = "Events"
 	return s.reply
@@ -38,7 +38,7 @@ func (s *stubWerewolfService) Act(argsJSON string) string {
 	return s.reply
 }
 
-// TestWerewolfBricksNoService WEREWOLF 四件——服务未注入一律 WW_NO_SERVICE（C# 同字面量）。
+// TestWerewolfBricksNoService WEREWOLF 三件——服务未注入一律 WW_NO_SERVICE（C# 同字面量）。
 func TestWerewolfBricksNoService(t *testing.T) {
 	cases := []struct {
 		name string
@@ -46,7 +46,6 @@ func TestWerewolfBricksNoService(t *testing.T) {
 	}{
 		{"werewolf.state", func(a string) (string, bool) { return WerewolfState(nil, a) }},
 		{"werewolf.whoami", func(a string) (string, bool) { return WerewolfWhoAmI(nil, a) }},
-		{"werewolf.events", func(a string) (string, bool) { return WerewolfEvents(nil, a) }},
 		{"werewolf.act", func(a string) (string, bool) { return WerewolfAct(nil, a) }},
 	}
 	for _, tc := range cases {
@@ -57,7 +56,7 @@ func TestWerewolfBricksNoService(t *testing.T) {
 	}
 }
 
-// TestWerewolfBricksEmptyResult WEREWOLF 四件——空回执一律 EMPTY_RESULT（不静默当成功）。
+// TestWerewolfBricksEmptyResult WEREWOLF 三件——空回执一律 EMPTY_RESULT（不静默当成功）。
 func TestWerewolfBricksEmptyResult(t *testing.T) {
 	svc := &stubWerewolfService{reply: ""}
 	if reply, ok := WerewolfState(svc, `{}`); ok || reply != "ERR|EMPTY_RESULT|狼人杀本体无回执" {
@@ -65,7 +64,7 @@ func TestWerewolfBricksEmptyResult(t *testing.T) {
 	}
 }
 
-// TestWerewolfBricksRouting WEREWOLF 四件——积木名到服务方法的映射（BRIK-WEREWOLF-001..004 逐件）。
+// TestWerewolfBricksRouting WEREWOLF 三件——积木名到服务方法的映射（BRIK-WEREWOLF-001/002/004）。
 func TestWerewolfBricksRouting(t *testing.T) {
 	cases := []struct {
 		want string
@@ -73,7 +72,6 @@ func TestWerewolfBricksRouting(t *testing.T) {
 	}{
 		{"State", func(s *stubWerewolfService) (string, bool) { return WerewolfState(s, "{}") }},
 		{"WhoAmI", func(s *stubWerewolfService) (string, bool) { return WerewolfWhoAmI(s, "{}") }},
-		{"Events", func(s *stubWerewolfService) (string, bool) { return WerewolfEvents(s, "{}") }},
 		{"Act", func(s *stubWerewolfService) (string, bool) { return WerewolfAct(s, "{}") }},
 	}
 	for _, tc := range cases {

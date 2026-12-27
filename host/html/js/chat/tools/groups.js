@@ -257,11 +257,10 @@ var TOOL_GROUP_DECL = {
     },
     'WwCat': {
         name: '狼人杀',
-        desc: '能看自己视角的牌面与增量事件、核对身份，并按 legalActions 提交动作——合法性由本体裁决，指人一律用座位名',
+        desc: '能看自己视角的牌面、核对身份，并按 legalActions 提交动作——合法性由本体裁决，指人一律用座位名',
         tools: {
             'ww-state': '看牌面',
             'ww-whoami': '我是谁',
-            'ww-events': '拉事件',
             'ww-act': '提交动作'
         }
     }
