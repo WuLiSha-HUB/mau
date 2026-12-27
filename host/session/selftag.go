@@ -1,5 +1,7 @@
 package session
 
+import "strings"
+
 // DefaultClientID 客户端标识兜底——产品级归因（C# Tag.ClientId 默认 cat-home4 同口径）。
 const DefaultClientID = "cat-home5"
 
@@ -49,18 +51,44 @@ func (s *Session) SetSelfTagMount(project, mode, jobs string) {
 	s.mu.Unlock()
 }
 
+// SetIdentityOverride 上游身份覆盖（归档 fork 还原：本地新 cat 对上游仍用原会话身份；空串 = 不覆盖）。
+func (s *Session) SetIdentityOverride(catID, catName, sessionID, clientID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.identityCatID = catID
+	s.identityCatName = catName
+	s.identitySessionID = sessionID
+	s.identityClientID = strings.TrimSpace(clientID)
+}
+
 // SelfTag 取当前自报身份快照——猫身份取实时值（每请求调用）。
 func (s *Session) SelfTag() SelfTag {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	catID := s.CatKey
+	if s.identityCatID != "" {
+		catID = s.identityCatID
+	}
+	catName := s.DisplayName
+	if s.identityCatName != "" {
+		catName = s.identityCatName
+	}
+	sessionID := s.sessionID
+	if s.identitySessionID != "" {
+		sessionID = s.identitySessionID
+	}
+	clientID := s.clientID
+	if s.identityClientID != "" {
+		clientID = s.identityClientID
+	}
 	return SelfTag{
-		CatID:     s.CatKey,
-		CatName:   s.DisplayName,
-		SessionID: s.sessionID,
+		CatID:     catID,
+		CatName:   catName,
+		SessionID: sessionID,
 		Project:   s.selfProject,
 		MountMode: s.selfMountMode,
 		Jobs:      s.selfJobs,
-		ClientID:  ClientIDOrDefault(s.clientID),
+		ClientID:  ClientIDOrDefault(clientID),
 	}
 }
 

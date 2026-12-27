@@ -346,6 +346,14 @@ func (s *Session) SetCacheUserID(value string) {
 	r.mu.Unlock()
 }
 
+// CacheUserID 读缓存隔离键（快照 / 还原用）。
+func (s *Session) CacheUserID() string {
+	r := s.roundState()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cacheUserID
+}
+
 // PostUser 用户消息入队——空输入零受理；Idle 时由 Pump 启动轮次。
 func (s *Session) PostUser(content, source, imagesJSON, origin string) bool {
 	if content == "" && imagesJSON == "" {

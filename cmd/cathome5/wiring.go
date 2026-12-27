@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -257,6 +258,8 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	sess.SetInfoProvider(func() string {
 		return buildInfoJSON(sess, workspace, catID, wiring.DisplayName, wiring.DBSvc)
 	})
+	// 归档 fork 身份还原——wiring 重算的身份（自报头 / cacheUserID / 会话级覆盖）由 restore-identity.json 盖回原值
+	applyRestoreIdentity(sess, client, apiRole, dataRoot, catID)
 	return wiring
 }
 
@@ -462,4 +465,60 @@ func attachSessionRuntime(w *sessionWiring, toolRT *toolRuntime, store *config.S
 		dbLibs = w.CatCfg.DBLibs
 	}
 	maudb.RegisterCat(w.CatID, strings.EqualFold(w.CatID, "majordomo"), dbLibs)
+}
+
+// restoreIdentity 归档 fork 的身份还原面——sessions/<cat>/restore-identity.json。
+type restoreIdentity struct {
+	// CatID 上游看到的猫 key（快照原值）
+	CatID string `json:"catId"`
+	// CatName 上游看到的猫显示名（快照原值）
+	CatName string `json:"catName"`
+	// SessionID 会话世代 ID（原 19 位 ticks）
+	SessionID string `json:"sessionId"`
+	// ClientID x-client-id 原值
+	ClientID string `json:"clientId"`
+	// CacheUserID user_id / x-opencode-session 原值
+	CacheUserID string `json:"cacheUserId"`
+	// Project / MountMode / Jobs 自报头项目挂载三项原值
+	Project   string `json:"project"`
+	MountMode string `json:"mountMode"`
+	Jobs      string `json:"jobs"`
+	// ModelOverride 会话级临时模型原值
+	ModelOverride string `json:"modelOverride"`
+	// RunModeOverride 会话级运行模式选定原值
+	RunModeOverride string `json:"runModeOverride"`
+	// APIRoleBackup 端点角色（true=备用）原值
+	APIRoleBackup bool `json:"apiRoleBackup"`
+}
+
+// applyRestoreIdentity 应用归档 fork 的身份覆盖——在 wiring 全部重算之后调用（盖回快照原值）。
+func applyRestoreIdentity(sess *session.Session, client *llm.Client, apiRole *llm.EndpointRole, dataRoot, catID string) {
+	if sess == nil || catID == "" {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(dataRoot, "sessions", catID, "restore-identity.json"))
+	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+		return
+	}
+	var id restoreIdentity
+	if err := json.Unmarshal(config.StripBOM(raw), &id); err != nil {
+		return
+	}
+	sess.SetIdentityOverride(id.CatID, id.CatName, id.SessionID, id.ClientID)
+	if id.CacheUserID != "" {
+		sess.SetCacheUserID(id.CacheUserID)
+	}
+	sess.SetSelfTagMount(id.Project, id.MountMode, id.Jobs)
+	if id.ModelOverride != "" {
+		sess.SetModelOverride(id.ModelOverride)
+		if client != nil {
+			client.SetModelOverride(id.ModelOverride)
+		}
+	}
+	if id.RunModeOverride != "" {
+		sess.SetRunModeOverride(id.RunModeOverride)
+	}
+	if id.APIRoleBackup && apiRole != nil && !apiRole.EffectiveUseBackup() {
+		apiRole.ToggleManual()
+	}
 }

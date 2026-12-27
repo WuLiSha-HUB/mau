@@ -73,6 +73,8 @@ type Deps struct {
 	Dispatch func(command string) bool
 	// DispatchForCat 按猫会话指令投递口（多猫挂载的 session.new 重建用；nil = 不重建，只落盘）
 	DispatchForCat func(catID, command string) bool
+	// ArchiveFork 从会话快照 fork 一个新猫（file=快照文件名，name=可选显示名）→ (新 cat key, 失败文本)
+	ArchiveFork func(file, name string) (string, string)
 	// CatSessions 全猫（id + 会话）枚举回调（共享配置池改动后的空会话自动新会话用；nil = 不可枚举）
 	CatSessions func() []CatSessionRef
 	// Restart 宿主重启请求登记面（nil = 端点按未接线失败）
@@ -180,6 +182,10 @@ func Register(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/groups/{name}/messages", d.handleGroupsMessagesGet)
 	mux.HandleFunc("POST /api/v1/groups/messages", d.handleGroupsMessagesPost)
 	mux.HandleFunc("GET /api/v1/groups/host", d.handleGroupsHostGet)
+	// [段14] 会话快照归档——sessions_ctx/*.snapshot.json 列表 / 详情 / fork 还原
+	mux.HandleFunc("GET /api/v1/archive/list", d.handleArchiveList)
+	mux.HandleFunc("GET /api/v1/archive/detail", d.handleArchiveDetail)
+	mux.HandleFunc("POST /api/v1/archive/fork", d.handleArchiveFork)
 }
 
 // RegisterChatPageRoutes 对话页静态路由注册——chat.html 专用（不含管理 CRUD），可安全下发到每猫端口。

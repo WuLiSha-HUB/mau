@@ -116,6 +116,12 @@ type Session struct {
 	modelOverride string
 	// runModeOverride 会话级运行模式选定（modeId；空=跟随默认 / 备用模式角色；新会话重置）
 	runModeOverride string
+	// identityCatID / identityCatName / identitySessionID / identityClientID 上游身份覆盖
+	// （归档 fork 还原用：本地是新 cat key，对上游仍用快照原值；空 = 用本会话值）
+	identityCatID     string
+	identityCatName   string
+	identitySessionID string
+	identityClientID  string
 	// catRunModeModeID / catRunModeModel / catRunModeThinking 本猫运行模式调整（cat.cfg 持久；新会话保持——
 	// 与 runModeOverride 的会话级语义相反）：目标模式身份 + 本猫模型 / 思考覆盖
 	catRunModeModeID   string

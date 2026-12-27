@@ -585,6 +585,10 @@ func main() {
 		}
 		return router.HandleFor(inst.id, inst.session, command)
 	}
+	// 归档 fork——从会话快照起一个新猫（上游身份原样）
+	adminDeps.ArchiveFork = func(file, name string) (string, string) {
+		return archiveForkFromSnapshot(dataRoot, cats, file, name)
+	}
 	// 全猫枚举（共享配置池改动后的空会话自动新会话——运行模式 / 前文方案池写面）
 	adminDeps.CatSessions = func() []admin.CatSessionRef {
 		entries := cats.entries()
@@ -802,6 +806,9 @@ func main() {
 					}
 					// 自启配置轮询（5 s 粒度——覆盖 config-* / 前端写路径；C# CheckAutoStartPoll 同义）
 					ticks++
+					if ticks%300 == 0 {
+						sweepSnapshots(dataRoot, cats.entries())
+					}
 					if ticks%50 == 0 {
 						if note := autoStart.poll(store, schema); note != "" {
 							level := observe.LevelInfo
