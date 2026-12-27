@@ -1,6 +1,6 @@
 package admin
 
-// 本文件是段 11「数据库（Smriti）」管理面——库清单 / 建库 / 条目查询 / 条目全文四端点。
+// 本文件是段 11「数据库（Smriti）」管理面——库清单 / 建库 / 删库 / 条目检索 / 条目全文五端点。
 //
 // 权威实现 = `mau:CatHome4/CatHome4.Admin/AdminService.Db.cs`；写入一律走 db-* 工具面
 // （本面只读 + 建库，杜绝两套写路径）。
@@ -116,7 +116,36 @@ func (d *Deps) handleDbLibsPost(w http.ResponseWriter, r *http.Request) {
 	d.writeDbSuccess(w, result.Message, result.Data, result.BadLines)
 }
 
-// handleDbEntriesGet 服务 GET /api/v1/db/libs/{lib}/entries——条目列表（与 db-query 同语义）。
+// handleDbLibsDelete 服务 POST /api/v1/db/libs/delete——删库（body: {"id":"<libId>","confirm":"<libId>"}）。
+//
+// 确认串须与库名完全一致（服务层精确比对）；目录移入库根 _trash（可恢复），注册表摘除。
+func (d *Deps) handleDbLibsDelete(w http.ResponseWriter, r *http.Request) {
+	if d.DB == nil {
+		d.writeDbUnavailable(w, "db/libs/delete POST")
+		return
+	}
+	body, err := readAll(r)
+	if err != nil {
+		writeDbFailure(w, "BAD_ARGS", "请求体读取失败: "+err.Error())
+		return
+	}
+	var request struct {
+		ID      string `json:"id"`
+		Confirm string `json:"confirm"`
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		writeDbFailure(w, "BAD_ARGS", "请求体解析失败: "+err.Error())
+		return
+	}
+	result := d.DB.DropLib(request.ID, request.Confirm, "")
+	if !result.OK {
+		writeDbFailure(w, result.Code, result.Message)
+		return
+	}
+	d.writeDbSuccess(w, result.Message, result.Data, result.BadLines)
+}
+
+// handleDbEntriesGet 服务 GET /api/v1/db/libs/{lib}/entries——条目检索（与 db-search 同语义）。
 func (d *Deps) handleDbEntriesGet(w http.ResponseWriter, r *http.Request) {
 	if d.DB == nil {
 		d.writeDbUnavailable(w, "db/libs/{lib}/entries")
@@ -145,7 +174,7 @@ func (d *Deps) handleDbEntriesGet(w http.ResponseWriter, r *http.Request) {
 		offset = parsed
 	}
 	order := r.URL.Query().Get("order")
-	result := d.DB.Query(lib, keyword, limit, offset, order, "")
+	result := d.DB.Search(lib, keyword, limit, offset, order, "")
 	if !result.OK {
 		writeDbFailure(w, result.Code, result.Message)
 		return
@@ -161,7 +190,12 @@ func (d *Deps) handleDbEntryGet(w http.ResponseWriter, r *http.Request) {
 	}
 	lib := r.PathValue("lib")
 	entryID := r.PathValue("entryId")
-	result := d.DB.Get(lib, "id", entryID, "")
+	id, ok := tryParseAdminInt(entryID)
+	if !ok || id <= 0 {
+		writeDbFailure(w, "BAD_ARGS", "id 须为正整数: "+entryID)
+		return
+	}
+	result := d.DB.Get(lib, id, "")
 	if !result.OK {
 		writeDbFailure(w, result.Code, result.Message)
 		return

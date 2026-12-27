@@ -401,12 +401,22 @@ function vmToolTarget(name, argsText) {
         var dir = vmPathNorm(vmArgStr(o, 'dir')) || vmPathNorm(vmArgStr(o, 'path'));
         return { text: dir ? (dir + '/') : '（仓库根）', kind: 'dir' };
     }
-    if (n === 'db-put' || n === 'db-update' || n === 'db-delete') {
-        var lib = vmArgStr(o, 'lib');
-        var title = vmArgStr(o, 'title');
-        return { text: (lib ? lib + '/' : '') + (title || '（未标标题）'), kind: 'other' };
+    if (n === 'db-put') {
+        var libPut = vmArgStr(o, 'lib');
+        var titlePut = vmArgStr(o, 'title');
+        return { text: (libPut ? libPut + '/' : '') + (titlePut || '（无标题）'), kind: 'other' };
     }
-    if (n === 'dbAdmin-create' || n === 'dbAdmin-drop') {
+    if (n === 'db-search') {
+        var libSearch = vmArgStr(o, 'lib');
+        var kwSearch = vmArgStr(o, 'keyword');
+        return { text: (libSearch ? libSearch + '/' : '') + (kwSearch || '（全库）'), kind: 'other' };
+    }
+    if (n === 'db-get' || n === 'dbAdmin-update' || n === 'dbAdmin-delete') {
+        var libEntry = vmArgStr(o, 'lib');
+        var entryId = vmArgStr(o, 'id');
+        return { text: (libEntry ? libEntry + '/' : '') + (entryId ? '#' + entryId : '（未标ID）'), kind: 'other' };
+    }
+    if (n === 'dbAdmin-stats' || n === 'dbAdmin-reindex') {
         return { text: vmArgStr(o, 'lib') || '（未标库）', kind: 'other' };
     }
     if (n === 'config-set' || n === 'config-reset') {

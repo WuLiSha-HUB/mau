@@ -152,27 +152,31 @@ func executeDirect(svc *db.Service, tool, argsJSON string) db.Result {
 	lib, _ := raw["lib"].(string)
 	title, _ := raw["title"].(string)
 	body, _ := raw["body"].(string)
-	key, _ := raw["key"].(string)
-	mode, _ := raw["mode"].(string)
-	confirm, _ := raw["confirm"].(string)
 	cat, _ := raw["catId"].(string)
 	switch tool {
 	case "db-put":
 		return svc.Put(lib, title, body, cat)
-	case "db-query":
-		return svc.Query(lib, stringField(raw, "keyword"), intField(raw, "limit"), intField(raw, "offset"), stringField(raw, "order"), cat)
+	case "db-search":
+		return svc.Search(lib, stringField(raw, "keyword"), intField(raw, "limit"), intField(raw, "offset"), stringField(raw, "order"), cat)
 	case "db-get":
-		return svc.Get(lib, mode, key, cat)
-	case "db-update":
-		return svc.Update(lib, title, body, cat)
-	case "db-delete":
-		return svc.Delete(lib, title, cat)
+		return svc.Get(lib, intField(raw, "id"), cat)
 	case "dbAdmin-libs":
 		return svc.ListLibsDetail(cat)
-	case "dbAdmin-create":
-		return svc.Create(lib, cat)
-	case "dbAdmin-drop":
-		return svc.DropLib(lib, confirm, cat)
+	case "dbAdmin-stats":
+		return svc.Stats(lib, cat)
+	case "dbAdmin-update":
+		var bodyPtr, titlePtr *string
+		if _, ok := raw["body"]; ok {
+			bodyPtr = &body
+		}
+		if _, ok := raw["title"]; ok {
+			titlePtr = &title
+		}
+		return svc.Update(lib, intField(raw, "id"), bodyPtr, titlePtr, cat)
+	case "dbAdmin-delete":
+		return svc.Delete(lib, intField(raw, "id"), cat)
+	case "dbAdmin-reindex":
+		return svc.Reindex(lib, cat)
 	}
 	return db.Fail("BAD_ARGS", "未知工具: "+tool)
 }

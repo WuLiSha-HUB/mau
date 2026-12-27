@@ -65,7 +65,10 @@ func jsonFieldInt(payload, name string) *int {
 	return &parsed
 }
 
-// TestSixUseCasesFullChain 六用例主链——建库 / 增 / 查 / 读（标题与 ID 同源）/ 改（v+1）/ 删（墓碑保留、标题释放）。
+// strPtr 字符串指针（Update 的可选参用）。
+func strPtr(text string) *string { return &text }
+
+// TestSixUseCasesFullChain v2 主链——建库 / 增 / 搜 / 读（按 ID）/ 改（按 ID·v+1）/ 删（按 ID·墓碑保留）。
 func TestSixUseCasesFullChain(t *testing.T) {
 	root := newRoot(t)
 	svc := openService(t, root)
@@ -76,33 +79,32 @@ func TestSixUseCasesFullChain(t *testing.T) {
 	if !put.OK || readJSONInt(t, put.Data, "id") != 1 {
 		t.Fatalf("写入失败: %+v", put)
 	}
-	query := svc.Query("liba", "门禁", 10, 0, "", "")
-	if !query.OK || readJSONInt(t, query.Data, "total") != 1 ||
-		readJSONInt(t, query.Data, "matched") != 1 || readJSONInt(t, query.Data, "shown") != 1 {
-		t.Fatalf("查询三数不符: %+v", query)
+	search := svc.Search("liba", "门禁", 10, 0, "", "")
+	if !search.OK || readJSONInt(t, search.Data, "total") != 1 ||
+		readJSONInt(t, search.Data, "matched") != 1 || readJSONInt(t, search.Data, "shown") != 1 {
+		t.Fatalf("检索三数不符: %+v", search)
 	}
-	byTitle := svc.Get("liba", "title", "时间back 域类型门禁", "")
-	byID := svc.Get("liba", "id", "1", "")
-	if !byTitle.OK || !byID.OK {
-		t.Fatalf("读取失败: %+v / %+v", byTitle, byID)
+	if !strings.Contains(search.Data, `"score":2`) {
+		t.Fatalf("标题命中应 +2: %s", search.Data)
 	}
-	if jsonFieldString(byTitle.Data, "body") != jsonFieldString(byID.Data, "body") {
-		t.Fatal("标题与 ID 读取正文不一致")
+	got := svc.Get("liba", 1, "")
+	if !got.OK || jsonFieldString(got.Data, "body") != "正文一" {
+		t.Fatalf("读取失败: %+v", got)
 	}
-	update := svc.Update("liba", "时间back 域类型门禁", "正文二", "")
+	update := svc.Update("liba", 1, strPtr("正文二"), nil, "")
 	if !update.OK || readJSONInt(t, update.Data, "v") != 2 {
 		t.Fatalf("更新失败: %+v", update)
 	}
-	if jsonFieldString(svc.Get("liba", "id", "1", "").Data, "body") != "正文二" {
+	if jsonFieldString(svc.Get("liba", 1, "").Data, "body") != "正文二" {
 		t.Fatal("更新后正文不符")
 	}
-	if del := svc.Delete("liba", "时间back 域类型门禁", ""); !del.OK {
+	if del := svc.Delete("liba", 1, ""); !del.OK {
 		t.Fatalf("删除失败: %+v", del)
 	}
-	if total := readJSONInt(t, svc.Query("liba", "", 10, 0, "", "").Data, "total"); total != 0 {
+	if total := readJSONInt(t, svc.Search("liba", "", 10, 0, "", "").Data, "total"); total != 0 {
 		t.Fatalf("删除后活跃条数 %d", total)
 	}
-	gone := svc.Get("liba", "id", "1", "")
+	gone := svc.Get("liba", 1, "")
 	if gone.OK || gone.Code != "DB_ENTRY_NOT_FOUND" {
 		t.Fatalf("墓碑应视为不存在: %+v", gone)
 	}
@@ -112,7 +114,7 @@ func TestSixUseCasesFullChain(t *testing.T) {
 	}
 }
 
-// TestHundredPutsAppendOnly 100 条写入——行数 = 101（含头行）；查询三数自证。
+// TestHundredPutsAppendOnly 100 条写入——行数 = 101（含头行）；检索三数自证。
 func TestHundredPutsAppendOnly(t *testing.T) {
 	root := newRoot(t)
 	svc := openService(t, root)
@@ -128,19 +130,19 @@ func TestHundredPutsAppendOnly(t *testing.T) {
 	if lines := readLines(t, entriesPath(root, "bulk")); len(lines) != 101 {
 		t.Fatalf("条目行数 %d（期望 101）", len(lines))
 	}
-	all := svc.Query("bulk", "", 200, 0, "", "")
+	all := svc.Search("bulk", "", 200, 0, "", "")
 	if readJSONInt(t, all.Data, "total") != 100 || readJSONInt(t, all.Data, "matched") != 100 ||
 		readJSONInt(t, all.Data, "shown") != 100 {
 		t.Fatalf("全量三数不符: %+v", all)
 	}
-	page := svc.Query("bulk", "", 10, 0, "", "")
+	page := svc.Search("bulk", "", 10, 0, "", "")
 	if readJSONInt(t, page.Data, "shown") != 10 || readJSONInt(t, page.Data, "matched") != 100 {
 		t.Fatalf("分页三数不符: %+v", page)
 	}
 }
 
-// TestTitleKeyConflicts 唯一键与不存在——同标题重复增 / 改删不存在标题。
-func TestTitleKeyConflicts(t *testing.T) {
+// TestTitlesNotUnique v2——标题可空、可重名（不承担定位；ID 唯一定位）。
+func TestTitlesNotUnique(t *testing.T) {
 	svc := openService(t, newRoot(t))
 	if !svc.Create("keys", "").OK {
 		t.Fatal("建库失败")
@@ -148,18 +150,51 @@ func TestTitleKeyConflicts(t *testing.T) {
 	if !svc.Put("keys", "同名", "一", "").OK {
 		t.Fatal("首条写入失败")
 	}
-	if dup := svc.Put("keys", "同名", "二", ""); dup.OK || dup.Code != "DB_TITLE_EXISTS" {
-		t.Fatalf("重复标题未拦: %+v", dup)
+	if dup := svc.Put("keys", "同名", "二", ""); !dup.OK || readJSONInt(t, dup.Data, "id") != 2 {
+		t.Fatalf("同名标题应放行（新 ID）: %+v", dup)
 	}
-	if upd := svc.Update("keys", "没有这条", "正文", ""); upd.Code != "DB_TITLE_NOT_FOUND" {
+	if empty := svc.Put("keys", "", "无标题正文", ""); !empty.OK || readJSONInt(t, empty.Data, "id") != 3 {
+		t.Fatalf("空标题应放行: %+v", empty)
+	}
+	if upd := svc.Update("keys", 99, strPtr("正文"), nil, ""); upd.Code != "DB_ENTRY_NOT_FOUND" {
 		t.Fatalf("更新未命中码不符: %+v", upd)
 	}
-	if del := svc.Delete("keys", "没有这条", ""); del.Code != "DB_TITLE_NOT_FOUND" {
+	if del := svc.Delete("keys", 99, ""); del.Code != "DB_ENTRY_NOT_FOUND" {
 		t.Fatalf("删除未命中码不符: %+v", del)
 	}
 }
 
-// TestTooLongRejected 硬限拒写——标题 51 / 正文 5001 具名出声；50 与 5000 放行。
+// TestUpdateTitleAndBody Update 按 ID 改——body / title 至少一项；title 空串 = 清空。
+func TestUpdateTitleAndBody(t *testing.T) {
+	svc := openService(t, newRoot(t))
+	if !svc.Create("upd", "").OK {
+		t.Fatal("建库失败")
+	}
+	if !svc.Put("upd", "旧标题", "旧正文", "").OK {
+		t.Fatal("写入失败")
+	}
+	if none := svc.Update("upd", 1, nil, nil, ""); none.Code != "BAD_ARGS" {
+		t.Fatalf("body 与 title 都不给应拒: %+v", none)
+	}
+	if zero := svc.Update("upd", 0, strPtr("x"), nil, ""); zero.Code != "BAD_ARGS" {
+		t.Fatalf("零 id 应拒: %+v", zero)
+	}
+	if ok := svc.Update("upd", 1, nil, strPtr("新标题"), ""); !ok.OK {
+		t.Fatalf("只改标题失败: %+v", ok)
+	}
+	got := svc.Get("upd", 1, "")
+	if jsonFieldString(got.Data, "title") != "新标题" || jsonFieldString(got.Data, "body") != "旧正文" {
+		t.Fatalf("只改标题后正文应不变: %s", got.Data)
+	}
+	if ok := svc.Update("upd", 1, nil, strPtr(""), ""); !ok.OK {
+		t.Fatalf("清空标题失败: %+v", ok)
+	}
+	if jsonFieldString(svc.Get("upd", 1, "").Data, "title") != "" {
+		t.Fatal("title 空串应清空")
+	}
+}
+
+// TestTooLongRejected 硬限拒写——标题 51 / 正文 50001 具名出声；50 与 50000 放行。
 func TestTooLongRejected(t *testing.T) {
 	svc := openService(t, newRoot(t))
 	if !svc.Create("limits", "").OK {
@@ -168,15 +203,15 @@ func TestTooLongRejected(t *testing.T) {
 	if got := svc.Put("limits", strings.Repeat("标", 51), "正文", ""); got.Code != "DB_TITLE_TOO_LONG" || got.OK {
 		t.Fatalf("超长标题未拦: %+v", got)
 	}
-	if got := svc.Put("limits", "标题", strings.Repeat("文", 5001), ""); got.Code != "DB_BODY_TOO_LONG" || got.OK {
+	if got := svc.Put("limits", "标题", strings.Repeat("文", 50001), ""); got.Code != "DB_BODY_TOO_LONG" || got.OK {
 		t.Fatalf("超长正文未拦: %+v", got)
 	}
-	if got := svc.Put("limits", strings.Repeat("标", 50), strings.Repeat("文", 5000), ""); !got.OK {
+	if got := svc.Put("limits", strings.Repeat("标", 50), strings.Repeat("文", 50000), ""); !got.OK {
 		t.Fatalf("边界值应放行: %+v", got)
 	}
 }
 
-// TestBadLineSkippedAndCounted 坏行出声跳过——查询仍可用，坏行计数进结果。
+// TestBadLineSkippedAndCounted 坏行出声跳过——检索仍可用，坏行计数进结果。
 func TestBadLineSkippedAndCounted(t *testing.T) {
 	root := newRoot(t)
 	svc := openService(t, root)
@@ -192,9 +227,9 @@ func TestBadLineSkippedAndCounted(t *testing.T) {
 	}
 	_, _ = file.WriteString("这不是 JSON\n")
 	_ = file.Close()
-	query := svc.Query("bad", "", 10, 0, "", "")
-	if !query.OK || query.BadLines != 1 || readJSONInt(t, query.Data, "total") != 1 {
-		t.Fatalf("坏行口径不符: %+v", query)
+	search := svc.Search("bad", "", 10, 0, "", "")
+	if !search.OK || search.BadLines != 1 || readJSONInt(t, search.Data, "total") != 1 {
+		t.Fatalf("坏行口径不符: %+v", search)
 	}
 }
 
@@ -210,9 +245,9 @@ func TestFormatUnsupportedRejected(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("覆写头行失败: %v", err)
 	}
-	query := svc.Query("fmtlib", "", 10, 0, "", "")
-	if query.OK || query.Code != "DB_FORMAT_UNSUPPORTED" {
-		t.Fatalf("格式不符未拒: %+v", query)
+	search := svc.Search("fmtlib", "", 10, 0, "", "")
+	if search.OK || search.Code != "DB_FORMAT_UNSUPPORTED" {
+		t.Fatalf("格式不符未拒: %+v", search)
 	}
 }
 
@@ -220,7 +255,7 @@ func TestFormatUnsupportedRejected(t *testing.T) {
 func TestLibGuards(t *testing.T) {
 	root := newRoot(t)
 	svc := openService(t, root)
-	if got := svc.Query("nope", "", 10, 0, "", ""); got.Code != "DB_LIB_NOT_FOUND" {
+	if got := svc.Search("nope", "", 10, 0, "", ""); got.Code != "DB_LIB_NOT_FOUND" {
 		t.Fatalf("未登记库未拒: %+v", got)
 	}
 	if got := svc.Create("A", ""); got.Code != "BAD_ARGS" {
@@ -235,34 +270,12 @@ func TestLibGuards(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "ghost"), 0o755); err != nil {
 		t.Fatalf("造目录失败: %v", err)
 	}
-	if got := svc.Query("ghost", "", 10, 0, "", ""); got.Code != "DB_LIB_NOT_FOUND" {
+	if got := svc.Search("ghost", "", 10, 0, "", ""); got.Code != "DB_LIB_NOT_FOUND" {
 		t.Fatalf("目录存在但未登记应拒: %+v", got)
 	}
 }
 
-// TestTitleReleasedAfterDelete 删除后同标题可再建，得到新 ID。
-func TestTitleReleasedAfterDelete(t *testing.T) {
-	svc := openService(t, newRoot(t))
-	if !svc.Create("release", "").OK {
-		t.Fatal("建库失败")
-	}
-	first := svc.Put("release", "可复用标题", "一", "")
-	if !first.OK {
-		t.Fatalf("首次写入失败: %+v", first)
-	}
-	if !svc.Delete("release", "可复用标题", "").OK {
-		t.Fatal("删除失败")
-	}
-	second := svc.Put("release", "可复用标题", "二", "")
-	if !second.OK || readJSONInt(t, second.Data, "id") != 2 {
-		t.Fatalf("新 ID 不符: %+v", second)
-	}
-	if total := readJSONInt(t, svc.Query("release", "", 10, 0, "", "").Data, "total"); total != 1 {
-		t.Fatalf("活跃条数 %d", total)
-	}
-}
-
-// TestContractTitleNormalization 标题归一（Trim + 忽略大小写）与控制字符拒绝。
+// TestContractTitleNormalization 标题归一（Trim）与控制字符拒绝。
 func TestContractTitleNormalization(t *testing.T) {
 	svc := openService(t, newRoot(t))
 	if !svc.Create("norm", "").OK {
@@ -271,20 +284,8 @@ func TestContractTitleNormalization(t *testing.T) {
 	if !svc.Put("norm", "  标题甲  ", "正文一", "").OK {
 		t.Fatal("写入失败")
 	}
-	if got := svc.Put("norm", "标题甲", "正文二", ""); got.Code != "DB_TITLE_EXISTS" {
-		t.Fatalf("Trim 后重复未拦: %+v", got)
-	}
-	if got := svc.Get("norm", "title", "  标题甲 ", ""); !got.OK {
-		t.Fatalf("带空白标题应命中: %+v", got)
-	}
-	if !svc.Put("norm", "Chapter", "正文三", "").OK {
-		t.Fatal("写入失败")
-	}
-	if got := svc.Put("norm", "chapter", "正文四", ""); got.Code != "DB_TITLE_EXISTS" {
-		t.Fatalf("忽略大小写重复未拦: %+v", got)
-	}
-	if got := svc.Get("norm", "title", "CHAPTER", ""); !got.OK {
-		t.Fatalf("忽略大小写命中失败: %+v", got)
+	if got := svc.Get("norm", 1, ""); jsonFieldString(got.Data, "title") != "标题甲" {
+		t.Fatalf("标题应 Trim: %s", got.Data)
 	}
 	if got := svc.Put("norm", "标题\n乙", "正文五", ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("控制字符未拦: %+v", got)
@@ -303,26 +304,58 @@ func TestContractArgumentBounds(t *testing.T) {
 	if got := svc.Put("bounds", "条目二", "   ", ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("空白正文未拦: %+v", got)
 	}
-	if got := svc.Query("bounds", strings.Repeat("k", 201), 10, 0, "", ""); got.Code != "BAD_ARGS" {
+	if got := svc.Search("bounds", strings.Repeat("k", 201), 10, 0, "", ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("超长 keyword 未拦: %+v", got)
 	}
-	if got := svc.Get("bounds", "id", "abc", ""); got.Code != "BAD_ARGS" {
-		t.Fatalf("非法 id 未拦: %+v", got)
-	}
-	if got := svc.Get("bounds", "id", "0", ""); got.Code != "BAD_ARGS" {
+	if got := svc.Get("bounds", 0, ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("零 id 未拦: %+v", got)
 	}
-	if got := svc.Query("bounds", "", 201, 0, "", ""); got.Code != "BAD_ARGS" {
+	if got := svc.Search("bounds", "", 201, 0, "", ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("limit 上界未拦: %+v", got)
 	}
-	zero := svc.Query("bounds", "", 0, 0, "", "")
+	zero := svc.Search("bounds", "", 0, 0, "", "")
 	if !zero.OK || readJSONInt(t, zero.Data, "shown") != 1 {
 		t.Fatalf("limit 0 应回落默认: %+v", zero)
 	}
 }
 
-// TestQueryPagingOffsetAndOrder 分页与排序——三页自洽、超界空页、order 非枚举 / offset 负数拒。
-func TestQueryPagingOffsetAndOrder(t *testing.T) {
+// TestSearchScoring 检索打分——多词拆词 · 正文 +1 / 标题 +2 · score 排序（默认）。
+func TestSearchScoring(t *testing.T) {
+	svc := openService(t, newRoot(t))
+	if !svc.Create("score", "").OK {
+		t.Fatal("建库失败")
+	}
+	if !svc.Put("score", "甲", "苹果 香蕉", "").OK { // 正文双命中 = 2
+		t.Fatal("写入失败")
+	}
+	if !svc.Put("score", "苹果 手册", "无关正文", "").OK { // 标题单命中 = 2
+		t.Fatal("写入失败")
+	}
+	if !svc.Put("score", "乙", "只有香蕉", "").OK { // 正文单命中 = 1
+		t.Fatal("写入失败")
+	}
+	res := svc.Search("score", "苹果 香蕉", 10, 0, "", "")
+	if !res.OK || readJSONInt(t, res.Data, "matched") != 3 {
+		t.Fatalf("多词命中数不符: %+v", res)
+	}
+	// 默认 order=score：分高在前（第 3 条仅 1 分在最后）
+	if !strings.Contains(res.Data, `"score":2`) || !strings.Contains(res.Data, `"score":1`) {
+		t.Fatalf("分数不符: %s", res.Data)
+	}
+	if strings.Index(res.Data, `"score":1`) < strings.Index(res.Data, `"score":2`) {
+		t.Fatalf("低分应排在后面: %s", res.Data)
+	}
+	if !strings.Contains(res.Message, "向量通道未启用（未注入嵌入服务）") {
+		t.Fatalf("无嵌入服务时应出声: %q", res.Message)
+	}
+	idOrder := svc.Search("score", "苹果 香蕉", 10, 0, "id", "")
+	if !strings.HasPrefix(idOrder.Data, `{"total":3,"matched":3,"shown":3,"offset":0,"hasMore":false,"nextOffset":3,"vector":false,"items":[{"id":1,`) {
+		t.Fatalf("order=id 应按 ID 升序: %s", idOrder.Data)
+	}
+}
+
+// TestSearchPagingOffsetAndOrder 分页与排序——三页自洽、超界空页、order 非枚举 / offset 负数拒。
+func TestSearchPagingOffsetAndOrder(t *testing.T) {
 	svc := openService(t, newRoot(t))
 	if !svc.Create("page", "").OK {
 		t.Fatal("建库失败")
@@ -332,36 +365,36 @@ func TestQueryPagingOffsetAndOrder(t *testing.T) {
 			t.Fatal("写入失败")
 		}
 	}
-	p1 := svc.Query("page", "", 2, 0, "id", "")
+	p1 := svc.Search("page", "", 2, 0, "id", "")
 	if readJSONInt(t, p1.Data, "shown") != 2 || readJSONInt(t, p1.Data, "offset") != 0 ||
 		readJSONInt(t, p1.Data, "nextOffset") != 2 {
 		t.Fatalf("第一页不符: %+v", p1)
 	}
-	p2 := svc.Query("page", "", 2, 2, "id", "")
+	p2 := svc.Search("page", "", 2, 2, "id", "")
 	if readJSONInt(t, p2.Data, "shown") != 2 || readJSONInt(t, p2.Data, "nextOffset") != 4 {
 		t.Fatalf("第二页不符: %+v", p2)
 	}
-	p3 := svc.Query("page", "", 2, 4, "id", "")
+	p3 := svc.Search("page", "", 2, 4, "id", "")
 	if readJSONInt(t, p3.Data, "shown") != 1 || readJSONInt(t, p3.Data, "nextOffset") != 5 {
 		t.Fatalf("第三页不符: %+v", p3)
 	}
-	if over := svc.Query("page", "", 2, 99, "id", ""); !over.OK || readJSONInt(t, over.Data, "shown") != 0 {
+	if over := svc.Search("page", "", 2, 99, "id", ""); !over.OK || readJSONInt(t, over.Data, "shown") != 0 {
 		t.Fatalf("超界页不符: %+v", over)
 	}
-	if bad := svc.Query("page", "", 2, 0, "kkk", ""); bad.Code != "BAD_ARGS" {
+	if bad := svc.Search("page", "", 2, 0, "kkk", ""); bad.Code != "BAD_ARGS" {
 		t.Fatalf("order 非枚举未拦: %+v", bad)
 	}
-	if neg := svc.Query("page", "", 2, -1, "updated", ""); neg.Code != "BAD_ARGS" {
+	if neg := svc.Search("page", "", 2, -1, "updated", ""); neg.Code != "BAD_ARGS" {
 		t.Fatalf("负 offset 未拦: %+v", neg)
 	}
-	// 默认排序 = updated 倒序（后写在前）
-	defaultOrder := svc.Query("page", "", 2, 0, "", "")
-	if !strings.Contains(defaultOrder.Data, `"title":"分页5"`) || !strings.Contains(defaultOrder.Data, `"title":"分页4"`) {
-		t.Fatalf("默认排序不符: %s", defaultOrder.Data)
+	// updated 排序——后写在前
+	updated := svc.Search("page", "", 2, 0, "updated", "")
+	if !strings.Contains(updated.Data, `"title":"分页5"`) || !strings.Contains(updated.Data, `"title":"分页4"`) {
+		t.Fatalf("updated 排序不符: %s", updated.Data)
 	}
 }
 
-// TestAdminListDetailAndDrop 管理面——库级明细 / 删库 confirm 精确比对 / 删后查询 NOT_FOUND。
+// TestAdminListDetailAndDrop 管理面——库级明细 / 统计 / 删库 confirm 精确比对 / 删后检索 NOT_FOUND。
 func TestAdminListDetailAndDrop(t *testing.T) {
 	svc := openService(t, newRoot(t))
 	if !svc.Create("admina", "").OK {
@@ -370,7 +403,7 @@ func TestAdminListDetailAndDrop(t *testing.T) {
 	if !svc.Put("admina", "甲", "正文", "").OK || !svc.Put("admina", "乙", "正文", "").OK {
 		t.Fatal("写入失败")
 	}
-	if !svc.Delete("admina", "乙", "").OK {
+	if !svc.Delete("admina", 2, "").OK {
 		t.Fatal("删除失败")
 	}
 	libs := svc.ListLibsDetail("")
@@ -379,6 +412,10 @@ func TestAdminListDetailAndDrop(t *testing.T) {
 	}
 	if !strings.Contains(libs.Data, `"tombstones":1`) || !strings.Contains(libs.Data, `"entries":1`) {
 		t.Fatalf("明细计数不符: %s", libs.Data)
+	}
+	stats := svc.Stats("admina", "")
+	if !stats.OK || !strings.Contains(stats.Message, "统计 admina：活跃 1 / 墓碑 1 / 坏行 0 / 字节 ") {
+		t.Fatalf("库统计不符: %+v", stats)
 	}
 	if got := svc.DropLib("admina", "other", ""); got.Code != "BAD_ARGS" {
 		t.Fatalf("错误 confirm 未拦: %+v", got)
@@ -399,12 +436,12 @@ func TestAdminListDetailAndDrop(t *testing.T) {
 	if after := svc.ListLibsDetail(""); strings.Contains(after.Data, "admina") {
 		t.Fatalf("删后库仍出现: %s", after.Data)
 	}
-	if gone := svc.Query("admina", "", 10, 0, "", ""); gone.Code != "DB_LIB_NOT_FOUND" {
-		t.Fatalf("删后查询码不符: %+v", gone)
+	if gone := svc.Search("admina", "", 10, 0, "", ""); gone.Code != "DB_LIB_NOT_FOUND" {
+		t.Fatalf("删后检索码不符: %+v", gone)
 	}
 }
 
-// TestFileFormats 落盘字节形态——meta / 头行 / 注册表 / 条目行逐字对齐 C# 键序。
+// TestFileFormats 落盘字节形态——meta / 头行 / 注册表 / 条目行逐字对齐 C# v2 键序（fmt 2）。
 func TestFileFormats(t *testing.T) {
 	root := newRoot(t)
 	svc := openService(t, root)
@@ -412,15 +449,15 @@ func TestFileFormats(t *testing.T) {
 		t.Fatal("建库失败")
 	}
 	meta := readFile(t, filepath.Join(root, "shape", metaFile))
-	if !strings.HasPrefix(meta, `{"lib":"shape","fmt":1,"createdAt":"`) || !strings.HasSuffix(meta, `"}`) {
+	if !strings.HasPrefix(meta, `{"lib":"shape","fmt":2,"createdAt":"`) || !strings.HasSuffix(meta, `"}`) {
 		t.Fatalf("meta.json 形态不符: %s", meta)
 	}
 	head := readLines(t, entriesPath(root, "shape"))[0]
-	if head != `{"_":"db.entries","fmt":1,"lib":"shape"}` {
+	if head != `{"_":"db.entries","fmt":2,"lib":"shape"}` {
 		t.Fatalf("头行形态不符: %s", head)
 	}
 	index := readFile(t, filepath.Join(root, indexFile))
-	if !strings.HasPrefix(index, `{"fmt":1,"libs":[{"id":"shape","createdAt":"`) {
+	if !strings.HasPrefix(index, `{"fmt":2,"libs":[{"id":"shape","createdAt":"`) {
 		t.Fatalf("注册表形态不符: %s", index)
 	}
 	if !svc.Put("shape", "标题", "正文", "").OK {
@@ -442,8 +479,8 @@ func TestToolText(t *testing.T) {
 		t.Fatalf("成功回执不符: %q", got)
 	}
 	withBad := SuccessBad("命中 0 / 活跃 0（本页 0 · 偏移 0）", `{"total":0}`, 2)
-	if !strings.Contains(withBad.ToolText("db-query", "liba"), `"badLines":2`) {
-		t.Fatalf("坏行头缺失: %q", withBad.ToolText("db-query", "liba"))
+	if !strings.Contains(withBad.ToolText("db-search", "liba"), `"badLines":2`) {
+		t.Fatalf("坏行头缺失: %q", withBad.ToolText("db-search", "liba"))
 	}
 	noTarget := Success("库 0", `{"libs":[]}`)
 	if got := noTarget.ToolText("dbAdmin-libs", ""); got != "{\"ok\":true,\"tool\":\"dbAdmin-libs\"}\n库 0\n{\"libs\":[]}" {
@@ -524,7 +561,7 @@ func TestPolicyUnregisterThenDenied(t *testing.T) {
 	}
 }
 
-// TestServiceDeniedLib 服务层拦截——未授权库五件全返 DB_LIB_DENIED。
+// TestServiceDeniedLib 服务层拦截——未授权库全返 DB_LIB_DENIED。
 func TestServiceDeniedLib(t *testing.T) {
 	ClearPolicy()
 	defer ClearPolicy()
@@ -536,17 +573,23 @@ func TestServiceDeniedLib(t *testing.T) {
 	if got := svc.Put("liba", "标题", "正文", "cat-d"); got.Code != "DB_LIB_DENIED" {
 		t.Fatalf("写入未拦: %+v", got)
 	}
-	if got := svc.Query("liba", "", 10, 0, "", "cat-d"); got.Code != "DB_LIB_DENIED" {
-		t.Fatalf("查询未拦: %+v", got)
+	if got := svc.Search("liba", "", 10, 0, "", "cat-d"); got.Code != "DB_LIB_DENIED" {
+		t.Fatalf("检索未拦: %+v", got)
 	}
-	if got := svc.Get("liba", "id", "1", "cat-d"); got.Code != "DB_LIB_DENIED" {
+	if got := svc.Get("liba", 1, "cat-d"); got.Code != "DB_LIB_DENIED" {
 		t.Fatalf("读取未拦: %+v", got)
 	}
-	if got := svc.Update("liba", "标题", "正文", "cat-d"); got.Code != "DB_LIB_DENIED" {
+	if got := svc.Update("liba", 1, strPtr("正文"), nil, "cat-d"); got.Code != "DB_LIB_DENIED" {
 		t.Fatalf("更新未拦: %+v", got)
 	}
-	if got := svc.Delete("liba", "标题", "cat-d"); got.Code != "DB_LIB_DENIED" {
+	if got := svc.Delete("liba", 1, "cat-d"); got.Code != "DB_LIB_DENIED" {
 		t.Fatalf("删除未拦: %+v", got)
+	}
+	if got := svc.Stats("liba", "cat-d"); got.Code != "DB_LIB_DENIED" {
+		t.Fatalf("统计未拦: %+v", got)
+	}
+	if got := svc.Reindex("liba", "cat-d"); got.Code != "MODEL_NOT_FOUND" {
+		t.Fatalf("reindex 未注入嵌入服务应报 MODEL_NOT_FOUND: %+v", got)
 	}
 	if got := svc.Put("libb", "标题", "正文", "cat-d"); !got.OK {
 		t.Fatalf("授权库写入失败: %+v", got)
@@ -572,6 +615,89 @@ func TestListLibsFiltered(t *testing.T) {
 	all := svc.ListLibs("")
 	if !strings.Contains(all.Data, `"liba"`) || !strings.Contains(all.Data, `"libb"`) {
 		t.Fatalf("全放清单不符: %s", all.Data)
+	}
+}
+
+// fakeEmbedder 是测试用嵌入服务——固定维度向量（按文本哈希派生），用于向量表 / 融合路径。
+type fakeEmbedder struct {
+	dim  int
+	fail bool
+}
+
+// ModelID 模型标识。
+func (f *fakeEmbedder) ModelID() string { return "fake-model" }
+
+// TryEmbed 返回固定向量（isQuery=true 时首个分量放大，模拟相关度）。
+func (f *fakeEmbedder) TryEmbed(texts []string, isQuery bool) ([][]float32, error) {
+	if f.fail {
+		return nil, errEmbedNotConfigured
+	}
+	out := make([][]float32, len(texts))
+	for i := range texts {
+		vec := make([]float32, f.dim)
+		vec[0] = 1
+		out[i] = vec
+	}
+	return out, nil
+}
+
+// TestVectorStoreRoundTrip 向量表落盘与读回——写 → 读一致；坏头 / 截断具名出声。
+func TestVectorStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	table := VectorTable{
+		ModelID:   "bge-small-zh-v1.5",
+		Dimension: 3,
+		Rows: []VectorRow{
+			{ID: 1, Hash: "h1", Vector: []float32{0.5, 0.5, 0.5}},
+			{ID: 2, Hash: "h2", Vector: []float32{1, 0, 0}},
+		},
+	}
+	if err := writeVectorTable(dir, table); err != nil {
+		t.Fatalf("写向量表失败: %v", err)
+	}
+	got, err := readVectorTable(dir)
+	if err != nil || got == nil {
+		t.Fatalf("读向量表失败: %v", err)
+	}
+	if got.ModelID != table.ModelID || got.Dimension != 3 || len(got.Rows) != 2 {
+		t.Fatalf("读回不一致: %+v", got)
+	}
+	if got.Rows[0].ID != 1 || got.Rows[0].Hash != "h1" || got.Rows[0].Vector[0] != 0.5 {
+		t.Fatalf("行数据不一致: %+v", got.Rows[0])
+	}
+	if missing, err := readVectorTable(t.TempDir()); missing != nil || err != nil {
+		t.Fatalf("文件不存在应返回 nil/nil: %v %v", missing, err)
+	}
+}
+
+// TestReindexAndVectorFusion 注入嵌入服务后——reindex 写表；检索融合分（vector=true）。
+func TestReindexAndVectorFusion(t *testing.T) {
+	svc := openService(t, newRoot(t))
+	if !svc.Create("vec", "").OK {
+		t.Fatal("建库失败")
+	}
+	if !svc.Put("vec", "标题一", "正文一", "").OK {
+		t.Fatal("写入失败")
+	}
+	svc.SetEmbedder(&fakeEmbedder{dim: 4})
+	re := svc.Reindex("vec", "")
+	if !re.OK || !strings.Contains(re.Data, `"entries":1`) || !strings.Contains(re.Data, `"model":"fake-model"`) || !strings.Contains(re.Data, `"dim":4`) {
+		t.Fatalf("reindex 失败: %+v", re)
+	}
+	res := svc.Search("vec", "标题", 10, 0, "", "")
+	if !res.OK || !strings.Contains(res.Data, `"vector":true`) {
+		t.Fatalf("向量通道未启用: %+v", res)
+	}
+	if !strings.Contains(res.Data, `"score":2`) { // wordNorm 1 + cosine 1 = 2
+		t.Fatalf("融合分不符: %s", res.Data)
+	}
+	// 内容改动后哈希不符 → 该条不参与向量分（仍可按词命中）
+	if !svc.Update("vec", 1, strPtr("改过的正文"), nil, "").OK {
+		t.Fatal("更新失败")
+	}
+	res2 := svc.Search("vec", "标题", 10, 0, "", "")
+	if !res2.OK || !strings.Contains(res2.Data, `"vector":true`) || !strings.Contains(res2.Data, `"score":1`) {
+		t.Fatalf("哈希失效应回退词分: %s", res2.Data)
 	}
 }
 

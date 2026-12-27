@@ -25,12 +25,12 @@ import (
 )
 
 const (
-	// formatSupport 是支持的存储格式版本（entries.jsonl 头行 fmt 判据；不符整库拒绝读取）。
-	formatSupport = 1
+	// formatSupport 是支持的存储格式版本（entries.jsonl 头行与 _index.json 的 fmt 判据；不符整库拒绝读取）——v2：id 唯一定位 / 标题可空可改。
+	formatSupport = 2
 	// titleMax 是标题硬上限（Unicode 字符数；超限拒写）。
 	titleMax = 50
-	// bodyMax 是正文硬上限（Unicode 字符数；超限拒写）。
-	bodyMax = 5000
+	// bodyMax 是正文硬上限（Unicode 字符数；超限拒写）——v2 由 5000 提高到 50000。
+	bodyMax = 50000
 	// defaultLimit 是查询默认条数。
 	defaultLimit = 10
 	// limitMax 是查询条数上限。
@@ -146,6 +146,8 @@ type Service struct {
 	gate sync.Mutex
 	// logf 观测日志出口（nil = 不出声）
 	logf func(level int, message string)
+	// embedder 嵌入服务（nil = 未注入——向量通道不可用，降级纯词通道）
+	embedder Embedder
 }
 
 // New 建立库服务——库根不存在则创建。
@@ -284,7 +286,7 @@ func (s *Service) Create(libID, catID string) Result {
 
 // [段2] 写入
 
-// Put 新增条目——分配库内自增 ID（当前最大 ID + 1，含墓碑行），标题库内唯一。
+// Put 新增条目——分配库内自增 ID（当前最大 ID + 1，含墓碑行）；标题可空（不唯一、不判重）。
 func (s *Service) Put(libID, title, body, catID string) Result {
 	titleText := trimText(title)
 	bodyText := body
@@ -294,11 +296,11 @@ func (s *Service) Put(libID, title, body, catID string) Result {
 	if openFail != nil {
 		return *openFail
 	}
-	if textFail := validateTitleBody(titleText, bodyText, true); textFail != nil {
-		return *textFail
+	if titleFail := validateTitle(titleText); titleFail != nil {
+		return *titleFail
 	}
-	if findActiveByTitle(all, titleText) != nil {
-		return Fail("DB_TITLE_EXISTS", "标题已存在: "+titleText)
+	if bodyFail := validateBody(bodyText); bodyFail != nil {
+		return *bodyFail
 	}
 	nextID := 1
 	for _, entry := range all {
@@ -315,26 +317,47 @@ func (s *Service) Put(libID, title, body, catID string) Result {
 		objectJSON(field{"id", nextID}, field{"v", 1}), badLines)
 }
 
-// Update 更新条目正文——按标题定位，追加 v+1 新版本行（标题不可改）。
-func (s *Service) Update(libID, title, body, catID string) Result {
-	titleText := trimText(title)
-	bodyText := body
+// Update 更新条目——按 ID 定位，改正文 / 改标题（nil = 该项不改），追加 v+1 新版本行。
+func (s *Service) Update(libID string, id int, body, title *string, catID string) Result {
+	if id <= 0 {
+		return Fail("BAD_ARGS", "id 须为正整数: "+strconv.Itoa(id))
+	}
+	if body == nil && title == nil {
+		return Fail("BAD_ARGS", "body 与 title 至少给一项")
+	}
 	s.gate.Lock()
 	defer s.gate.Unlock()
 	all, badLines, openFail := s.openLib(catID, libID)
 	if openFail != nil {
 		return *openFail
 	}
-	if textFail := validateTitleBody(titleText, bodyText, false); textFail != nil {
-		return *textFail
+	bodyText := ""
+	if body != nil {
+		bodyText = *body
+		if bodyFail := validateBody(bodyText); bodyFail != nil {
+			return *bodyFail
+		}
 	}
-	current := findActiveByTitle(all, titleText)
+	titleText := ""
+	if title != nil {
+		titleText = trimText(*title)
+		if titleFail := validateTitle(titleText); titleFail != nil {
+			return *titleFail
+		}
+	}
+	current := findActiveByID(all, id)
 	if current == nil {
-		return Fail("DB_TITLE_NOT_FOUND", "标题不存在: "+titleText)
+		return Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id="+strconv.Itoa(id)+"）")
 	}
 	entry := Entry{
-		ID: current.ID, Title: current.Title, Body: bodyText,
+		ID: current.ID, Title: current.Title, Body: current.Body,
 		V: current.V + 1, Del: 0, CreatedAt: current.CreatedAt, UpdatedAt: nowStamp(),
+	}
+	if title != nil {
+		entry.Title = titleText
+	}
+	if body != nil {
+		entry.Body = bodyText
 	}
 	if appendErr := s.appendEntry(libID, entry); appendErr != "" {
 		return Fail("DB_IO_FAIL", appendErr)
@@ -343,21 +366,20 @@ func (s *Service) Update(libID, title, body, catID string) Result {
 		objectJSON(field{"id", entry.ID}, field{"v", entry.V}), badLines)
 }
 
-// Delete 删除条目——按标题定位，追加墓碑行（物理行保留可审计；标题随即释放）。
-func (s *Service) Delete(libID, title, catID string) Result {
-	titleText := trimText(title)
+// Delete 删除条目——按 ID 定位，追加墓碑行（物理行保留可审计；ID 不复用）。
+func (s *Service) Delete(libID string, id int, catID string) Result {
+	if id <= 0 {
+		return Fail("BAD_ARGS", "id 须为正整数: "+strconv.Itoa(id))
+	}
 	s.gate.Lock()
 	defer s.gate.Unlock()
 	all, badLines, openFail := s.openLib(catID, libID)
 	if openFail != nil {
 		return *openFail
 	}
-	if titleText == "" {
-		return Fail("BAD_ARGS", "标题不能为空")
-	}
-	current := findActiveByTitle(all, titleText)
+	current := findActiveByID(all, id)
 	if current == nil {
-		return Fail("DB_TITLE_NOT_FOUND", "标题不存在: "+titleText)
+		return Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id="+strconv.Itoa(id)+"）")
 	}
 	entry := Entry{
 		ID: current.ID, Title: current.Title, Body: current.Body,
@@ -372,8 +394,10 @@ func (s *Service) Delete(libID, title, catID string) Result {
 
 // [段3] 读取
 
-// Query 查询条目——标题子串匹配（忽略大小写），返回 ID / 标题 / 更新时间，不含正文；分页 + 排序。
-func (s *Service) Query(libID, keyword string, limit, offset int, order, catID string) Result {
+// Search 检索条目——关键词组按空白拆词，逐词对标题与正文做子串匹配（忽略大小写），按相关度排序；
+// 打分：正文命中 +1；标题命中 +2（标题加权）；返回 id / title / updatedAt / score（不含正文）；分页 + 六数自证。
+// 向量表存在且模型可用时融合打分（词归一 + 向量分 等权，见 tryVectorScores）。
+func (s *Service) Search(libID, keyword string, limit, offset int, order, catID string) Result {
 	take := limit
 	if take <= 0 {
 		take = defaultLimit
@@ -386,13 +410,13 @@ func (s *Service) Query(libID, keyword string, limit, offset int, order, catID s
 	}
 	useOrder := strings.ToLower(trimText(order))
 	if useOrder == "" {
-		useOrder = "updated"
+		useOrder = "score"
 	}
-	if useOrder != "updated" && useOrder != "id" {
-		return Fail("BAD_ARGS", "order 非枚举（updated|id）: "+order)
+	if useOrder != "score" && useOrder != "updated" && useOrder != "id" {
+		return Fail("BAD_ARGS", "order 非枚举（score|updated|id）: "+order)
 	}
-	needle := trimText(keyword)
-	if count := charCount(needle); count > keywordMax {
+	keywordText := trimText(keyword)
+	if count := charCount(keywordText); count > keywordMax {
 		return Fail("BAD_ARGS", "keyword 超长（上限 "+strconv.Itoa(keywordMax)+" 字符，实际 "+strconv.Itoa(count)+"）")
 	}
 	s.gate.Lock()
@@ -401,22 +425,71 @@ func (s *Service) Query(libID, keyword string, limit, offset int, order, catID s
 	if openFail != nil {
 		return *openFail
 	}
+	words := splitWords(keywordText)
 	active := make([]Entry, 0, len(all))
 	for _, entry := range all {
 		if entry.Del == 0 {
 			active = append(active, entry)
 		}
 	}
+	// [段2] 词通道——逐词子串命中打分（body +1 / title +2）
+	wordScores := make(map[int]int, len(active))
+	maxWordScore := 0
+	if len(words) > 0 {
+		for _, entry := range active {
+			score := scoreEntry(entry, words)
+			wordScores[entry.ID] = score
+			if score > maxWordScore {
+				maxWordScore = score
+			}
+		}
+	}
+	// [段3] 向量通道——向量表存在且模型可用时融合打分
+	vectorScores := make(map[int]float64)
+	vectorUsed := false
+	vectorNote := ""
+	if len(words) > 0 {
+		vectorUsed, vectorNote = s.tryVectorScores(libID, active, keywordText, vectorScores)
+	}
+	// [段4] 融合——词归一 + 向量分（等权）；无向量时 score = 词分原值
+	scores := make(map[int]float64, len(active))
 	matched := make([]Entry, 0, len(active))
 	for _, entry := range active {
-		if needle == "" || containsFold(entry.Title, needle) {
+		if len(words) == 0 {
+			scores[entry.ID] = 0
+			matched = append(matched, entry)
+			continue
+		}
+		wordScore := wordScores[entry.ID]
+		score := float64(wordScore)
+		if vectorUsed {
+			wordNorm := 0.0
+			if maxWordScore > 0 {
+				wordNorm = float64(wordScore) / float64(maxWordScore)
+			}
+			score = round3(wordNorm + vectorScores[entry.ID])
+		}
+		if score > 0 {
+			scores[entry.ID] = score
 			matched = append(matched, entry)
 		}
 	}
-	if useOrder == "id" {
+	switch useOrder {
+	case "id":
 		sort.SliceStable(matched, func(i, j int) bool { return matched[i].ID < matched[j].ID })
-	} else {
+	case "updated":
 		sort.SliceStable(matched, func(i, j int) bool {
+			if matched[i].UpdatedAt != matched[j].UpdatedAt {
+				return matched[i].UpdatedAt > matched[j].UpdatedAt
+			}
+			return matched[i].ID > matched[j].ID
+		})
+	default:
+		sort.SliceStable(matched, func(i, j int) bool {
+			left, right := scores[matched[i].ID], scores[matched[j].ID]
+			if left != right {
+				return left > right
+			}
 			if matched[i].UpdatedAt != matched[j].UpdatedAt {
 				return matched[i].UpdatedAt > matched[j].UpdatedAt
 			}
@@ -433,10 +506,15 @@ func (s *Service) Query(libID, keyword string, limit, offset int, order, catID s
 	}
 	items := make([]string, 0, shown)
 	for i := fetchFrom; i < fetchFrom+shown; i++ {
+		var scoreValue any = int(scores[matched[i].ID])
+		if vectorUsed {
+			scoreValue = scores[matched[i].ID]
+		}
 		items = append(items, objectJSON(
 			field{"id", matched[i].ID},
 			field{"title", matched[i].Title},
 			field{"updatedAt", matched[i].UpdatedAt},
+			field{"score", scoreValue},
 		))
 	}
 	hasMore := fetchFrom+shown < len(matched)
@@ -448,21 +526,21 @@ func (s *Service) Query(libID, keyword string, limit, offset int, order, catID s
 		field{"offset", fetchFrom},
 		field{"hasMore", hasMore},
 		field{"nextOffset", nextOffset},
+		field{"vector", vectorUsed},
 		field{"items", rawJSON("[" + strings.Join(items, ",") + "]")},
 	)
 	message := "命中 " + strconv.Itoa(len(matched)) + " / 活跃 " + strconv.Itoa(len(active)) +
 		"（本页 " + strconv.Itoa(shown) + " · 偏移 " + strconv.Itoa(fetchFrom) + "）"
+	if vectorNote != "" {
+		message = message + " · " + vectorNote
+	}
 	return SuccessBad(message, payload, badLines)
 }
 
-// Get 取单条全文——按标题完全匹配或按 ID 取（墓碑行视为不存在）。
-func (s *Service) Get(libID, mode, key, catID string) Result {
-	useMode := strings.ToLower(trimText(mode))
-	if useMode == "" {
-		useMode = "title"
-	}
-	if useMode != "title" && useMode != "id" {
-		return Fail("BAD_ARGS", "mode 非枚举（title|id）: "+mode)
+// Get 取单条全文——按 ID 取（墓碑行视为不存在）。
+func (s *Service) Get(libID string, id int, catID string) Result {
+	if id <= 0 {
+		return Fail("BAD_ARGS", "id 须为正整数: "+strconv.Itoa(id))
 	}
 	s.gate.Lock()
 	all, badLines, openFail := s.openLib(catID, libID)
@@ -470,19 +548,9 @@ func (s *Service) Get(libID, mode, key, catID string) Result {
 	if openFail != nil {
 		return *openFail
 	}
-	keyText := trimText(key)
-	var found *Entry
-	if useMode == "title" {
-		found = findActiveByTitle(all, keyText)
-	} else {
-		id, ok := tryParseInt(keyText)
-		if !ok || id <= 0 {
-			return Fail("BAD_ARGS", "id 须为正整数: "+keyText)
-		}
-		found = findActiveByID(all, id)
-	}
+	found := findActiveByID(all, id)
 	if found == nil {
-		return Fail("DB_ENTRY_NOT_FOUND", "条目未命中（"+useMode+"="+keyText+"）")
+		return Fail("DB_ENTRY_NOT_FOUND", "条目未命中（id="+strconv.Itoa(id)+"）")
 	}
 	payload := objectJSON(
 		field{"id", found.ID},
@@ -732,8 +800,8 @@ func parseEntry(text string) (Entry, string) {
 	if rawTitle, ok := raw["title"]; ok {
 		_ = json.Unmarshal(rawTitle, &title)
 	}
-	if id <= 0 || title == "" {
-		return Entry{}, "缺 id 或 title"
+	if id <= 0 {
+		return Entry{}, "缺 id"
 	}
 	entry := Entry{ID: id, Title: title, V: 1}
 	if rawBody, ok := raw["body"]; ok {

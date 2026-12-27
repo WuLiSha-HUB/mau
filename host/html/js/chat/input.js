@@ -566,7 +566,7 @@ var VM_WRITE_TOOLS = {
     'file-move': 1, 'file-copy': 1, 'file-delete': 1,
     'cs-patch': 1, 'cs-member': 1, 'cs-comment': 1,
     'git-commit': 1, 'git-push': 1,
-    'db-put': 1, 'db-update': 1, 'db-delete': 1, 'dbAdmin-create': 1, 'dbAdmin-drop': 1,
+    'db-put': 1, 'dbAdmin-update': 1, 'dbAdmin-delete': 1, 'dbAdmin-reindex': 1,
     'config-set': 1, 'config-cat-set': 1, 'config-reset': 1
 };
 

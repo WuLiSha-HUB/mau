@@ -185,22 +185,22 @@ var TOOL_GROUP_DECL = {
     },
     'DbCat': {
         name: '条目库',
-        desc: '能在条目库里写新条目，按标题查出来读全文，再更新或删掉旧条目',
+        desc: '能在条目库里写新条目，按关键词组打分检索，并按 ID 读出全文',
         tools: {
             'db-put': '新增条目',
-            'db-query': '查询条目',
-            'db-get': '读条目全文',
-            'db-update': '更新条目',
-            'db-delete': '删除条目'
+            'db-search': '检索条目',
+            'db-get': '读条目全文'
         }
     },
     'DbAdmin': {
         name: '库管理',
-        desc: '能看有哪些库、各占多少，也能新建一个库或把库删掉',
+        desc: '能看有哪些库、每个库的统计，按 ID 改或删条目，也能重建向量表',
         tools: {
             'dbAdmin-libs': '库级明细',
-            'dbAdmin-create': '新建库',
-            'dbAdmin-drop': '删库'
+            'dbAdmin-stats': '库统计',
+            'dbAdmin-update': '改条目',
+            'dbAdmin-delete': '删条目',
+            'dbAdmin-reindex': '重建向量表'
         }
     },
     'TsCat': {

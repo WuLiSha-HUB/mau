@@ -183,30 +183,30 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		"csharp.bridge": func(args []string) (string, bool) {
 			return bricks.CSharpBridge(opts.Cs, argAt(args, 0), argAt(args, 1))
 		},
-		// ── DB（DbCat 五件 + DbAdmin 三件——授权判定与落盘归服务层）──
+		// ── DB（DbCat 三件 + DbAdmin 五件——授权判定与落盘归服务层）──
 		"db.put": func(args []string) (string, bool) {
 			return bricks.DbPut(opts.DB, argAt(args, 0))
 		},
-		"db.query": func(args []string) (string, bool) {
-			return bricks.DbQuery(opts.DB, argAt(args, 0))
+		"db.search": func(args []string) (string, bool) {
+			return bricks.DbSearch(opts.DB, argAt(args, 0))
 		},
 		"db.get": func(args []string) (string, bool) {
 			return bricks.DbGet(opts.DB, argAt(args, 0))
 		},
-		"db.update": func(args []string) (string, bool) {
-			return bricks.DbUpdate(opts.DB, argAt(args, 0))
-		},
-		"db.delete": func(args []string) (string, bool) {
-			return bricks.DbDelete(opts.DB, argAt(args, 0))
-		},
 		"dbAdmin.libs": func(args []string) (string, bool) {
 			return bricks.DbAdminLibs(opts.DB, argAt(args, 0))
 		},
-		"dbAdmin.create": func(args []string) (string, bool) {
-			return bricks.DbAdminCreate(opts.DB, argAt(args, 0))
+		"dbAdmin.stats": func(args []string) (string, bool) {
+			return bricks.DbAdminStats(opts.DB, argAt(args, 0))
 		},
-		"dbAdmin.drop": func(args []string) (string, bool) {
-			return bricks.DbAdminDrop(opts.DB, argAt(args, 0))
+		"dbAdmin.update": func(args []string) (string, bool) {
+			return bricks.DbAdminUpdate(opts.DB, argAt(args, 0))
+		},
+		"dbAdmin.delete": func(args []string) (string, bool) {
+			return bricks.DbAdminDelete(opts.DB, argAt(args, 0))
+		},
+		"dbAdmin.reindex": func(args []string) (string, bool) {
+			return bricks.DbAdminReindex(opts.DB, argAt(args, 0))
 		},
 		// ── LLM（LLMSimpleRequest 三条认领线——一次性调用：HTTP 在服务层后台，主线程零阻塞）──
 		"llm.simple_request": func(args []string) (string, bool) {

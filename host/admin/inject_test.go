@@ -571,7 +571,7 @@ func TestInjectMountSkeletons(t *testing.T) {
 	}
 }
 
-// TestDbEndpointsPlaceholder 段 11 四端点——服务未接入按 DB_SERVICE_UNAVAILABLE 如实回执。
+// TestDbEndpointsPlaceholder 段 11 五端点——服务未接入按 DB_SERVICE_UNAVAILABLE 如实回执。
 func TestDbEndpointsPlaceholder(t *testing.T) {
 	deps, _ := newTestDeps(t)
 	cases := []struct {
@@ -580,6 +580,7 @@ func TestDbEndpointsPlaceholder(t *testing.T) {
 	}{
 		{"GET", "/api/v1/db/libs"},
 		{"POST", "/api/v1/db/libs"},
+		{"POST", "/api/v1/db/libs/delete"},
 		{"GET", "/api/v1/db/libs/demo/entries"},
 		{"GET", "/api/v1/db/libs/demo/entries/1"},
 	}

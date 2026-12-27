@@ -40,7 +40,7 @@ var readOnlyNames = []string{
 	"py-list", "py-info", "py-check", "py-read", "py-find-ref", "py-docstring", "py-lint",
 	"py-run-list", "py-run-get", "proc-list",
 	"go-vet", "go-info", "go-list", "go-read", "go-find-ref", "go-check",
-	"db-query", "db-get", "dbAdmin-libs",
+	"db-search", "db-get", "dbAdmin-libs", "dbAdmin-stats",
 	"host-flows", "info", "time", "random", "pack", "Note",
 	"http-get", "http-probe",
 	"git-status", "git-log", "git-diff", "git-show",
@@ -55,8 +55,7 @@ var writeNames = []string{
 	"image-inject",
 	"browser-eval", "browser-tabs",
 	"web-fetch", "web-fetch-jobs",
-	"db-put", "db-update", "db-delete",
-	"dbAdmin-create", "dbAdmin-drop",
+	"db-put", "dbAdmin-update", "dbAdmin-delete", "dbAdmin-reindex",
 	"http-post",
 	"git-commit", "git-push",
 }

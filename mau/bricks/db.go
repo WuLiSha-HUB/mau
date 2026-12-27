@@ -1,22 +1,24 @@
 package bricks
 
-// 条目库积木——DbCat 五件（db.put / db.query / db.get / db.update / db.delete）与
-// DbAdmin 三件（dbAdmin.libs / dbAdmin.create / dbAdmin.drop）。
+// 条目库积木——DB v2（对齐 C# 2.0.416 Bricks/DB BRIK-DB-002..011）：
+// DbCat 三件（db.put / db.search / db.get）与 DbAdmin 五件（dbAdmin.libs / dbAdmin.stats /
+// dbAdmin.update / dbAdmin.delete / dbAdmin.reindex）。
 //
-// 行为逐条移植 mau:Bricks/DB/BRIK-DB-00X_*.cs：参数面零容忍 → 服务注入检查（未注入报
-// ERR|DB_NO_SERVICE）→ 服务层调用 → 回执文本由 Result.ToolText 单点产出（头 + 摘要 + 载荷）。
-// 授权判定在服务层（唯一判定点）——积木只透传 catId（宿主保留键，参数面放行）。
+// 参数面零容忍 → 服务注入检查（未注入报 ERR|DB_NO_SERVICE）→ 服务层调用 →
+// 回执文本由 Result.ToolText 单点产出（头 + 摘要 + 载荷）。授权判定在服务层（唯一判定点）——
+// 积木只透传 catId（宿主保留键，参数面放行）。
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
 	"cathome5/mau/db"
 )
 
-// DbPut 执行 db.put——新增条目（lib / title / body）。
+// DbPut 执行 db.put——新增条目（lib / title / body；标题可空）。
 func DbPut(svc *db.Service, argsJSON string) (string, bool) {
-	if bad := Validate(argsJSON, "lib title body", "lib title body", "", ""); bad != "" {
+	if bad := Validate(argsJSON, "lib title body", "lib body", "", ""); bad != "" {
 		return bad, false
 	}
 	lib := Get(argsJSON, "lib")
@@ -32,8 +34,8 @@ func DbPut(svc *db.Service, argsJSON string) (string, bool) {
 	return call.ToolText("db-put", lib), call.OK
 }
 
-// DbQuery 执行 db.query——查询条目（lib / keyword / limit / offset / order）。
-func DbQuery(svc *db.Service, argsJSON string) (string, bool) {
+// DbSearch 执行 db.search——检索条目（lib / keyword / limit / offset / order）。
+func DbSearch(svc *db.Service, argsJSON string) (string, bool) {
 	if bad := Validate(argsJSON, "lib keyword limit offset order", "lib", "", ""); bad != "" {
 		return bad, false
 	}
@@ -71,61 +73,29 @@ func DbQuery(svc *db.Service, argsJSON string) (string, bool) {
 	if svc == nil {
 		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
 	}
-	call := svc.Query(lib, keyword, limit, offset, order, Get(argsJSON, "catId"))
-	return call.ToolText("db-query", lib), call.OK
+	call := svc.Search(lib, keyword, limit, offset, order, Get(argsJSON, "catId"))
+	return call.ToolText("db-search", lib), call.OK
 }
 
-// DbGet 执行 db.get——取单条全文（lib / mode / key）。
+// DbGet 执行 db.get——按 ID 取单条全文（lib / id）。
 func DbGet(svc *db.Service, argsJSON string) (string, bool) {
-	if bad := Validate(argsJSON, "lib mode key", "lib key", "", ""); bad != "" {
+	if bad := Validate(argsJSON, "lib id", "lib id", "", ""); bad != "" {
 		return bad, false
 	}
 	lib := Get(argsJSON, "lib")
-	mode := Get(argsJSON, "mode")
-	key := Get(argsJSON, "key")
-	if lib == ParseFail || mode == ParseFail || key == ParseFail {
+	idText := Get(argsJSON, "id")
+	if lib == ParseFail || idText == ParseFail {
 		return "ERR|BAD_ARGS|工具参数 JSON 解析失败", false
+	}
+	id, ok := parseIntStrict(idText)
+	if !ok || id <= 0 {
+		return "ERR|BAD_ARGS|id 须为正整数: " + idText, false
 	}
 	if svc == nil {
 		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
 	}
-	call := svc.Get(lib, mode, key, Get(argsJSON, "catId"))
+	call := svc.Get(lib, id, Get(argsJSON, "catId"))
 	return call.ToolText("db-get", lib), call.OK
-}
-
-// DbUpdate 执行 db.update——更新正文（lib / title / body）。
-func DbUpdate(svc *db.Service, argsJSON string) (string, bool) {
-	if bad := Validate(argsJSON, "lib title body", "lib title body", "", ""); bad != "" {
-		return bad, false
-	}
-	lib := Get(argsJSON, "lib")
-	title := Get(argsJSON, "title")
-	body := Get(argsJSON, "body")
-	if lib == ParseFail || title == ParseFail || body == ParseFail {
-		return "ERR|BAD_ARGS|工具参数 JSON 解析失败（超长正文请精简后重试）", false
-	}
-	if svc == nil {
-		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
-	}
-	call := svc.Update(lib, title, body, Get(argsJSON, "catId"))
-	return call.ToolText("db-update", lib), call.OK
-}
-
-// DbDelete 执行 db.delete——删除条目（lib / title）。
-func DbDelete(svc *db.Service, argsJSON string) (string, bool) {
-	if bad := Validate(argsJSON, "lib title", "lib title", "", ""); bad != "" {
-		return bad, false
-	}
-	lib := Get(argsJSON, "lib")
-	title := Get(argsJSON, "title")
-	if lib == ParseFail || title == ParseFail {
-		return "ERR|BAD_ARGS|工具参数 JSON 解析失败", false
-	}
-	if svc == nil {
-		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
-	}
-	call := svc.Delete(lib, title, Get(argsJSON, "catId"))
-	return call.ToolText("db-delete", lib), call.OK
 }
 
 // DbAdminLibs 执行 dbAdmin.libs——库级明细（无参数）。
@@ -140,31 +110,105 @@ func DbAdminLibs(svc *db.Service, argsJSON string) (string, bool) {
 	return call.ToolText("dbAdmin-libs", ""), call.OK
 }
 
-// DbAdminCreate 执行 dbAdmin.create——新建库（lib）。
-func DbAdminCreate(svc *db.Service, argsJSON string) (string, bool) {
+// DbAdminStats 执行 dbAdmin.stats——单库统计（lib）。
+func DbAdminStats(svc *db.Service, argsJSON string) (string, bool) {
 	if bad := Validate(argsJSON, "lib", "lib", "", ""); bad != "" {
 		return bad, false
 	}
 	lib := Get(argsJSON, "lib")
+	if lib == ParseFail {
+		return "ERR|BAD_ARGS|工具参数 JSON 解析失败", false
+	}
 	if svc == nil {
 		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
 	}
-	call := svc.Create(lib, Get(argsJSON, "catId"))
-	return call.ToolText("dbAdmin-create", lib), call.OK
+	call := svc.Stats(lib, Get(argsJSON, "catId"))
+	return call.ToolText("dbAdmin-stats", lib), call.OK
 }
 
-// DbAdminDrop 执行 dbAdmin.drop——删库（lib / confirm）。
-func DbAdminDrop(svc *db.Service, argsJSON string) (string, bool) {
-	if bad := Validate(argsJSON, "lib confirm", "lib confirm", "", ""); bad != "" {
+// DbAdminUpdate 执行 dbAdmin.update——按 ID 改条目（lib / id；body 与 title 至少一项）。
+func DbAdminUpdate(svc *db.Service, argsJSON string) (string, bool) {
+	if bad := Validate(argsJSON, "lib id body title", "lib id", "", ""); bad != "" {
 		return bad, false
 	}
 	lib := Get(argsJSON, "lib")
-	confirm := Get(argsJSON, "confirm")
+	idText := Get(argsJSON, "id")
+	body := Get(argsJSON, "body")
+	title := Get(argsJSON, "title")
+	if lib == ParseFail || idText == ParseFail || body == ParseFail || title == ParseFail {
+		return "ERR|BAD_ARGS|工具参数 JSON 解析失败（超长正文请精简后重试）", false
+	}
+	id, ok := parseIntStrict(idText)
+	if !ok || id <= 0 {
+		return "ERR|BAD_ARGS|id 须为正整数: " + idText, false
+	}
+	hasBody := hasArg(argsJSON, "body")
+	hasTitle := hasArg(argsJSON, "title")
+	if !hasBody && !hasTitle {
+		return "ERR|BAD_ARGS|body 与 title 至少给一项", false
+	}
+	var bodyArg, titleArg *string
+	if hasBody {
+		bodyArg = &body
+	}
+	if hasTitle {
+		titleArg = &title
+	}
 	if svc == nil {
 		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
 	}
-	call := svc.DropLib(lib, confirm, Get(argsJSON, "catId"))
-	return call.ToolText("dbAdmin-drop", lib), call.OK
+	call := svc.Update(lib, id, bodyArg, titleArg, Get(argsJSON, "catId"))
+	return call.ToolText("dbAdmin-update", lib), call.OK
+}
+
+// DbAdminDelete 执行 dbAdmin.delete——按 ID 删除条目（lib / id）。
+func DbAdminDelete(svc *db.Service, argsJSON string) (string, bool) {
+	if bad := Validate(argsJSON, "lib id", "lib id", "", ""); bad != "" {
+		return bad, false
+	}
+	lib := Get(argsJSON, "lib")
+	idText := Get(argsJSON, "id")
+	if lib == ParseFail || idText == ParseFail {
+		return "ERR|BAD_ARGS|工具参数 JSON 解析失败", false
+	}
+	id, ok := parseIntStrict(idText)
+	if !ok || id <= 0 {
+		return "ERR|BAD_ARGS|id 须为正整数: " + idText, false
+	}
+	if svc == nil {
+		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
+	}
+	call := svc.Delete(lib, id, Get(argsJSON, "catId"))
+	return call.ToolText("dbAdmin-delete", lib), call.OK
+}
+
+// DbAdminReindex 执行 dbAdmin.reindex——重建向量表（lib）。
+func DbAdminReindex(svc *db.Service, argsJSON string) (string, bool) {
+	if bad := Validate(argsJSON, "lib", "lib", "", ""); bad != "" {
+		return bad, false
+	}
+	lib := Get(argsJSON, "lib")
+	if lib == ParseFail {
+		return "ERR|BAD_ARGS|工具参数 JSON 解析失败", false
+	}
+	if svc == nil {
+		return "ERR|DB_NO_SERVICE|宿主未注入 DbService", false
+	}
+	call := svc.Reindex(lib, Get(argsJSON, "catId"))
+	return call.ToolText("dbAdmin-reindex", lib), call.OK
+}
+
+// hasArg 参数 JSON 中是否存在该键（含空串值；与取值「不存在返回空串」相区分）。
+func hasArg(argsJSON, key string) bool {
+	if argsJSON == "" {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(argsJSON), &raw); err != nil {
+		return false
+	}
+	_, exists := raw[key]
+	return exists
 }
 
 // parseIntStrict 整数解析——对齐 .NET int.TryParse（首尾空白容忍 + 正负号 + 溢出拒绝）。

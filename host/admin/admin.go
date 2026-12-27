@@ -162,9 +162,10 @@ func Register(mux *http.ServeMux, d *Deps) {
 	// [段10] Token 用量统计面——A389 快照读取 + 手动重算（数据源 tokennumber/；页面 A390）
 	mux.HandleFunc("GET /api/v1/token-stats", d.handleTokenStatsGet)
 	mux.HandleFunc("POST /api/v1/token-stats/refresh", d.handleTokenStatsRefresh)
-	// [段11] 数据库（Smriti）——库清单 / 建库 / 条目查询 / 条目全文（条目库服务未接入，占位回执归 P4）
+	// [段11] 数据库（Smriti）——库清单 / 建库 / 删库 / 条目检索 / 条目全文（条目库服务未接入，占位回执归 P4）
 	mux.HandleFunc("GET /api/v1/db/libs", d.handleDbLibsGet)
 	mux.HandleFunc("POST /api/v1/db/libs", d.handleDbLibsPost)
+	mux.HandleFunc("POST /api/v1/db/libs/delete", d.handleDbLibsDelete)
 	mux.HandleFunc("GET /api/v1/db/libs/{lib}/entries", d.handleDbEntriesGet)
 	mux.HandleFunc("GET /api/v1/db/libs/{lib}/entries/{entryId}", d.handleDbEntryGet)
 	// [段12] 项目挂载——前文注入清单的项目段增删（点击选择器时才扫盘取最新改动时间）
