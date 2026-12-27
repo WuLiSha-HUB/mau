@@ -50,6 +50,7 @@ func TestArchiveList(t *testing.T) {
 			SessionID   string `json:"sessionId"`
 			SavedAt     int64  `json:"savedAt"`
 			Messages    int    `json:"messages"`
+			Requests    int    `json:"requests"`
 			Tools       int    `json:"tools"`
 			Bytes       int64  `json:"bytes"`
 		} `json:"items"`
@@ -69,6 +70,57 @@ func TestArchiveList(t *testing.T) {
 	}
 	if first.Messages != 2 || first.Tools != 1 || first.Bytes != int64(len(archiveSnapA)) {
 		t.Fatalf("计数 / 字节不符: %+v", first)
+	}
+	if first.Requests != 1 || out.Items[1].Requests != 0 {
+		t.Fatalf("requests 不符（无 view 回落末条 user 起数 assistant）: %+v", out.Items)
+	}
+}
+
+// TestArchiveListRequests 列表 requests 口径——view.jsonl 末条 RenderType=user 的 MsgIndex 起数 assistant；
+// 回落末条非 [systemauto] 的 Role=1 → 末条 Role=1 → 0（与前端 calls 档头行同源）。
+func TestArchiveListRequests(t *testing.T) {
+	deps, root := newTestDeps(t)
+	viewSnap := `{"v":1,"savedAt":1798345243000,"cat":"c1","displayName":"视图起点","sessionId":"s1","createdAt":1,` +
+		`"messages":[{"Role":1,"Content":"旧输入"},{"Role":2,"Content":"旧回复"},{"Role":1,"Content":"本轮输入"},` +
+		`{"Role":2,"Content":"","ToolCallsJSON":"[{}]"},{"Role":3,"Content":"回执"},{"Role":2,"Content":"最终回复"}],` +
+		`"tools":[],"files":{"viewJsonl":"{\"Timestamp\":1,\"RenderType\":\"reason\",\"Payload\":\"{}\",\"MsgIndex\":1,\"Round\":0,\"t\":\"b\"}\n` +
+		`{\"Timestamp\":2,\"RenderType\":\"user\",\"Payload\":\"{}\",\"MsgIndex\":2,\"Round\":0,\"t\":\"b\"}\n"}}`
+	fallbackSnap := `{"v":1,"savedAt":1798345242000,"cat":"c2","displayName":"回落起点","sessionId":"s2","createdAt":1,` +
+		`"messages":[{"Role":1,"Content":"[systemauto] 提示"},{"Role":1,"Content":"真输入"},{"Role":2,"Content":"r1"},` +
+		`{"Role":3,"Content":"t"},{"Role":2,"Content":"r2"}],"tools":[]}`
+	outOfRangeSnap := `{"v":1,"savedAt":1798345241000,"cat":"c3","displayName":"越界回落","sessionId":"s3","createdAt":1,` +
+		`"messages":[{"Role":1,"Content":"u"},{"Role":2,"Content":"a"},{"Role":2,"Content":"b"}],"tools":[],` +
+		`"files":{"viewJsonl":"{\"Timestamp\":1,\"RenderType\":\"user\",\"Payload\":\"{}\",\"MsgIndex\":99,\"Round\":0,\"t\":\"b\"}\n"}}`
+	writeArchiveFixture(t, root, "c1_20261227_131000.json", viewSnap)
+	writeArchiveFixture(t, root, "c2_20261227_131001.json", fallbackSnap)
+	writeArchiveFixture(t, root, "c3_20261227_131002.json", outOfRangeSnap)
+	rec := do(t, deps, http.MethodGet, "/api/v1/archive/list", "")
+	var out struct {
+		OK    bool `json:"ok"`
+		Items []struct {
+			Cat      string `json:"cat"`
+			Messages int    `json:"messages"`
+			Requests int    `json:"requests"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("列表响应非法 JSON: %v", err)
+	}
+	if !out.OK || len(out.Items) != 3 {
+		t.Fatalf("应 3 条: %+v", out)
+	}
+	got := map[string][2]int{}
+	for _, it := range out.Items {
+		got[it.Cat] = [2]int{it.Messages, it.Requests}
+	}
+	if got["c1"] != [2]int{6, 2} {
+		t.Fatalf("view 起点应为 idx2 起 2 个 assistant: %v", got["c1"])
+	}
+	if got["c2"] != [2]int{5, 2} {
+		t.Fatalf("无 view 应回落非 systemauto 的末条 user 起 2 个 assistant: %v", got["c2"])
+	}
+	if got["c3"] != [2]int{3, 2} {
+		t.Fatalf("view MsgIndex 越界应回落末条 user（idx0）起 2 个 assistant: %v", got["c3"])
 	}
 }
 

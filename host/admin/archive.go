@@ -28,21 +28,86 @@ type archiveItem struct {
 	CreatedAt int64 `json:"createdAt"`
 	// Messages 前文消息条数
 	Messages int `json:"messages"`
+	// Requests 本回合向 LLM 的调用次数（同「消息序列(调用)」头行「请求（向 LLM 的调用）N 次」）
+	Requests int `json:"requests"`
 	// Tools 工具声明条数
 	Tools int `json:"tools"`
 	// Bytes 快照文件字节
 	Bytes int64 `json:"bytes"`
 }
 
+// archiveListMessage 列表解包用的最小消息字段（只计调用次数）。
+type archiveListMessage struct {
+	// Role 消息角色（0 system / 1 user / 2 assistant / 3 tool）
+	Role int `json:"Role"`
+	// Content 消息正文（只用于回落判 [systemauto]）
+	Content string `json:"Content"`
+}
+
 // archiveListToken 列表解包——只读需要的字段。
 type archiveListToken struct {
-	Cat         string            `json:"cat"`
-	DisplayName string            `json:"displayName"`
-	SessionID   string            `json:"sessionId"`
-	SavedAt     int64             `json:"savedAt"`
-	CreatedAt   int64             `json:"createdAt"`
-	Messages    []json.RawMessage `json:"messages"`
-	Tools       []json.RawMessage `json:"tools"`
+	Cat         string               `json:"cat"`
+	DisplayName string               `json:"displayName"`
+	SessionID   string               `json:"sessionId"`
+	SavedAt     int64                `json:"savedAt"`
+	CreatedAt   int64                `json:"createdAt"`
+	Messages    []archiveListMessage `json:"messages"`
+	Tools       []json.RawMessage    `json:"tools"`
+	Files       struct {
+		// ViewJSONL <cat>.view.jsonl 原文（本回合起点口径）
+		ViewJSONL string `json:"viewJsonl"`
+	} `json:"files"`
+}
+
+// archiveRoundStart 本回合起点消息索引——view.jsonl 末条 RenderType=user 的 MsgIndex
+// （同会话页「本轮」过滤口径）；回落末条非 [systemauto] 的 Role=1 → 末条 Role=1 → 0。
+func archiveRoundStart(viewJSONL string, msgs []archiveListMessage) int {
+	best := -1
+	for _, line := range strings.Split(viewJSONL, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var o struct {
+			RenderType string `json:"RenderType"`
+			MsgIndex   *int   `json:"MsgIndex"`
+		}
+		if json.Unmarshal([]byte(line), &o) != nil {
+			continue
+		}
+		if o.RenderType != "user" || o.MsgIndex == nil {
+			continue
+		}
+		if mi := *o.MsgIndex; mi >= 0 && mi < len(msgs) {
+			best = mi
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != 1 || strings.HasPrefix(msgs[i].Content, "[systemauto]") {
+			continue
+		}
+		return i
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == 1 {
+			return i
+		}
+	}
+	return 0
+}
+
+// archiveRequestCount 本回合向 LLM 的调用次数——一条 assistant 消息 = 一次上游 request。
+func archiveRequestCount(msgs []archiveListMessage, from int) int {
+	n := 0
+	for i := from; i < len(msgs); i++ {
+		if msgs[i].Role == 2 {
+			n++
+		}
+	}
+	return n
 }
 
 // handleArchiveList 列出 sessions_ctx 下的会话快照（savedAt 降序）。
@@ -74,6 +139,7 @@ func (d *Deps) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 			SavedAt:     tok.SavedAt,
 			CreatedAt:   tok.CreatedAt,
 			Messages:    len(tok.Messages),
+			Requests:    archiveRequestCount(tok.Messages, archiveRoundStart(tok.Files.ViewJSONL, tok.Messages)),
 			Tools:       len(tok.Tools),
 			Bytes:       int64(len(raw)),
 		})

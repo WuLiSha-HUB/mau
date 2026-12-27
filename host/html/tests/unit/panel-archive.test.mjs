@@ -1,5 +1,5 @@
 // tests/unit/panel-archive.test.mjs —— 会话归档页（2026-12-27 轮 · 轮次 2 / 3）
-// 覆盖：快照列表渲染（5 列 · 会话 ID 并入猫格 · 整行点击查看）· 查看方式七档切换（概览 / 消息序列 / 消息序列(简易) / 消息序列(调用) / 请求体 / 视图 / 原始 JSON，纯前端不重拉不改文件）
+// 覆盖：快照列表渲染（6 列 · 调用列显示本回合请求数 · 会话 ID 并入猫格 · 整行点击查看）· 查看方式七档切换（概览 / 消息序列 / 消息序列(简易) / 消息序列(调用) / 请求体 / 视图 / 原始 JSON，纯前端不重拉不改文件）
 //       · 详情头「还原会话(fork)」按钮 · SSE archive 事件自动刷新列表（防抖合并）· 复制原文（拿的是原始快照文本）
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
@@ -61,11 +61,11 @@ const SNAP = {
 
 const ROW_A = {
   file: '639338960408893981_20261227_114257.json', cat: '639338960408893981', displayName: 'Mau上工-6',
-  sessionId: '639339417188948846', savedAt: 1798345242568, createdAt: 1798344918894, messages: 3, tools: 1, bytes: 2048
+  sessionId: '639339417188948846', savedAt: 1798345242568, createdAt: 1798344918894, messages: 3, requests: 2, tools: 1, bytes: 2048
 };
 const ROW_B = {
   file: '639337193250002787_20261224_222845.json', cat: '639337193250002787', displayName: 'Kotonoha上工-15',
-  sessionId: '639337193250358665', savedAt: 1798345000000, createdAt: 1798122525035, messages: 292, tools: 84, bytes: 5242880
+  sessionId: '639337193250358665', savedAt: 1798345000000, createdAt: 1798122525035, messages: 292, requests: 41, tools: 84, bytes: 5242880
 };
 
 let listItems = [];
@@ -120,17 +120,22 @@ function clickFirstView() {
   return document.querySelector('#archiveBody tr.arc-row button');
 }
 
-test('快照列表——5 列（会话 ID 并入猫格）· 统计行 · 查看方式在刷新按钮左边 · SSE archive 订阅', async () => {
+test('快照列表——6 列（调用列在 消息 与 大小 之间）· 会话 ID 并入猫格 · 统计行 · 查看方式在刷新按钮左边 · SSE archive 订阅', async () => {
   await boot();
   const rows = document.querySelectorAll('#archiveBody tr.arc-row');
   expect(rows.length).toBe(2);
   expect(rows[0].textContent).toContain('Mau上工-6');
   expect(rows[0].textContent).toContain('63933941…8846');
   expect(rows[1].textContent).toContain('Kotonoha上工-15');
-  // 列精简：会话 ID / 工具 两列取消，表头 5 列
+  // 列：快照时刻 / 猫·显示名·会话ID / 消息 / 调用 / 大小 / 操作
   const heads = Array.from(document.querySelectorAll('#archiveTable thead th')).map((th) => th.textContent);
-  expect(heads).toEqual(['快照时刻', '猫 / 显示名 / 会话 ID', '消息', '大小', '操作']);
-  expect(rows[0].children.length).toBe(5);
+  expect(heads).toEqual(['快照时刻', '猫 / 显示名 / 会话 ID', '消息', '调用', '大小', '操作']);
+  expect(rows[0].children.length).toBe(6);
+  // 调用列 = 该快照本回合向 LLM 的调用次数（同消息序列(调用) 头行）
+  expect(rows[0].children[3].className).toContain('arc-td-calls');
+  expect(rows[0].children[3].textContent).toBe('2');
+  expect(rows[1].children[3].textContent).toBe('41');
+  expect(rows[0].children[2].textContent).toBe('3');
   expect(document.querySelector('#archiveBody .arc-td-sid')).toBeNull();
   expect(document.getElementById('archiveMsg').textContent).toContain('共 2 份快照');
   const sel = document.getElementById('archiveViewMode');
@@ -272,7 +277,7 @@ test('SSE archive 事件——自动刷新列表（连发多次防抖合并为�
   expect(calls.filter((c) => c.url === '/api/v1/archive/list').length).toBe(1);
   const node = {
     file: '639338860535649507_20261227_122028.json', cat: '639338860535649507', displayName: 'KkFetch上工-4',
-    sessionId: '639339420285040806', savedAt: 1798345342000, createdAt: 1798345228504, messages: 5, tools: 84, bytes: 1258401
+    sessionId: '639339420285040806', savedAt: 1798345342000, createdAt: 1798345228504, messages: 5, requests: 1, tools: 84, bytes: 1258401
   };
   listItems = listItems.concat([node]);
   esInstances[0].fire('archive', { file: node.file, cat: node.cat, savedAt: node.savedAt });

@@ -98,7 +98,7 @@
     body.textContent = '';
     if (!state.items.length) {
       var emptyRow = document.createElement('tr');
-      emptyRow.innerHTML = '<td colspan="5" class="arc-empty">暂无快照——后台每 30 秒扫描一次，会话有变化即落一份</td>';
+      emptyRow.innerHTML = '<td colspan="6" class="arc-empty">暂无快照——后台每 30 秒扫描一次，会话有变化即落一份</td>';
       body.appendChild(emptyRow);
       return;
     }
@@ -113,6 +113,7 @@
         '<td class="arc-td-cat"><div class="arc-cat-name">' + esc(it.displayName || it.cat) + '</div>' +
         '<div class="arc-cat-id">' + esc(it.cat) + ' · <span class="arc-mono arc-sid" title="会话 ID ' + esc(it.sessionId || '') + '">' + esc(shortId(it.sessionId)) + '</span></div></td>' +
         '<td class="arc-td-num">' + esc(String(it.messages)) + '</td>' +
+        '<td class="arc-td-num arc-td-calls" title="本回合向 LLM 的调用次数（同「消息序列(调用)」头行）">' + esc(String(Number(it.requests) || 0)) + '</td>' +
         '<td class="arc-td-num arc-td-muted" title="' + esc(String(it.bytes)) + ' 字节">' + esc(fmtBytes(it.bytes)) + '</td>' +
         '<td class="arc-td-ops"></td>';
       var ops = tr.lastChild;
