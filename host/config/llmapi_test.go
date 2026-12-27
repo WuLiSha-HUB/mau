@@ -128,6 +128,28 @@ func TestLlmAPIStoreRoundTrip(t *testing.T) {
 	}
 }
 
+// TestLlmAPIMaxOutputTokenRoundTrip 单次输出上限落盘读回 + 负数拒绝。
+func TestLlmAPIMaxOutputTokenRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "llm-api.json")
+	secretPath := filepath.Join(dir, "secrets", "llm-api.cfg")
+	store := LoadLlmAPIStore(configPath, secretPath)
+	cfg := LlmAPIConfig{SchemaVersion: 1, APIConfigID: "44444444-4444-4444-4444-444444444444", DisplayName: "丁", APIType: "deepseek", Endpoint: "https://f.example.com/v1", DefaultModel: "m6", MaxOutputToken: 4096}
+	if err := store.Save(cfg, ""); err != nil {
+		t.Fatalf("保存失败: %v", err)
+	}
+	reloaded := LoadLlmAPIStore(configPath, secretPath)
+	got, ok := reloaded.TryGet(cfg.APIConfigID)
+	if !ok || got.MaxOutputToken != 4096 {
+		t.Fatalf("maxOutputToken 未读回: %+v", got)
+	}
+	bad := cfg
+	bad.MaxOutputToken = -1
+	if err := store.Save(bad, ""); err == nil {
+		t.Fatal("负数 maxOutputToken 应拒绝")
+	}
+}
+
 // TestMaskAPIKeyAndGUID 掩码与 GUID 归一的口径。
 func TestMaskAPIKeyAndGUID(t *testing.T) {
 	if got := MaskAPIKey("12345678"); got != "****" {

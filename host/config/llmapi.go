@@ -28,6 +28,8 @@ type LlmAPIConfig struct {
 	Endpoint string `json:"endpoint"`
 	// DefaultModel 默认模型名
 	DefaultModel string `json:"defaultModel"`
+	// MaxOutputToken 单次输出上限（请求体 max_tokens）——0=未设置（消费侧回落全局 llm.max_tokens → 默认 131072）
+	MaxOutputToken int `json:"maxOutputToken,omitempty"`
 	// Models 测试绑定的模型清单——测试报告返回的模型 id（运行模式模型下拉候选源）；空 = 未绑定
 	Models []string `json:"models,omitempty"`
 	// IsDefault 默认端点标记（唯一）
@@ -108,6 +110,9 @@ func normalizeLlmAPIConfig(cfg *LlmAPIConfig) error {
 	cfg.APIType = strings.ToLower(strings.TrimSpace(cfg.APIType))
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
 	cfg.DefaultModel = strings.TrimSpace(cfg.DefaultModel)
+	if cfg.MaxOutputToken < 0 {
+		return errors.New("maxOutputToken 不能为负数（0=未设置）")
+	}
 	cfg.Models = normalizeModelNames(cfg.Models)
 	if cfg.SchemaVersion != 1 {
 		return errors.New("schemaVersion 必须为 1")

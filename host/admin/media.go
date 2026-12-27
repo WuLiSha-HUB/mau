@@ -85,6 +85,14 @@ func (d *Deps) openDirectory(path string) error {
 	return exec.Command("explorer.exe", path).Start()
 }
 
+// revealInExplorer 在资源管理器中定位文件 / 打开目录（A459 图片查看器「定位」底层；只定位不执行）。
+func revealInExplorer(full string, isDir bool) error {
+	if isDir {
+		return exec.Command("explorer.exe", full).Start()
+	}
+	return exec.Command("explorer.exe", "/select,\""+full+"\"").Start()
+}
+
 // handleChatImagesUpload 服务 POST /api/v1/chat-images——图片原始字节入库。
 //
 // 入口面零容忍：类型白名单 / 体积上限 / 空体拒绝——任一不成立即拒绝并给出原因（不静默）。

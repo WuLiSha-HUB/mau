@@ -583,10 +583,17 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .chat-imgs .chat-img img { cursor: zoom-in; }
 .chat-imgbox { position: fixed; inset: 0; z-index: 10020; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(0, 0, 0, 0.72); }
 .chat-imgbox[hidden] { display: none; }
-.chat-imgbox-img { max-width: 92vw; max-height: 86vh; display: block; border: 1px solid var(--ch-line); border-radius: 6px; background: var(--ch-bg-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.chat-imgbox-stage { display: flex; align-items: center; justify-content: center; gap: 12px; max-width: 96vw; }
+.chat-imgbox-img { max-width: 88vw; max-height: 84vh; display: block; border: 1px solid var(--ch-line); border-radius: 6px; background: var(--ch-bg-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.chat-imgbox-nav { flex: none; width: 40px; height: 64px; padding: 0; border: 1px solid var(--ch-line); border-radius: 8px; background: color-mix(in srgb, var(--ch-bg-panel) 82%, transparent); color: var(--ch-fg-strong); font-size: var(--ch-fs-title); line-height: 1; cursor: pointer; }
+.chat-imgbox-nav:hover { border-color: var(--ch-focus); background: var(--ch-bg-panel); }
 .chat-imgbox-bar { display: flex; align-items: center; gap: 10px; max-width: 92vw; color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); }
+.chat-imgbox-count { color: var(--ch-fg-strong); }
 .chat-imgbox-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-imgbox-err { color: var(--ch-warn); }
+.chat-imgbox-reveal { border: 1px solid var(--ch-line); border-radius: 10px; background: none; color: var(--ch-fg); padding: 2px 10px; font-family: inherit; font-size: var(--ch-fs-tag); cursor: pointer; }
+.chat-imgbox-reveal:hover:not(:disabled) { border-color: var(--ch-focus); color: var(--ch-fg-strong); }
+.chat-imgbox-reveal:disabled { opacity: 0.45; cursor: default; }
 .chat-imgbox-close { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--ch-line); background: var(--ch-bg-panel); color: var(--ch-fg); cursor: pointer; font-family: inherit; font-size: var(--ch-fs-tag); line-height: 1; flex: none; }
 .chat-imgbox-close:hover { border-color: var(--ch-note-line-hover); color: var(--ch-note-fg-hover); }
 body.chat-imgbox-open { overflow: hidden; }

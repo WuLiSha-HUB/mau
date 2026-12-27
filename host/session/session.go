@@ -306,6 +306,10 @@ func (s *Session) AppendInjection(content, source, imagesJSON, origin string) {
 	if isSys {
 		text = BuildSysInjectText(text)
 	}
+	// A451 图片固化——源图首次进入前文即复制为会话副本，引用改指副本（源图此后被覆盖重写，前文 base64 不再变化）
+	if imagesJSON != "" {
+		imagesJSON = MaterializeSessionImages(imagesJSON, s.SessionDirectory())
+	}
 	var msg *Message
 	if imagesJSON != "" {
 		msg = s.Context.AddUserMessageWithImages(text, imagesJSON)

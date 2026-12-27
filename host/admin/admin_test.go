@@ -417,6 +417,40 @@ func TestLlmApisDefaultNameAndEditPreserve(t *testing.T) {
 	}
 }
 
+// TestLlmApisMaxOutputTokenFlow 端点单次输出上限（A482）——新建（数字字符串）/ 列表带出 / 编辑改值 / 非法拒绝。
+func TestLlmApisMaxOutputTokenFlow(t *testing.T) {
+	deps, _ := newTestDeps(t)
+	rec := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"displayName":"甲","endpoint":"https://a.example.com/v1","maxOutputToken":"4096"}`)
+	var created struct {
+		OK          bool   `json:"ok"`
+		APIConfigID string `json:"apiConfigId"`
+		Error       string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || !created.OK {
+		t.Fatalf("新建失败: %s", rec.Body.String())
+	}
+	if cfg, ok := deps.LLMStore.TryGet(created.APIConfigID); !ok || cfg.MaxOutputToken != 4096 {
+		t.Fatalf("maxOutputToken 未落盘: %+v", cfg)
+	}
+	list := do(t, deps, http.MethodGet, "/api/v1/llm-apis", "")
+	if !strings.Contains(list.Body.String(), `"maxOutputToken":4096`) {
+		t.Fatalf("列表应带 maxOutputToken: %s", list.Body.String())
+	}
+	edit := do(t, deps, http.MethodPost, "/api/v1/llm-apis/edit", `{"apiConfigId":"`+created.APIConfigID+`","displayName":"甲","endpoint":"https://a.example.com/v1","maxOutputToken":8192}`)
+	if !strings.Contains(edit.Body.String(), `"ok":true`) {
+		t.Fatalf("编辑失败: %s", edit.Body.String())
+	}
+	if cfg, _ := deps.LLMStore.TryGet(created.APIConfigID); cfg.MaxOutputToken != 8192 {
+		t.Fatalf("编辑后 maxOutputToken 不符: %d", cfg.MaxOutputToken)
+	}
+	if bad := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"displayName":"乙","endpoint":"https://b.example.com/v1","maxOutputToken":-1}`); !strings.Contains(bad.Body.String(), `"ok":false`) || !strings.Contains(bad.Body.String(), "负数") {
+		t.Fatalf("负数应拒绝: %s", bad.Body.String())
+	}
+	if bad := do(t, deps, http.MethodPost, "/api/v1/llm-apis", `{"displayName":"丙","endpoint":"https://c.example.com/v1","maxOutputToken":"abc"}`); !strings.Contains(bad.Body.String(), `"ok":false`) || !strings.Contains(bad.Body.String(), "非整数") {
+		t.Fatalf("非整数应拒绝: %s", bad.Body.String())
+	}
+}
+
 // TestCatDefaultGetKeyOrder 默认模板读面字段序（对齐 C# HandleCatDefaultGet）。
 func TestCatDefaultGetKeyOrder(t *testing.T) {
 	deps, _ := newTestDeps(t)

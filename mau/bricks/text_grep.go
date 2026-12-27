@@ -58,9 +58,10 @@ func TextGrep(svc *fs.Service, argsJSON string) (string, bool) {
 	for _, sk := range facts.Skipped {
 		lines = append(lines, "[skip-file] "+sk.RelativePath+" | "+sk.Reason)
 	}
-	hits := len(lines)
+	// [段3] 命中计数——只认命中行，提示行（[skip] / [截断] / [skip-file]）不计（A475）
+	hits := len(facts.Hits)
 	head := MetaHead("text-grep", true, dir, hits) + "\n" + dir + " | 命中 " + strconv.Itoa(hits)
-	if hits == 0 {
+	if len(lines) == 0 {
 		return head, true
 	}
 	return head + "\n" + strings.Join(lines, "\n"), true

@@ -244,10 +244,11 @@
                             <span style="flex:1"></span>
                             <button id="apisRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:4px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
                         </div>
-                        <table class="box-table" id="apisTable"><thead><tr><th style="width:16%">自填API端点别名</th><th style="width:14%">配置 ID</th><th style="width:30%">端点</th><th style="width:12%">Key</th><th style="width:8%">操作</th><th style="width:12%">测试</th></tr></thead><tbody></tbody></table>
+                        <table class="box-table" id="apisTable"><thead><tr><th style="width:15%">自填API端点别名</th><th style="width:13%">配置 ID</th><th style="width:25%">端点</th><th style="width:9%">输出上限</th><th style="width:12%">Key</th><th style="width:8%">操作</th><th style="width:12%">测试</th></tr></thead><tbody></tbody></table>
                         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
                             <input id="apiNewName" placeholder="默认端点" title="自填API端点别名——可不填，灰字默认名称直接新建" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                             <input id="apiNewEndpoint" placeholder="端点 URL" style="width:180px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
+                            <input id="apiNewMaxOutputToken" placeholder="输出上限(留空=全局)" title="单次输出上限（max_tokens）——0/留空 = 未设置 → 回落全局 llm.max_tokens → 默认 131072" style="width:150px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                             <input id="apiNewKey" placeholder="API Key（可留空）" style="flex:2;min-width:200px;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:5px 8px;font-family:inherit;font-size:var(--ch-fs-tag)">
                             <button id="apiAddBtn" style="background:var(--ch-bg-accent);border:none;color:var(--ch-fg-inverse);padding:5px 12px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">新建</button>
                         </div>

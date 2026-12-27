@@ -267,12 +267,12 @@ func (c *Client) effectiveEffort() string {
 	return "high"
 }
 
-// maxTokens 单次输出上限——全局配置 → 环境变量 → 默认；非法回落默认并告警一次。
+// maxTokens 单次输出上限——端点池 MaxOutputToken → 全局配置 llm.max_tokens → 默认；非法回落默认并告警一次。
 func (c *Client) maxTokens() int {
-	value := c.setting("llm.max_tokens")
-	if value == "" {
-		value = strings.TrimSpace(os.Getenv("MAU_LLM_MAX_TOKENS"))
+	if config := c.target(); config != nil && config.MaxOutputToken > 0 {
+		return config.MaxOutputToken
 	}
+	value := c.setting("llm.max_tokens")
 	normalized := strings.TrimSpace(value)
 	if normalized == "" {
 		return defaultMaxTokens

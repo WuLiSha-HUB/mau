@@ -71,15 +71,17 @@ test('编辑模式机件已撤——取消编辑按钮与行内编辑函数都�
 test('API 池——可编辑列是输入框、配置 ID 是纯文本、行内无「编辑」按钮（类型 / 模型已撤）', () => {
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  expect(tr.children.length).toBe(6);
+  expect(tr.children.length).toBe(7);
   expect(tr.children[0].querySelector('input').value).toBe('主端点');
   expect(tr.children[1].querySelector('input')).toBeNull();
   expect(tr.children[1].textContent).toBe(API_ROW.apiConfigId);
   expect(tr.children[2].querySelector('input').value).toBe('https://a.example/v1');
-  expect(tr.children[3].querySelector('input').value).toBe('sk-ab****yz');
+  // 输出上限列——未设置（0）时输入框为空
+  expect(tr.children[3].querySelector('input').value).toBe('');
+  expect(tr.children[4].querySelector('input').value).toBe('sk-ab****yz');
   // 最右测试列——未测态是单个「测试」按钮（行内零报告内容，结果全走弹窗）
-  expect(tr.children[5].querySelector('input')).toBeNull();
-  expect(tr.children[5].querySelector('button').textContent).toBe('测试');
+  expect(tr.children[6].querySelector('input')).toBeNull();
+  expect(tr.children[6].querySelector('button').textContent).toBe('测试');
   const labels = [];
   for (const b of tr.querySelectorAll('button')) { labels.push(b.textContent); }
   expect(labels.indexOf('编辑')).toBe(-1);
@@ -311,7 +313,7 @@ test('API 池——未改动 / 清空都不发请求（清空回落原值）；�
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
   const nameInput = tr.children[0].querySelector('input');
-  const keyInput = tr.children[3].querySelector('input');
+  const keyInput = tr.children[4].querySelector('input');
 
   nameInput.dispatchEvent(new Event('change'));
   await tick();
@@ -338,6 +340,7 @@ test('API 池——未改动 / 清空都不发请求（清空回落原值）；�
     apiConfigId: API_ROW.apiConfigId,
     displayName: '备用端点',
     endpoint: 'https://a.example/v1',
+    maxOutputToken: '',
     apiKey: ''
   });
 });
@@ -346,13 +349,37 @@ test('API 池——Key 列真改动才送新值', async () => {
   captureFetch();
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  const keyInput = tr.children[3].querySelector('input');
+  const keyInput = tr.children[4].querySelector('input');
   keyInput.value = 'sk-brand-new-key';
   keyInput.dispatchEvent(new Event('change'));
   await tick();
   const edits = callsTo('/api/v1/llm-apis/edit');
   expect(edits.length).toBe(1);
   expect(edits[0].body.apiKey).toBe('sk-brand-new-key');
+});
+
+test('API 池——输出上限列：改值提交 maxOutputToken；清空 = 取消（提交空串，回落全局）', async () => {
+  captureFetch();
+  window.renderApis([Object.assign({}, API_ROW, { maxOutputToken: 4096 })]);
+  const tr = document.querySelector('#apisTable tbody tr');
+  const outInput = tr.children[3].querySelector('input');
+  expect(outInput.value).toBe('4096');
+  outInput.value = '8192';
+  outInput.dispatchEvent(new Event('change'));
+  await tick();
+  let edits = callsTo('/api/v1/llm-apis/edit');
+  expect(edits.length).toBe(1);
+  expect(edits[0].body.maxOutputToken).toBe('8192');
+  // 清空 → 仍提交（取消端点级上限）；清空不回落原值
+  window.renderApis([Object.assign({}, API_ROW, { maxOutputToken: 4096 })]);
+  const tr2 = document.querySelector('#apisTable tbody tr');
+  const outInput2 = tr2.children[3].querySelector('input');
+  outInput2.value = '';
+  outInput2.dispatchEvent(new Event('change'));
+  await tick();
+  edits = callsTo('/api/v1/llm-apis/edit');
+  expect(edits.length).toBe(2);
+  expect(edits[1].body.maxOutputToken).toBe('');
 });
 
 test('新猫默认模板·默认前文——条目行内可改；未改动 / 清空 / 非法路径都不改列表', () => {

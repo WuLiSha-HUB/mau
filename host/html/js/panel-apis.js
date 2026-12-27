@@ -299,10 +299,11 @@ function cellInput(value, placeholder) {
 function renderApiRow(api) {
     var tr = document.createElement('tr');
     // 原值对照面——未改动 / 清空判据；inputs 供整行提交取值
-    // 类型 / 模型不再填（运行模式接管）——该表只管 端点别名 / 端点 / Key
+    // 类型 / 模型不再填（运行模式接管）——该表只管 端点别名 / 端点 / 输出上限 / Key
     var cells = {
         displayName: api.displayName || '',
         endpoint: api.endpoint || '',
+        maxOutputToken: (api.maxOutputToken > 0) ? String(api.maxOutputToken) : '',
         apiKey: api.apiKey || ''
     };
     var inputs = {};
@@ -326,6 +327,11 @@ function renderApiRow(api) {
     tdEndpoint.appendChild(inputs.endpoint);
     tr.appendChild(tdEndpoint);
 
+    var tdMaxOutputToken = document.createElement('td');
+    inputs.maxOutputToken = cellInput(cells.maxOutputToken, '输出上限（留空=全局）');
+    tdMaxOutputToken.appendChild(inputs.maxOutputToken);
+    tr.appendChild(tdMaxOutputToken);
+
     var tdKey = document.createElement('td');
     inputs.apiKey = cellInput(cells.apiKey, api.hasKey ? '留空=不改' : '（未配置）');
     tdKey.appendChild(inputs.apiKey);
@@ -335,6 +341,12 @@ function renderApiRow(api) {
     wireInlineEdit(inputs.displayName, cells.displayName, function () { submitApiEdit(api, cells, inputs, '端点别名'); });
     wireInlineEdit(inputs.endpoint, cells.endpoint, function () { submitApiEdit(api, cells, inputs, '端点'); });
     wireInlineEdit(inputs.apiKey, cells.apiKey, function () { submitApiEdit(api, cells, inputs, 'Key'); });
+    // 输出上限——清空是有效改动（取消端点级上限 → 回落全局）；不走 wireInlineEdit（清空不回落原值）
+    inputs.maxOutputToken.addEventListener('change', function () {
+        var v = inputs.maxOutputToken.value.trim();
+        if (v === cells.maxOutputToken) { return; }
+        submitApiEdit(api, cells, inputs, '输出上限');
+    });
 
     var tdOp = document.createElement('td');
     tdOp.style.whiteSpace = 'nowrap';
@@ -388,6 +400,7 @@ function submitApiEdit(api, cells, inputs, label) {
         apiConfigId: api.apiConfigId,
         displayName: inputs.displayName.value.trim(),
         endpoint: inputs.endpoint.value.trim(),
+        maxOutputToken: inputs.maxOutputToken.value.trim(),
         apiKey: keyVal === cells.apiKey ? '' : keyVal
     };
     apisMsgEl.textContent = '保存中…（' + label + '）';
@@ -411,6 +424,7 @@ function apiSubmit() {
     var payload = {
         displayName: document.getElementById('apiNewName').value.trim(),
         endpoint: document.getElementById('apiNewEndpoint').value.trim(),
+        maxOutputToken: document.getElementById('apiNewMaxOutputToken').value.trim(),
         apiKey: document.getElementById('apiNewKey').value.trim()
     };
     fetch('/api/v1/llm-apis', {
@@ -424,6 +438,7 @@ function apiSubmit() {
             if (d.ok) {
                 document.getElementById('apiNewName').value = '';
                 document.getElementById('apiNewEndpoint').value = '';
+                document.getElementById('apiNewMaxOutputToken').value = '';
                 document.getElementById('apiNewKey').value = '';
                 loadApis();
             }

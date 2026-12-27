@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -320,6 +321,9 @@ func (s *Service) ReadTextAuto(path string) (string, error) {
 	if err != nil {
 		return "", wrapIO(err)
 	}
+	if err := ensureNotBinary(raw, path); err != nil {
+		return "", err
+	}
 	text, err := decode(path, raw)
 	if err != nil {
 		return "", err
@@ -384,6 +388,9 @@ func (s *Service) ReadLinesAuto(path string, startLine, endLine int) (string, er
 	if err != nil {
 		return "", wrapIO(err)
 	}
+	if err := ensureNotBinary(raw, path); err != nil {
+		return "", err
+	}
 	text, err := decode(path, raw)
 	if err != nil {
 		return "", err
@@ -423,6 +430,25 @@ func splitLines(text string) []string {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	return lines
+}
+
+// ensureNotBinary 二进制门——文本解码前按 NUL 字节判定（A471）：文本编码（UTF-8 / GBK）不含 0x00；
+// 命中即拒（C# BinaryFileException 等价）——文件疑似二进制，拒绝按文本读取（含 NUL 字节占比与路径）。
+func ensureNotBinary(raw []byte, path string) error {
+	nul := 0
+	for _, b := range raw {
+		if b == 0 {
+			nul++
+		}
+	}
+	if nul == 0 {
+		return nil
+	}
+	percent := 0
+	if len(raw) > 0 {
+		percent = nul * 100 / len(raw)
+	}
+	return &ToolError{Name: "BINARY_FILE", Msg: "文件疑似二进制，拒绝按文本读取（NUL 字节 " + strconv.Itoa(nul) + " / " + strconv.Itoa(len(raw)) + "，占 " + strconv.Itoa(percent) + "%）: " + path}
 }
 
 // decode 读侧解码——BOM 优先 UTF-8，无 BOM 按类型契约（.bat=GBK）。

@@ -238,9 +238,68 @@ describe('图片浮动预览（点击缩略图 → 页内浮层，不再开新�
         expect(err.textContent).toBe('');
         box.querySelector('.chat-imgbox-img').dispatchEvent(new Event('error'));
         expect(err.textContent).toContain('取图失败');
-        window.imgPreviewOpen('/api/v1/cache-image/ccbp:x.png', '图片276-1');
+        // 换图（点另一张）→ 上一张的错误提示清除
+        const wrap2 = window.imageGroupFromPaths(['ccbp:x.png']);
+        document.body.appendChild(wrap2);
+        wrap2.querySelector('a').dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
         expect(err.textContent).toBe('');
         window.imgPreviewClose();
+        document.body.removeChild(wrap2);
         document.body.removeChild(wrap);
+    });
+});
+
+describe('图片查看器（A459）——全页收集 · ← → 切换 · 定位', () => {
+    it('全页收集——计数跨气泡；← → 切换首尾循环', () => {
+        const row1 = window.buildTextBlock({ text: HEAD });   // 2 张
+        const row2 = window.buildTextBlock({ text: MID });    // 1 张
+        document.body.appendChild(row1);
+        document.body.appendChild(row2);
+        const a = row1.querySelector('.chat-imgs a');
+        a.dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+        const box = document.querySelector('.chat-imgbox');
+        expect(box.hidden).toBe(false);
+        expect(box.querySelector('.chat-imgbox-count').textContent).toBe('1 / 3');
+        expect(box.querySelector('.chat-imgbox-img').getAttribute('src')).toBe('/api/v1/cache-image/ccbp:a.png');
+        document.dispatchEvent(new document.defaultView.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+        expect(box.querySelector('.chat-imgbox-count').textContent).toBe('2 / 3');
+        expect(box.querySelector('.chat-imgbox-img').getAttribute('src')).toBe('/api/v1/cache-image/ccbp:b.png');
+        window.imgPreviewStep(1);
+        expect(box.querySelector('.chat-imgbox-count').textContent).toBe('3 / 3');
+        expect(box.querySelector('.chat-imgbox-img').getAttribute('src')).toBe('/api/v1/cache-image/ccbp:x.png');
+        window.imgPreviewStep(1);   // 首尾循环
+        expect(box.querySelector('.chat-imgbox-count').textContent).toBe('1 / 3');
+        window.imgPreviewStep(-1);
+        expect(box.querySelector('.chat-imgbox-count').textContent).toBe('3 / 3');
+        window.imgPreviewClose();
+        document.body.removeChild(row1);
+        document.body.removeChild(row2);
+    });
+
+    it('定位——data-path 携带原件；path 缺失时按钮禁显', () => {
+        const row = window.buildTextBlock({ text: MID });
+        document.body.appendChild(row);
+        const fig = row.querySelector('.chat-imgs .chat-img');
+        expect(fig.getAttribute('data-path')).toBe('ccbp:x.png');
+        fig.querySelector('a').dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+        const box = document.querySelector('.chat-imgbox');
+        const reveal = box.querySelector('.chat-imgbox-reveal');
+        expect(reveal.hasAttribute('disabled')).toBe(false);
+        expect(reveal.getAttribute('data-path')).toBe('ccbp:x.png');
+        // 无 data-path 的图片节点 → 定位按钮禁显
+        const wrap = document.createElement('div');
+        wrap.className = 'chat-imgs';
+        const fig2 = document.createElement('figure');
+        fig2.className = 'chat-img';
+        const im = document.createElement('img');
+        im.setAttribute('src', '/api/v1/cache-image/ccbp:y.png');
+        fig2.appendChild(im);
+        wrap.appendChild(fig2);
+        document.body.appendChild(wrap);
+        window.imgPreviewOpenFrom(fig2);
+        expect(reveal.hasAttribute('disabled')).toBe(true);
+        document.body.removeChild(wrap);
+        window.imgPreviewClose();
+        document.body.removeChild(row);
     });
 });

@@ -56,6 +56,8 @@ func (s *Session) Rebuild(opts SessionNewOptions) string {
 	}
 	// F4 视图——session.new 清前文 → 视图随生命周期清空
 	s.ClearView()
+	// A451 图片固化缓存随会话清理（不进旧会话归档）
+	ClearSessionImages(s.SessionDirectory())
 	// 注入报告——逐文件结果持久化进视图（普通块：ts=0 居首）
 	s.SetInjectReport(opts.InjectReportJSON)
 	// 问题一修复——会话重置显式事件（前端收到后清空气泡再拉 history）

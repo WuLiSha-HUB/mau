@@ -80,6 +80,8 @@ type Deps struct {
 	Restart *RestartState
 	// OpenDir 打开目录通道（nil = 调 explorer.exe；单测注入替身不弹窗）
 	OpenDir func(path string) error
+	// RevealPath 定位文件/目录通道（A459 图片查看器「定位」；nil = 调 explorer.exe，非 Windows 回 501）
+	RevealPath func(path string) error
 	// GroupHostPort 组宿主端口查询（nil = 未接线——组轻宿主未起，恒 0）
 	GroupHostPort func(name string) int
 	// GroupHostRunning 组宿主运行态查询（nil = 未接线，恒 false）
@@ -155,6 +157,8 @@ func Register(mux *http.ServeMux, d *Deps) {
 	// [段9b] 对话文件附件——任意类型文件上传 + 取文件（只服务文件缓存目录裸名）
 	mux.HandleFunc("POST /api/v1/chat-files", d.handleChatFilesUpload)
 	mux.HandleFunc("GET /api/v1/cache-file/{file...}", d.handleCacheFileGet)
+	// [段9c] 路径定位——图片查看器「定位」按钮（服务端重校验根归属 + 存在性）
+	mux.HandleFunc("POST /api/v1/paths/reveal", d.handlePathsReveal)
 	// [段10] Token 用量统计面——A389 快照读取 + 手动重算（数据源 tokennumber/；页面 A390）
 	mux.HandleFunc("GET /api/v1/token-stats", d.handleTokenStatsGet)
 	mux.HandleFunc("POST /api/v1/token-stats/refresh", d.handleTokenStatsRefresh)
@@ -197,6 +201,7 @@ func RegisterChatPageRoutes(mux *http.ServeMux, d *Deps) {
 	mux.HandleFunc("GET /api/v1/cache-image/{file...}", d.handleCacheImageGet)
 	mux.HandleFunc("POST /api/v1/chat-files", d.handleChatFilesUpload)
 	mux.HandleFunc("GET /api/v1/cache-file/{file...}", d.handleCacheFileGet)
+	mux.HandleFunc("POST /api/v1/paths/reveal", d.handlePathsReveal)
 	// 工具包选择（对话页「工具包」按钮读/写；cat 走查询参数 / body——与 inject 四件同形）
 	mux.HandleFunc("GET /api/v1/toolpack", d.handleToolPackGet)
 	mux.HandleFunc("POST /api/v1/toolpack", d.handleToolPackPost)

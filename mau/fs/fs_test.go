@@ -166,6 +166,26 @@ func TestBomStrippedOnRead(t *testing.T) {
 	}
 }
 
+// TestReadBinaryGate 二进制门（A471）——含 NUL 字节的文件 text 读拒（ERR|BINARY_FILE）；文本不受影响。
+func TestReadBinaryGate(t *testing.T) {
+	svc, root1, _ := newService(t)
+	if err := os.WriteFile(filepath.Join(root1, "a.bin"), []byte{0x89, 'P', 'N', 'G', 0, 0, 1, 2, 0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReadTextAuto("w:a.bin"); err == nil || !strings.Contains(ErrText(err), "ERR|BINARY_FILE|") {
+		t.Fatalf("text 读应拒二进制: %v", err)
+	}
+	if _, err := svc.ReadLinesAuto("w:a.bin", 1, 0); err == nil || !strings.Contains(ErrText(err), "ERR|BINARY_FILE|") {
+		t.Fatalf("read_lines 应拒二进制: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root1, "b.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReadTextAuto("w:b.txt"); err != nil {
+		t.Fatalf("文本误判: %v", err)
+	}
+}
+
 // TestResolveVolumeRoot 卷根作为受控根时子路径仍归属（前缀拼接不重复分隔符）。
 func TestResolveVolumeRoot(t *testing.T) {
 	volume := filepath.VolumeName(t.TempDir())

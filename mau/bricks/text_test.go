@@ -162,8 +162,8 @@ func TestTextErrors(t *testing.T) {
 	}
 }
 
-// TestSingleLineJSONLimit 单行 JSON 限幅——只治单行 JSON，多行 / 非 JSON 不动。
-func TestSingleLineJSONLimit(t *testing.T) {
+// TestTextTrimLineNote 截断提示带行号（A471）——text-read / text-read_lines / text-read_between 三口径。
+func TestTextTrimLineNote(t *testing.T) {
 	svc, root := newSvc(t)
 	write := func(name, content string) {
 		t.Helper()
@@ -171,64 +171,50 @@ func TestSingleLineJSONLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-
-	// ① 单行 JSON 超上限——text-read_lines 截断 + 提示
+	var many strings.Builder
+	for i := 1; i <= 500; i++ {
+		many.WriteString("line-" + strconv.Itoa(i) + "-" + strings.Repeat("x", 40) + "\n")
+	}
+	write("many.txt", many.String())
+	// ① text-read_lines——超 20000 截断 + 行号区间 + 缩小区间续读
+	out, ok := TextReadLines(svc, `{"path":"w:many.txt","start":1,"end":500}`)
+	if !ok {
+		t.Fatalf("读行失败: %s", out)
+	}
+	if !strings.Contains(out, "…[截断: 共 ") || !strings.Contains(out, "已完整读取 line 1-") || !strings.Contains(out, "缩小 start/end 区间续读") {
+		t.Fatalf("行区间截断提示缺行号: %q", tail(out, 160))
+	}
+	// ② 单行超长（无换行）→ 截断于 line 1
 	write("big.json", `{"rows":["`+strings.Repeat("x", 21000)+`"]}`)
-	out, ok := TextReadLines(svc, `{"path":"w:big.json","start":1,"end":1}`)
-	if !ok {
-		t.Fatalf("单行 JSON 读行失败: %s", out)
+	out, ok = TextReadLines(svc, `{"path":"w:big.json","start":1,"end":1}`)
+	if !ok || !strings.Contains(out, "截断于 line 1") {
+		t.Fatalf("单行截断提示: %q", tail(out, 120))
 	}
-	if !strings.Contains(out, "…[截断: 单行 JSON 共 ") {
-		t.Fatalf("单行 JSON 应截断，实际尾段: %q", tail(out, 80))
+	// ③ text-read——超长正文带行号提示 + 续读用 text-read_lines
+	out, ok = TextRead(svc, `{"path":"w:many.txt"}`)
+	if !ok || !strings.Contains(out, "…[截断: 共 ") || !strings.Contains(out, "续读用 text-read_lines") {
+		t.Fatalf("text-read 截断提示: %q", tail(out, 120))
 	}
-	if n := len([]rune(out)); n > 20600 {
-		t.Fatalf("截断后仍超长: %d 字符", n)
+	// ④ text-read_between——带首行基准 + 缩窄锚点区间续读
+	write("between.txt", "head\n"+many.String()+"tail\n")
+	out, ok = TextReadBetween(svc, `{"path":"w:between.txt","str1":"head\n","str2":"tail\n"}`)
+	if !ok || !strings.Contains(out, "…[截断: 共 ") || !strings.Contains(out, "缩窄锚点区间续读") {
+		t.Fatalf("read_between 截断提示: %q", tail(out, 160))
 	}
+	if !strings.Contains(out, "已完整读取 line 2-") {
+		t.Fatalf("read_between 首行基准应为 2: %q", tail(out, 160))
+	}
+}
 
-	// ② 单行 JSON 超上限——text-read_between 同样截断
-	out, ok = TextReadBetween(svc, `{"path":"w:big.json"}`)
-	if !ok {
-		t.Fatalf("单行 JSON 区间读失败: %s", out)
+// TestTextReadLineCountTrailingNewline 行数去 off-by-one（A476）——以换行结尾不多算空行。
+func TestTextReadLineCountTrailingNewline(t *testing.T) {
+	svc, root := newSvc(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, "…[截断: 单行 JSON 共 ") {
-		t.Fatalf("区间读也应截断，实际尾段: %q", tail(out, 80))
-	}
-
-	// ③ 多行 JSON 超上限——不截断（多行可按行区间分段读）
-	var b strings.Builder
-	b.WriteString("[\n")
-	for i := 0; i < 400; i++ {
-		b.WriteString(`  {"id":`)
-		b.WriteString(strconv.Itoa(i))
-		b.WriteString(`,"note":"`)
-		b.WriteString(strings.Repeat("y", 60))
-		b.WriteString("\"},\n")
-	}
-	b.WriteString("]")
-	write("multi.json", b.String())
-	out, ok = TextReadLines(svc, `{"path":"w:multi.json"}`)
-	if !ok {
-		t.Fatalf("多行 JSON 读失败: %s", out)
-	}
-	if strings.Contains(out, "…[截断: 单行 JSON 共 ") {
-		t.Fatal("多行 JSON 不应套单行限幅")
-	}
-
-	// ④ 单行非 JSON 超上限——不截断（只治单行 JSON）
-	write("plain.txt", strings.Repeat("a", 30000))
-	out, ok = TextReadLines(svc, `{"path":"w:plain.txt","start":1,"end":1}`)
-	if !ok {
-		t.Fatalf("单行纯文本读失败: %s", out)
-	}
-	if strings.Contains(out, "…[截断: 单行 JSON 共 ") {
-		t.Fatal("单行纯文本不应套 JSON 限幅")
-	}
-
-	// ⑤ 单行 JSON 未超上限——不截断
-	write("small.json", `{"a":1}`)
-	out, ok = TextReadLines(svc, `{"path":"w:small.json","start":1,"end":1}`)
-	if !ok || !strings.HasSuffix(out, `1: {"a":1}`) {
-		t.Fatalf("小 JSON 不应截断: %q", out)
+	out, ok := TextRead(svc, `{"path":"w:a.txt"}`)
+	if !ok || !strings.Contains(out, "w:a.txt | 2 行") {
+		t.Fatalf("以换行结尾应 2 行: %q", out)
 	}
 }
 

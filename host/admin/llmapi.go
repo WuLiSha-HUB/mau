@@ -2,8 +2,10 @@ package admin
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"cathome5/host/config"
@@ -21,6 +23,8 @@ type llmAPIItem struct {
 	Endpoint string `json:"endpoint"`
 	// DefaultModel 默认模型
 	DefaultModel string `json:"defaultModel"`
+	// MaxOutputToken 单次输出上限（0=未设置 → 消费侧回落全局 llm.max_tokens）
+	MaxOutputToken int `json:"maxOutputToken"`
 	// Models 测试绑定的模型清单（运行模式模型下拉候选源；空 = 未绑定）
 	Models []string `json:"models,omitempty"`
 	// IsDefault 默认标记
@@ -60,16 +64,17 @@ func (d *Deps) handleLlmApisGet(w http.ResponseWriter, r *http.Request) {
 				shown = config.MaskAPIKey(secret)
 			}
 			items = append(items, llmAPIItem{
-				APIConfigID:  cfg.APIConfigID,
-				DisplayName:  cfg.DisplayName,
-				APIType:      cfg.APIType,
-				Endpoint:     cfg.Endpoint,
-				DefaultModel: cfg.DefaultModel,
-				Models:       cfg.Models,
-				IsDefault:    cfg.IsDefault,
-				IsBackup:     cfg.IsBackup,
-				APIKey:       shown,
-				HasKey:       secret != "",
+				APIConfigID:    cfg.APIConfigID,
+				DisplayName:    cfg.DisplayName,
+				APIType:        cfg.APIType,
+				Endpoint:       cfg.Endpoint,
+				DefaultModel:   cfg.DefaultModel,
+				MaxOutputToken: cfg.MaxOutputToken,
+				Models:         cfg.Models,
+				IsDefault:      cfg.IsDefault,
+				IsBackup:       cfg.IsBackup,
+				APIKey:         shown,
+				HasKey:         secret != "",
 			})
 		}
 	}
@@ -112,6 +117,11 @@ func (d *Deps) handleLlmApisPost(w http.ResponseWriter, r *http.Request) {
 	endpoint := strings.TrimSpace(fieldString(fields, "endpoint"))
 	defaultModel := strings.TrimSpace(fieldString(fields, "defaultModel"))
 	apiKey := fieldString(fields, "apiKey")
+	maxOutputToken, maxOutputTokenErr := readMaxOutputToken(fields)
+	if maxOutputTokenErr != "" {
+		writeErr(w, maxOutputTokenErr)
+		return
+	}
 	if endpoint == "" {
 		writeErr(w, "endpoint 为空")
 		return
@@ -127,18 +137,19 @@ func (d *Deps) handleLlmApisPost(w http.ResponseWriter, r *http.Request) {
 		apiType = "deepseek"
 	}
 	cfg := config.LlmAPIConfig{
-		SchemaVersion: 1,
-		APIConfigID:   newGUID(),
-		DisplayName:   displayName,
-		APIType:       apiType,
-		Endpoint:      endpoint,
-		DefaultModel:  defaultModel,
+		SchemaVersion:  1,
+		APIConfigID:    newGUID(),
+		DisplayName:    displayName,
+		APIType:        apiType,
+		Endpoint:       endpoint,
+		DefaultModel:   defaultModel,
+		MaxOutputToken: maxOutputToken,
 	}
 	if err := d.LLMStore.Save(cfg, apiKey); err != nil {
 		writeErr(w, err.Error())
 		return
 	}
-	d.log(1, "LLM API 池新增配置「"+displayName+"」（"+cfg.APIConfigID+"）")
+	d.log(1, "LLM API 池新增配置「"+displayName+"」（"+cfg.APIConfigID+"），单次输出上限 "+strconv.Itoa(maxOutputToken))
 	writeJSON(w, llmAPISaveResponse{OK: true, APIConfigID: cfg.APIConfigID})
 }
 
@@ -155,6 +166,11 @@ func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 	displayName := strings.TrimSpace(fieldString(fields, "displayName"))
 	endpoint := strings.TrimSpace(fieldString(fields, "endpoint"))
 	apiKey := fieldString(fields, "apiKey")
+	maxOutputToken, maxOutputTokenErr := readMaxOutputToken(fields)
+	if maxOutputTokenErr != "" {
+		writeErr(w, maxOutputTokenErr)
+		return
+	}
 	parsed := config.ParseGUID(apiConfigID)
 	if parsed == "" || config.IsZeroGUID(parsed) {
 		writeErr(w, "apiConfigId 非法")
@@ -185,12 +201,13 @@ func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 		defaultModel = strings.TrimSpace(fieldString(fields, "defaultModel"))
 	}
 	cfg := config.LlmAPIConfig{
-		SchemaVersion: 1,
-		APIConfigID:   parsed,
-		DisplayName:   displayName,
-		APIType:       apiType,
-		Endpoint:      endpoint,
-		DefaultModel:  defaultModel,
+		SchemaVersion:  1,
+		APIConfigID:    parsed,
+		DisplayName:    displayName,
+		APIType:        apiType,
+		Endpoint:       endpoint,
+		DefaultModel:   defaultModel,
+		MaxOutputToken: maxOutputToken,
 	}
 	if err := d.LLMStore.Save(cfg, apiKey); err != nil {
 		writeErr(w, err.Error())
@@ -200,7 +217,7 @@ func (d *Deps) handleLlmApisEdit(w http.ResponseWriter, r *http.Request) {
 	if apiKey != "" {
 		keyNote = "已更换"
 	}
-	d.log(1, "LLM API 池「"+displayName+"」已更新（"+parsed+"），密钥"+keyNote)
+	d.log(1, "LLM API 池「"+displayName+"」已更新（"+parsed+"），密钥"+keyNote+"，单次输出上限 "+strconv.Itoa(maxOutputToken))
 	writeJSON(w, llmAPISaveResponse{OK: true, APIConfigID: parsed})
 }
 
@@ -282,6 +299,42 @@ func (d *Deps) handleLlmApisBackup(w http.ResponseWriter, r *http.Request) {
 		d.log(1, "LLM API 池已设为备用："+parsed)
 	}
 	writeJSON(w, okResponse{OK: true})
+}
+
+// readMaxOutputToken 读取端点单次输出上限 maxOutputToken——接受数字与数字字符串，
+// 缺字段 / null / 空串 = 未设置（0）；非法形态出声（返回错误文案，不静默回落 0）。
+func readMaxOutputToken(fields map[string]json.RawMessage) (int, string) {
+	raw, ok := fields["maxOutputToken"]
+	if !ok {
+		return 0, ""
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return 0, ""
+	}
+	var number int
+	if err := json.Unmarshal(raw, &number); err == nil {
+		if number < 0 {
+			return 0, "maxOutputToken 不能为负数（0=未设置）"
+		}
+		return number, ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return 0, ""
+		}
+		parsed, convErr := strconv.Atoi(text)
+		if convErr != nil {
+			return 0, "maxOutputToken 非整数：" + text
+		}
+		if parsed < 0 {
+			return 0, "maxOutputToken 不能为负数（0=未设置）"
+		}
+		return parsed, ""
+	}
+	return 0, "maxOutputToken 类型非法（只接受数字或数字字符串）"
 }
 
 // newGUID 生成随机 GUID（v4 形态 D 文本）。

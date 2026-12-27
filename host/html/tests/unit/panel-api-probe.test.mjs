@@ -113,7 +113,7 @@ beforeEach(() => {
 test('测试列——未测态是「测试」按钮，行内无报告内容', () => {
   window.renderApis([API_ROW]);
   const tr = document.querySelector('#apisTable tbody tr');
-  const td = tr.children[5];
+  const td = tr.children[6];
   expect(td.querySelector('button').textContent).toBe('测试');
   expect(td.textContent).toBe('测试');
 });
@@ -121,7 +121,7 @@ test('测试列——未测态是「测试」按钮，行内无报告内容', ()
 test('点击测试——发 probe 请求、按钮转「内容报告」、弹窗渲染三段', async () => {
   captureFetch(REPORT);
   window.renderApis([API_ROW]);
-  const btn = document.querySelector('#apisTable tbody tr').children[5].querySelector('button');
+  const btn = document.querySelector('#apisTable tbody tr').children[6].querySelector('button');
   btn.onclick();
   await tick();
   await tick();
@@ -150,7 +150,7 @@ test('已测态——点「内容报告」直接开弹窗，不重复请求', as
   captureFetch(REPORT);
   window.apiProbeCache[API_ROW.apiConfigId] = REPORT;
   window.renderApis([API_ROW]);
-  const btn = document.querySelector('#apisTable tbody tr').children[5].querySelector('button');
+  const btn = document.querySelector('#apisTable tbody tr').children[6].querySelector('button');
   expect(btn.textContent).toBe('内容报告');
   btn.onclick();
   await tick();
@@ -187,7 +187,7 @@ test('探测失败——分段留痕（错误文本可见），按钮回落「�
   };
   captureFetch(failed);
   window.renderApis([API_ROW]);
-  const btn = document.querySelector('#apisTable tbody tr').children[5].querySelector('button');
+  const btn = document.querySelector('#apisTable tbody tr').children[6].querySelector('button');
   btn.onclick();
   await tick();
   await tick();
@@ -200,7 +200,7 @@ test('探测失败——分段留痕（错误文本可见），按钮回落「�
 test('接口级失败（非法 id）——不写缓存、按钮保持「测试」、提示可见', async () => {
   captureFetch({ ok: false, error: 'apiConfigId 非法' });
   window.renderApis([API_ROW]);
-  const btn = document.querySelector('#apisTable tbody tr').children[5].querySelector('button');
+  const btn = document.querySelector('#apisTable tbody tr').children[6].querySelector('button');
   btn.onclick();
   await tick();
   await tick();
@@ -214,7 +214,7 @@ test('测试报告——「设为运行模式」按钮：POST /api/v1/llm-modes�
   window.apiProbeCache[API_ROW.apiConfigId] = REPORT;
   window.apiProbeOpen = API_ROW;
   window.renderApis([API_ROW]);
-  const btn = document.querySelector('#apisTable tbody tr').children[5].querySelector('button');
+  const btn = document.querySelector('#apisTable tbody tr').children[6].querySelector('button');
   btn.onclick();
   await tick();
   const addBtn = document.getElementById('probeModeAddBtn');

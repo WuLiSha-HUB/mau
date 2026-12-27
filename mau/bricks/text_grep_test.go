@@ -89,6 +89,27 @@ func TestTextGrepNestedPath(t *testing.T) {
 	}
 }
 
+// TestTextGrepHitCountExcludesHints 命中计数只认命中行（A475）——提示行（[skip] 等）不计。
+func TestTextGrepHitCountExcludesHints(t *testing.T) {
+	svc, root := grepSvc(t)
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, ok := TextGrep(svc, `{"dir":"w:","keyword":"hello"}`)
+	if !ok {
+		t.Fatalf("执行失败: %s", out)
+	}
+	if !strings.Contains(out, `"items":1`) || !strings.Contains(out, "w: | 命中 1\n") {
+		t.Fatalf("命中计数应只认命中行: %q", out)
+	}
+	if !strings.Contains(out, "[skip]") {
+		t.Fatalf("应有 [skip] 提示行: %q", out)
+	}
+}
+
 // TestTextGrepJobRegistry 进度登记——以参数整包 JSON 为键登记，结束后可查（宿主超时面同键读取）。
 func TestTextGrepJobRegistry(t *testing.T) {
 	svc, root := grepSvc(t)

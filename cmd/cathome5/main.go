@@ -20,7 +20,6 @@ import (
 
 	"cathome5/host/admin"
 	"cathome5/host/config"
-	"cathome5/host/fetest"
 	"cathome5/host/group"
 	cathomehttp "cathome5/host/http"
 	"cathome5/host/llm"
@@ -928,33 +927,7 @@ func main() {
 			logs.Add("CatHome5", observe.LevelInfo, "托盘已就绪（左键开面板 / 右键菜单）", "TRAY", "", "", 0, frame.Current(), false)
 		}
 	}
-	// [段12d] 前端测试服务附属——本区段端口未监听则拉起 html/tests/server.js（P3-e 最后一块）
-	// 对齐 C# StageS7「前端测试服务拉起」：已监听跳过（多实例保护）；依赖缺失 / 拉起失败记降级。
-	feResult := fetest.Ensure(fetest.Config{
-		Port:    band.FrontendTestPort,
-		Root:    os.Getenv("CAT5_FE_TEST_ROOT"),
-		MauRoot: repoRootOf(workspace),
-		ExeDir:  config.ExeDir(),
-	})
-	if feResult.Service != nil {
-		defer feResult.Service.Stop()
-	}
-	switch feResult.State {
-	case fetest.StateStarted:
-		logs.Add("CatHome5", observe.LevelInfo, "前端测试服务已启动："+feResult.Detail+"（cwd="+os.TempDir()+"）", "CONFIG", "", "", 0, frame.Current(), false)
-	case fetest.StateListening:
-		logs.Add("CatHome5", observe.LevelInfo, "前端测试服务已在监听，跳过拉起："+feResult.Detail, "CONFIG", "", "", 0, frame.Current(), false)
-	case fetest.StateNoDir:
-		logs.Add("CatHome5", observe.LevelWarn, "前端测试服务未拉起：未找到含 server.js 的测试目录（可用 CAT5_FE_TEST_ROOT 指定）", "CONFIG", "", "", 0, frame.Current(), false)
-	case fetest.StateMissingDeps:
-		logs.Add("CatHome5", observe.LevelWarn, "前端测试服务未拉起："+feResult.Detail+"——请在该目录执行 npm install 后重启", "CONFIG", "", "", 0, frame.Current(), false)
-		boot.Report("FE_TEST_SERVICE_FAILED", observe.KindEnv, "前端测试服务", observe.StateUnavailable,
-			"前端测试服务依赖缺失："+feResult.Detail, "在测试目录执行 npm install 后重启宿主", "S7")
-	case fetest.StateFailed:
-		logs.Add("CatHome5", observe.LevelErr, "前端测试服务拉起失败："+feResult.Detail, "CONFIG", "", "", 0, frame.Current(), false)
-		boot.Report("FE_TEST_SERVICE_FAILED", observe.KindEnv, "前端测试服务", observe.StateUnavailable,
-			"前端测试服务拉起失败："+feResult.Detail, "开发期手动执行 node server.js（html/tests 目录）后重启", "S7")
-	}
+	// [段12d] 前端测试服务不再随启动拉起（A413）——开发辅助功能；需要时手动 `node server.js`（html/tests 目录）
 	if boot.HasAny() {
 		logs.Add("CatHome5", observe.LevelWarn, boot.BuildSummaryLine(), "SYS", "", "", 0, 0, false)
 	}

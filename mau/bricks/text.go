@@ -26,7 +26,7 @@ func TextRead(svc *fs.Service, argsJSON string) (string, bool) {
 	if err != nil {
 		return fs.ErrText(err), false
 	}
-	lines := countLines(content)
+	lines := countTextLines(content)
 	return MetaHead("text-read", true, path, lines) + "\n" + path + " | " + strconv.Itoa(lines) + " 行" + "\n" + trimResult(content, 20000), true
 }
 
@@ -109,7 +109,7 @@ func TextReadLines(svc *fs.Service, argsJSON string) (string, bool) {
 		return fs.ErrText(err), false
 	}
 	lines := countLines(body)
-	body = limitSingleLineJSON(body, maxSingleLineJSONChars)
+	body = trimResultRange(body, 20000, start, "缩小 start/end 区间续读")
 	return MetaHead("text-read_lines", true, path, lines) + "\n" + path + " | " + strconv.Itoa(lines) + " 行" + "\n" + body, true
 }
 
@@ -161,54 +161,64 @@ func TextReadBetween(svc *fs.Service, argsJSON string) (string, bool) {
 	if end < start {
 		return "ERR|ANCHOR_ORDER|结束锚点位于起始锚点之前", false
 	}
-	body := string([]rune(unified)[start:end])
-	lines := countLines(body)
-	body = limitSingleLineJSON(body, maxSingleLineJSONChars)
+	runeAll := []rune(unified)
+	firstLine := 1
+	for i := 0; i < start; i++ {
+		if runeAll[i] == '\n' {
+			firstLine++
+		}
+	}
+	body := string(runeAll[start:end])
+	lines := countTextLines(body)
+	body = trimResultRange(body, 20000, firstLine, "缩窄锚点区间续读")
 	return MetaHead("text-read_between", true, path, lines) + "\n" + path + " | " + strconv.Itoa(lines) + " 行" + "\n" + body, true
 }
 
-// countLines 行数——换行符数 + 1。
+// countLines 行数——换行符数 + 1（旧口径：空串 1 行——text-write / text-append / text-read_lines 用）。
 func countLines(text string) int {
 	return strings.Count(text, "\n") + 1
 }
 
-// trimResult 超长截断——保留头部 + 截断提示。
+// countTextLines 实际行数——以换行结尾不额外算空行（A476 · text-read / text-read_between 同口径）。
+func countTextLines(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
+}
+
+// trimResult 超长截断——保留头部 + 截断提示（含截断所在行号——A471 上下文防爆）。
 func trimResult(text string, max int) string {
 	r := []rune(text)
 	if len(r) <= max {
 		return text
 	}
-	return string(r[:max]) + "\n…[截断: 共 " + strconv.Itoa(len(r)) + " 字符，仅保留前 " + strconv.Itoa(max) + "]"
+	head := string(r[:max])
+	nl := strings.Count(head, "\n")
+	note := "截断于 line 1"
+	if nl > 0 {
+		note = "已完整读取 line 1-" + strconv.Itoa(nl) + "，截断于 line " + strconv.Itoa(nl+1)
+	}
+	return head + "\n…[截断: 共 " + strconv.Itoa(len(r)) + " 字符，仅保留前 " + strconv.Itoa(max) + " 字符——" + note + "；续读用 text-read_lines]"
 }
 
-// maxSingleLineJSONChars 单行 JSON 限幅上限——与 trimResult 的 text-read 口径一致（20000 字符）。
-const maxSingleLineJSONChars = 20000
-
-// limitSingleLineJSON 单行 JSON 限幅——正文只有一行且该行是 JSON 对象/数组时，截断到 max 并加提示。
-//
-// 只治「单行」：多行内容（含多行 JSON）原样返回——多行能按行区间 / 锚点区间分段读，
-// 单行没有分段手段：一份 5 MB 的单行 JSON，读「第 1 行」就是整份进前文。
-// 形态判定取「无换行 + 首字符是 { 或 [」，不做 JSON 解析——大文件不做二次解析，片段也照样限。
-// 出口：提示里给可执行路径（脚本抽字段 / 先转多行副本），不留下「只能干瞪眼」的死角。
-func limitSingleLineJSON(body string, max int) string {
-	line := body
-	// text-read_lines 的正文带「N: 」行号前缀——剥掉再判形态（单行文件恒为 "1: "）
-	if idx := strings.Index(body, ": "); idx > 0 && idx <= 4 {
-		if _, err := strconv.Atoi(body[:idx]); err == nil {
-			line = body[idx+2:]
-		}
-	}
-	if line == "" || (line[0] != '{' && line[0] != '[') {
-		return body
-	}
-	if strings.ContainsAny(line, "\r\n") {
-		return body
-	}
-	r := []rune(body)
+// trimResultRange 超长截断（带首行基准）——text-read_lines / text-read_between 共用（A471）。
+func trimResultRange(text string, max, firstLine int, tail string) string {
+	r := []rune(text)
 	if len(r) <= max {
-		return body
+		return text
 	}
-	return string(r[:max]) + "\n…[截断: 单行 JSON 共 " + strconv.Itoa(len(r)) + " 字符，仅保留前 " + strconv.Itoa(max) + "——单行无法分段读；要看全请用脚本抽字段，或先转成多行副本再按行区间读]"
+	head := string(r[:max])
+	nl := strings.Count(head, "\n")
+	note := "截断于 line " + strconv.Itoa(firstLine)
+	if nl > 0 {
+		note = "已完整读取 line " + strconv.Itoa(firstLine) + "-" + strconv.Itoa(firstLine+nl-1) + "，截断于 line " + strconv.Itoa(firstLine+nl)
+	}
+	return head + "\n…[截断: 共 " + strconv.Itoa(len(r)) + " 字符，仅保留前 " + strconv.Itoa(max) + " 字符——" + note + "；" + tail + "]"
 }
 
 // findOccurrences 非重叠精确子串匹配——返回 rune 起始索引。

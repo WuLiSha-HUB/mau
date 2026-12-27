@@ -199,6 +199,33 @@ func TestClient_MaxTokensUnbounded(t *testing.T) {
 	}
 }
 
+// TestClient_MaxTokensEndpointOverride 端点级单次输出上限——端点池 MaxOutputToken 优先于全局 llm.max_tokens；
+// 端点未设置（0）回落全局；全局非法回落默认。
+func TestClient_MaxTokensEndpointOverride(t *testing.T) {
+	dir := t.TempDir()
+	store := config.LoadLlmAPIStore(filepath.Join(dir, "llm-api.json"), filepath.Join(dir, "secrets", "llm-api.cfg"))
+	cfg := config.LlmAPIConfig{SchemaVersion: 1, APIConfigID: "11111111-1111-1111-1111-111111111111", DisplayName: "甲", APIType: "deepseek", Endpoint: "https://a.example.com/v1", DefaultModel: "m1", MaxOutputToken: 4096}
+	if err := store.Save(cfg, ""); err != nil {
+		t.Fatalf("保存端点失败: %v", err)
+	}
+	pool := NewPoolFromStore(store)
+	c := &Client{Pool: pool, Settings: func(string) string { return "999999" }}
+	if got := c.maxTokens(); got != 4096 {
+		t.Fatalf("端点 MaxOutputToken 应优先: got %d, want 4096", got)
+	}
+	cfg.MaxOutputToken = 0
+	if err := store.Save(cfg, ""); err != nil {
+		t.Fatalf("保存端点失败: %v", err)
+	}
+	if got := c.maxTokens(); got != 999999 {
+		t.Fatalf("端点未设置应回落全局 llm.max_tokens: got %d, want 999999", got)
+	}
+	c2 := &Client{Pool: pool, Settings: func(string) string { return "abc" }}
+	if got := c2.maxTokens(); got != defaultMaxTokens {
+		t.Fatalf("全局非法应回落默认: got %d, want %d", got, defaultMaxTokens)
+	}
+}
+
 // TestClient_ImagePromptTooLongDowngrade 带图请求 400 prompt_too_long → 摘图重发一次（图片通道自动回避②）。
 //
 // 判例（2026-12-24 上工-15）：视觉模型上下文上限 100000，带图请求撞 400 后 session 学了 limit
