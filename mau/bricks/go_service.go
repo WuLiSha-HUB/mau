@@ -19,6 +19,8 @@ package bricks
 // G20 判例的翻车面）；超限即截断并置 truncated=true——不静默。
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,12 +144,13 @@ func (s *GoService) Build(argsJSON string) string {
 
 // Test 执行 go test——跑测（缓存命中显示 cached，不是没跑）。
 //
-// 参数：dir / path / filter（-run 正则）/ count1（-count=1 强制重跑）/ verbose（-v）/ args / timeout_ms。
+// 参数：dir / path / filter（-run 正则）/ count1（-count=1 强制重跑）/ verbose（-v）/ race（-race 竞态检测）/
+// args / timeout_ms。race=true 时本次调用 CGO_ENABLED=1 + CC=<go.cc 或 go env CC>；缺 C 编译器 → ERR|GO_CC_MISSING。
 func (s *GoService) Test(argsJSON string) string {
 	if argsJSON == "" {
 		argsJSON = "{}"
 	}
-	if bad := Validate(argsJSON, "dir path filter count1 verbose args timeout_ms", "", "", ""); bad != "" {
+	if bad := Validate(argsJSON, "dir path filter count1 verbose race args timeout_ms", "", "", ""); bad != "" {
 		return bad
 	}
 	// 参数面先判完再碰环境——布尔非法值指向调用方（与「未配置指向环境」分开）
@@ -159,9 +162,21 @@ func (s *GoService) Test(argsJSON string) string {
 	if boolErr != "" {
 		return boolErr
 	}
+	race, boolErr := parseBoolField(argsJSON, "race")
+	if boolErr != "" {
+		return boolErr
+	}
 	exe, errText := s.resolveGo()
 	if errText != "" {
 		return errText
+	}
+	var raceEnv []string
+	if race {
+		cc, ccErr := s.resolveCC(exe)
+		if ccErr != "" {
+			return "ERR|GO_CC_MISSING|" + ccErr
+		}
+		raceEnv = []string{"CGO_ENABLED=1", "CC=" + cc}
 	}
 	workDir, errText := s.resolveWorkDir(Get(argsJSON, "dir"))
 	if errText != "" {
@@ -172,6 +187,9 @@ func (s *GoService) Test(argsJSON string) string {
 		target = goDefaultTarget
 	}
 	argv := []string{"test"}
+	if race {
+		argv = append(argv, "-race")
+	}
 	if verbose {
 		argv = append(argv, "-v")
 	}
@@ -185,7 +203,7 @@ func (s *GoService) Test(argsJSON string) string {
 		argv = append(argv, strings.Fields(extra)...)
 	}
 	argv = append(argv, target)
-	return s.run("go-test", exe, argv, workDir, s.timeout(Get(argsJSON, "timeout_ms")))
+	return s.run("go-test", exe, argv, workDir, s.timeout(Get(argsJSON, "timeout_ms")), raceEnv...)
 }
 
 // parseBoolField 解析布尔参数——缺省 false；非 true/false 即 BAD_ARGS（不静默忽略，§1.16 ②）。
@@ -270,13 +288,17 @@ func (s *GoService) Fmt(argsJSON string) string {
 
 // run 同步执行一次工具链命令——起-跑-退，超时杀整棵进程树。
 //
+// envExtra 非空时在原环境之上追加（race 路径用：CGO_ENABLED=1 + CC=<cc>）。
 // 回执 JSON 固定序：ok / tool / dir / exit / timeout / stdout / stderr /
 // stdoutLines / stderrLines / truncated / elapsedMs / argv。
 // ok = exit==0 且未超时——它是「语义目标达成」的正面陈述，不是「跑过了」。
-func (s *GoService) run(tool, exe string, argv []string, workDir string, timeoutMs int) string {
+func (s *GoService) run(tool, exe string, argv []string, workDir string, timeoutMs int, envExtra ...string) string {
 	cmd := exec.Command(exe, argv...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Dir = workDir
+	if len(envExtra) > 0 {
+		cmd.Env = append(os.Environ(), envExtra...)
+	}
 
 	outW := newProcLineCapper(goMaxOutputChars)
 	errW := newProcLineCapper(goMaxOutputChars)
@@ -333,6 +355,44 @@ func (s *GoService) resolveGofmt() (string, string) {
 		return "", "ERR|GO_TOOLCHAIN_NOT_FOUND|gofmt.exe 不在 go.path 同目录：" + gofmt
 	}
 	return gofmt, ""
+}
+
+// resolveCC 解析 C 编译器（race 门禁）——读配置 go.cc；空时回落 go env CC（与 C# resolveCC 同口径）。
+//
+// 返回错误文本（空 = 可用）：文案直接给去向（配置面填 go.cc）。带分隔符按路径判存在；
+// 裸命令名（如 gcc）按 PATH 判存在——判空不静默（找不到即拒，不把失败留给 exec）。
+func (s *GoService) resolveCC(goExe string) (string, string) {
+	cc := s.cfgValue("go.cc")
+	if cc == "" {
+		if out, err := runCaptured(goExe, []string{"env", "CC"}, 10000); err == nil {
+			cc = strings.TrimSpace(out)
+		}
+	}
+	if cc == "" {
+		return "", "C 编译器未配置——请在配置面填写 go.cc（gcc.exe 全路径）"
+	}
+	if strings.ContainsAny(cc, `/\`) {
+		if _, err := os.Stat(cc); err != nil {
+			return "", "C 编译器不存在: " + cc + "——请检查 go.cc"
+		}
+		return cc, ""
+	}
+	if _, err := exec.LookPath(cc); err != nil {
+		return "", "C 编译器不存在: " + cc + "（PATH 上找不到）——请在配置面填写 go.cc（gcc.exe 全路径）"
+	}
+	return cc, ""
+}
+
+// runCaptured 执行一次短命命令并取 stdout（go version / go env 等只读取值用）。
+func runCaptured(exe string, argv []string, timeoutMs int) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, argv...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	err := cmd.Run()
+	return out.String(), err
 }
 
 // resolveWorkDir 解析工作目录——显式 dir 走受控根寻址；空 = 首个含 go.mod 的可写根。

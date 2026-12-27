@@ -76,7 +76,7 @@ type BrickOptions struct {
 	LLMStream bricks.LLMStreamRuntime
 	// Py py 执行服务（py-* 三件的执行面；nil = 报 PY_NO_SERVICE）
 	Py *bricks.PyService
-	// Go go 工具链执行面（go-* 四件的执行面；nil = 报 GO_NO_SERVICE）
+	// Go go 工具链执行面（go-* 十件的执行面；nil = 报 GO_NO_SERVICE）
 	Go *bricks.GoService
 	// Mau Mau 工具链执行面（mau-* 四件的执行面；nil = 报 MAU_NO_SERVICE）
 	Mau *bricks.MauService
@@ -86,7 +86,7 @@ type BrickOptions struct {
 	Werewolf bricks.WerewolfService
 }
 
-// BuildBrickSet 构造积木表——113 件积木 = 工具 99（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 4 / mau 4 / temp 2 / host 3 / probe 3 / group 9 / sh 1 / werewolf 4）+ 公共十四积木。
+// BuildBrickSet 构造积木表——119 件积木 = 工具 105（text 7 / file 9 / ps 1 / git 6 / http 3 / web 4 / browser 6 / vision 2 / ts 5 / proc 4 / config 2 / cs 1 / db 8 / llm 8 / py 3 / go 10 / mau 4 / temp 2 / host 3 / probe 3 / group 9 / sh 1 / werewolf 4）+ 公共十四积木。
 //
 // 工具积木名与语料一致（text.read / file.tree / ps.exec …），参数是语料求值后的字符串切片：
 // 单动作积木取 args[0]（整包工具参数 JSON）；公共积木按各自签名取参。
@@ -396,7 +396,7 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		"py.service": func(args []string) (string, bool) {
 			return bricks.PyServiceControl(opts.Py, argAt(args, 0))
 		},
-		// ── GO（GoCat 四条认领线——go 工具链：build / test / vet / fmt；进程与限幅归服务层）──
+		// ── GO（GoCat 十条认领线——go 工具链判定面 build / test / vet / fmt + 读写面 info / list / read / findRef / patch / check）──
 		"go.build": func(args []string) (string, bool) {
 			return bricks.GoBuild(opts.Go, argAt(args, 0))
 		},
@@ -408,6 +408,24 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		},
 		"go.fmt": func(args []string) (string, bool) {
 			return bricks.GoFmt(opts.Go, argAt(args, 0))
+		},
+		"go.info": func(args []string) (string, bool) {
+			return bricks.GoInfo(opts.Go, argAt(args, 0))
+		},
+		"go.list": func(args []string) (string, bool) {
+			return bricks.GoList(opts.Go, argAt(args, 0))
+		},
+		"go.read": func(args []string) (string, bool) {
+			return bricks.GoRead(opts.Go, argAt(args, 0))
+		},
+		"go.findRef": func(args []string) (string, bool) {
+			return bricks.GoFindRef(opts.Go, argAt(args, 0))
+		},
+		"go.patch": func(args []string) (string, bool) {
+			return bricks.GoPatch(opts.Go, argAt(args, 0))
+		},
+		"go.check": func(args []string) (string, bool) {
+			return bricks.GoCheck(opts.Go, argAt(args, 0))
 		},
 		// ── MAU（MauCat 四条认领线——verify 走原生 front / gen·proj 经 cs 桥 / setup 起 SetUp.exe）──
 		"mau.verify": func(args []string) (string, bool) {
