@@ -953,7 +953,7 @@ function cfgSegLabel(seg) {
 }
 function renderConfig(items) {
     configTableBody.textContent = '';
-    // schema hidden=true 项不展示（已打包进运行模式的 llm.reasoning_effort / mount.level）——
+    // schema hidden=true 项不展示（已打包进运行模式的 mount.level 等）——
     // 读面仍返回、写面仍可写，只是不再当设置项展示
     var visibleItems = [];
     for (var iH = 0; iH < items.length; iH++) {

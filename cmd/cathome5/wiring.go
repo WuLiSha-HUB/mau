@@ -219,7 +219,11 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	// 入站自报身份——自家 apis（回环 + 18100）请求附加头数据源；挂载项按 cat.cfg 初值
 	client.SelfTag = sess.SelfTag
 	sess.SetClientID("cat-home5/" + version)
-	sess.SetSelfTagMount(cfg.ProjectMount, admin.MountModeText(cfg.ProjectMount, config.ResolveMountLevel(cfg)), admin.BuildJobList(cfg.InjectList))
+	mountLevel := config.ResolveMountLevel(cfg)
+	if mode, ok := admin.ResolveActiveMode(sess, modeStore); ok {
+		mountLevel = config.ResolveMountLevelForMode(cfg, &mode)
+	}
+	sess.SetSelfTagMount(cfg.ProjectMount, admin.MountModeText(cfg.ProjectMount, mountLevel), admin.BuildJobList(cfg.InjectList))
 
 	// 授权面——特权 + 注册表 + 当前名单（与 C# IsToolAllowed 同序）；
 	// 工具包模式 = 只放行包内名 + 包工具具名回执（只有 schema，没有执行面）

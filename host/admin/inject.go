@@ -249,18 +249,27 @@ func (d *Deps) handleInjectPreviewGet(w http.ResponseWriter, r *http.Request) {
 	var current []string
 	var cfg *config.CatCfg
 	oldMount := ""
-	// 无 cat（或该猫无 cat.cfg）→ 全局回落档位优先，否则硬默认专家（读面单点，禁第二份推导）
-	curLevel := config.ResolveMountLevel(nil)
 	if catKey != "" {
 		if loaded, err := config.LoadCatCfg(d.catCfgPath(catKey)); err == nil && loaded != nil {
 			cfg = loaded
 			current = cfg.InjectList
 			oldMount = cfg.ProjectMount
-			curLevel = config.ResolveMountLevel(cfg)
 		}
 	}
+	// 生效运行模式（会话级选定 → 本猫独立选定 → 备用角色 → 默认）——与 api-role / 请求面同源；
+	// 预览与真实注入面对齐（不再 cfg-only 只看 cat.cfg 的默认模式）。
+	var activeMode *config.LlmModeConfig
+	if mode, ok := ResolveActiveMode(d.sessionFor(catKey), d.LlmModeStore); ok {
+		activeMode = &mode
+	}
+	// 无 cat（或该猫无 cat.cfg）/ 无模式池 → 既有单点回落（读面单点，禁第二份推导）
+	curLevel := config.ResolveMountLevelForMode(cfg, activeMode)
 	// 基础挂载（前文方案）——生效模式指定了方案时，基础段 = 该方案启用集（替换猫自身前文基础段）
-	if baseMountId := config.ResolveBaseMountId(cfg); baseMountId != "" {
+	baseMountId := config.ResolveBaseMountIdForMode(activeMode)
+	if activeMode == nil {
+		baseMountId = config.ResolveBaseMountId(cfg)
+	}
+	if baseMountId != "" {
 		if p, ok := config.FindInjectProfile(d.DataRoot, baseMountId); ok {
 			current = config.EnabledProfileInject(p)
 		}
@@ -279,7 +288,7 @@ func (d *Deps) handleInjectPreviewGet(w http.ResponseWriter, r *http.Request) {
 		// 0 = 无：不携带（L3挂载四档之一——预览按给定档位，不再把 0 当「清除显式」）
 		useLevel = level
 	}
-	useProjectMount := config.ResolveProjectMount(cfg)
+	useProjectMount := config.ResolveProjectMountForMode(cfg, activeMode)
 	next := d.buildInjectListWithMount(current, project, oldMount, useLevel, useProjectMount, d.mountOffFor(project))
 	writeJSON(w, injectPreviewResponse{OK: true, InjectList: compactListJSON(next), Expert: useLevel >= config.MountLevelExpert, Mount: project, Level: useLevel})
 }

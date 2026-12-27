@@ -44,7 +44,8 @@ func (d *Deps) TryAutoMountOnMessage(content string) bool {
 	}
 	msgCount := d.sessionMessageCount()
 	// rebuild=false——重建由本方法在下方按前文条数决定（带消息重建与先重建再投消息有竞态）
-	resp, next := d.applyInjectProjectDefault(name, config.ResolveMountLevel(cfg), false, false)
+	// levelSet=false → 档位按生效运行模式走（applyMountLevel 内部用 ResolveActiveMode，非 cfg-only）
+	resp, next := d.applyInjectProjectDefault(name, 0, false, false)
 	if next == nil {
 		d.logInject(2, "消息自动挂载失败：cat=majordomo project="+name+" · "+receiptText(resp))
 		return false

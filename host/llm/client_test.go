@@ -286,7 +286,7 @@ func TestClient_RunModeOverridesEndpointModelEffort(t *testing.T) {
 		Pool: NewPoolFromStore(store),
 		Settings: func(key string) string {
 			if key == "llm.reasoning_effort" {
-				return "high"
+				return "max" // 已退役：即使在配置里存在也应被忽略
 			}
 			return ""
 		},
@@ -296,7 +296,7 @@ func TestClient_RunModeOverridesEndpointModelEffort(t *testing.T) {
 		client.Stream(context.Background(), []session.Message{{Role: session.RoleUser, Content: "hi"}}, nil, "cat", func(Event) {})
 	}
 
-	// 无模式——默认端点 + 端点默认模型 + 设置思考
+	// 无模式——默认端点 + 端点默认模型 + 默认思考 high（全局 llm.reasoning_effort 已退役：max 被忽略）
 	runOnce()
 	if gotPath != "/default/v1/chat/completions" || !strings.Contains(gotBody, `"model":"m-default"`) || !strings.Contains(gotBody, `"reasoning_effort":"high"`) {
 		t.Fatalf("无模式回落不符：path=%s body=%s", gotPath, gotBody)

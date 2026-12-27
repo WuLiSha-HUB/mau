@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -550,20 +549,9 @@ func (d *Deps) allLibs() ([]libItem, bool) {
 	return out, true
 }
 
-// defaultReasoningEffort 全局思考强度——llm.reasoning_effort → env → 默认 high。
+// defaultReasoningEffort 全局思考强度——llm.reasoning_effort 已退役：固定回落 high
+// （思考强度全部走运行模式；本函数只为旧读面兼容保留字段值）。
 func (d *Deps) defaultReasoningEffort() string {
-	value := ""
-	if d.Store != nil {
-		value = d.Store.Resolve(d.Schema, "llm.reasoning_effort").Value
-	}
-	if normalized := config.NormalizeReasoningEffort(value); normalized != "" {
-		return normalized
-	}
-	if env := os.Getenv("MAU_LLM_REASONING_EFFORT"); env != "" {
-		if normalized := config.NormalizeReasoningEffort(env); normalized != "" {
-			return normalized
-		}
-	}
 	return "high"
 }
 

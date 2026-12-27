@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"cathome5/host/config"
+	"cathome5/host/session"
 )
 
 // TestInjectProfilesHandlers 前文方案池三端点——GET 首项 Mau默认；POST 新建 / 更新 / 重名拒；
@@ -217,5 +218,101 @@ func TestInjectPreviewBaseMount(t *testing.T) {
 	}
 	if !contains(decodeListJSON(t, payload.InjectList), "ccbp:L3/Demo") {
 		t.Fatalf("level=2 应挂 L3 主目录：%v", payload.InjectList)
+	}
+}
+
+// TestInjectPreviewAndCatConfigFollowActiveMode 预览 / cat-config 读面按生效运行模式解析
+// （会话级选定 → 本猫独立 → 备用角色 → 默认）——不再 cfg-only 只读默认模式。
+func TestInjectPreviewAndCatConfigFollowActiveMode(t *testing.T) {
+	deps, root := newTestDeps(t)
+	seedFullProject(t, root, "Demo")
+	if err := config.SaveCustomInjectProfiles(root, []config.InjectProfile{
+		{ID: "p-backup", Name: "备用方案", InjectList: []string{"ccbp:NEWBASE.md"}},
+	}); err != nil {
+		t.Fatalf("写方案池失败：%v", err)
+	}
+	store := config.LoadLlmModeStore(filepath.Join(root, "config", "llm-modes.json"))
+	def := config.LlmModeConfig{
+		SchemaVersion: 1,
+		ModeID:        "11111111-aaaa-bbbb-cccc-dddddddddddd",
+		EndpointName:  "主站",
+		Model:         "m1",
+		Thinking:      "high",
+		MountLevel:    config.MountLevelExpert,
+		ProjectMount:  config.ProjectMountFull,
+	}
+	bak := config.LlmModeConfig{
+		SchemaVersion: 1,
+		ModeID:        "22222222-aaaa-bbbb-cccc-dddddddddddd",
+		EndpointName:  "主站",
+		Model:         "m2",
+		Thinking:      "low",
+		MountLevel:    config.MountLevelNormal,
+		BaseMountId:   "p-backup",
+		ProjectMount:  config.ProjectMountProject,
+	}
+	if err := store.Save(def); err != nil {
+		t.Fatalf("保存默认模式失败：%v", err)
+	}
+	if err := store.Save(bak); err != nil {
+		t.Fatalf("保存备用模式失败：%v", err)
+	}
+	if !store.SetBackup(bak.ModeID) {
+		t.Fatal("设备用模式失败")
+	}
+	deps.LlmModeStore = store
+	deps.Session = session.NewSession("majordomo", session.NewContext(), nil, nil)
+	deps.Session.SetAPIRole(&testAPIRole{backup: true})
+
+	rec := do(t, deps, http.MethodGet, "/api/v1/inject/preview?cat=majordomo&project=Demo", "")
+	var preview injectPreviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("预览解析失败：%v (%s)", err, rec.Body.String())
+	}
+	if preview.Level != config.MountLevelNormal {
+		t.Fatalf("备用角色激活 → 预览 level 应取备用模式 1，实际 %d", preview.Level)
+	}
+	list := decodeListJSON(t, preview.InjectList)
+	if !contains(list, "ccbp:NEWBASE.md") {
+		t.Fatalf("备用模式基础挂载方案应替换基础段：%v", list)
+	}
+	if !contains(list, "ccbp:Project/Demo/project.md") {
+		t.Fatalf("备用模式 projectMount=project 应带 Project 档案四件：%v", list)
+	}
+	if contains(list, "ccbp:L2/Job/Demo/exp.md") {
+		t.Fatalf("备用模式 projectMount=project 不应带 L2/Job 三件：%v", list)
+	}
+	if !contains(list, "ccbp:L3/Demo/readme.md") {
+		t.Fatalf("备用模式 mountLevel=1 应带 L3 readme：%v", list)
+	}
+
+	var cfgPayload struct {
+		ProjectMountLevel int `json:"projectMountLevel"`
+	}
+	rec = do(t, deps, http.MethodGet, "/api/v1/cat-config?cat=majordomo", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &cfgPayload); err != nil {
+		t.Fatalf("cat-config 解析失败：%v", err)
+	}
+	if cfgPayload.ProjectMountLevel != config.MountLevelNormal {
+		t.Fatalf("cat-config projectMountLevel 应取生效模式 1，实际 %d", cfgPayload.ProjectMountLevel)
+	}
+
+	// 会话级选定默认模式 → 优先于备用角色：预览切回 专家 / 完整 / 无基础方案
+	deps.Session.SetRunModeOverride(def.ModeID)
+	rec = do(t, deps, http.MethodGet, "/api/v1/inject/preview?cat=majordomo&project=Demo", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("预览解析失败：%v", err)
+	}
+	if preview.Level != config.MountLevelExpert {
+		t.Fatalf("会话级选定默认模式 → 预览 level 应为 2，实际 %d", preview.Level)
+	}
+	list = decodeListJSON(t, preview.InjectList)
+	if contains(list, "ccbp:NEWBASE.md") {
+		t.Fatalf("会话级默认模式无基础方案——不应残留备用方案：%v", list)
+	}
+	for _, want := range []string{"ccbp:L3/Demo", "ccbp:L2/Job/Demo/exp.md", "ccbp:Project/Demo/project.md"} {
+		if !contains(list, want) {
+			t.Fatalf("会话级默认模式完整档缺 %s：%v", want, list)
+		}
 	}
 }

@@ -1,6 +1,11 @@
 package admin
 
-import "cathome5/host/session"
+import (
+	"strconv"
+	"strings"
+
+	"cathome5/host/session"
+)
 
 // 空会话自动新会话（2026-12-26）——配置改动写面成功后，若目标猫会话完全是空会话
 // （用户没有发言 + 会话没有在调用），直接按一次新会话让修改立即切进注入面；
@@ -38,8 +43,74 @@ func (d *Deps) AutoNewSessionIfEmpty(catID string, sess *session.Session) bool {
 	return true
 }
 
-// AutoNewSessionEmptyCats 全猫空会话自动新会话——共享配置池（运行模式 / 前文方案）改动后调用：
-// 遍历全部猫会话，空会话（用户没有发言 + 空闲）立刻按一次新会话；返回重建只数。
+// activeModeSignature 生效运行模式快照签名（空串 = 无运行模式）——判定一次共享模式池改动是否真的影响该猫。
+func (d *Deps) activeModeSignature(sess *session.Session) string {
+	if d == nil || d.LlmModeStore == nil {
+		return ""
+	}
+	mode, ok := ResolveActiveMode(sess, d.LlmModeStore)
+	if !ok {
+		return ""
+	}
+	return strings.Join([]string{
+		mode.ModeID, mode.EndpointName, mode.Model, mode.Thinking,
+		strconv.Itoa(mode.MountLevel), mode.BaseMountId, mode.ProjectMount,
+	}, "\x00")
+}
+
+// SnapshotActiveModes 共享模式池改动前拍全猫生效运行模式签名——改后用差异过滤受影响猫。
+func (d *Deps) SnapshotActiveModes() map[string]string {
+	out := map[string]string{}
+	if d == nil || d.CatSessions == nil {
+		return out
+	}
+	for _, ref := range d.CatSessions() {
+		out[ref.ID] = d.activeModeSignature(ref.Session)
+	}
+	return out
+}
+
+// AutoNewSessionEmptyCatsChanged 模式池改动后——只对「生效运行模式快照变化」的空会话猫重建；
+// 未受影响的猫（用别的模式 / 会话级选定未落在此模式）保持不动。
+func (d *Deps) AutoNewSessionEmptyCatsChanged(before map[string]string) int {
+	if d == nil || d.CatSessions == nil {
+		return 0
+	}
+	count := 0
+	for _, ref := range d.CatSessions() {
+		prev, exists := before[ref.ID]
+		if !exists {
+			continue
+		}
+		if d.activeModeSignature(ref.Session) == prev {
+			continue
+		}
+		if d.AutoNewSessionIfEmpty(ref.ID, ref.Session) {
+			count++
+		}
+	}
+	return count
+}
+
+// AutoNewSessionEmptyCatsForProfile 前文方案保存 / 删除后——只对「生效模式基础挂载引用该方案」的空会话猫重建。
+func (d *Deps) AutoNewSessionEmptyCatsForProfile(profileID string) int {
+	if d == nil || d.CatSessions == nil || d.LlmModeStore == nil || profileID == "" {
+		return 0
+	}
+	count := 0
+	for _, ref := range d.CatSessions() {
+		mode, ok := ResolveActiveMode(ref.Session, d.LlmModeStore)
+		if !ok || strings.TrimSpace(mode.BaseMountId) != profileID {
+			continue
+		}
+		if d.AutoNewSessionIfEmpty(ref.ID, ref.Session) {
+			count++
+		}
+	}
+	return count
+}
+
+// AutoNewSessionEmptyCats 全猫空会话自动新会话——不看影响面的全量入口（保留；共享池写面优先用上面两个过滤版）。
 func (d *Deps) AutoNewSessionEmptyCats() int {
 	if d == nil || d.CatSessions == nil {
 		return 0

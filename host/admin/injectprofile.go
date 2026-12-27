@@ -92,7 +92,7 @@ func (d *Deps) handleInjectProfilesPost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	d.log(1, "前文方案已保存："+name+"（"+id+"）")
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsForProfile(id)
 	writeJSON(w, injectProfileWriteResponse{OK: true, ID: id})
 }
 
@@ -133,6 +133,6 @@ func (d *Deps) handleInjectProfilesDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	d.log(1, "前文方案已删除："+id)
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsForProfile(id)
 	writeJSON(w, okResponse{OK: true})
 }

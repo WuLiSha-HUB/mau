@@ -128,8 +128,6 @@ func EnvName(key string) string {
 	switch key {
 	case "llm.thinking":
 		return "MAU_LLM_THINKING"
-	case "llm.reasoning_effort":
-		return "MAU_LLM_REASONING_EFFORT"
 	case "llm.max_tokens":
 		return "MAU_LLM_MAX_TOKENS"
 	}

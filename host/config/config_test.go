@@ -257,7 +257,7 @@ func TestConfigEffectiveThreeLayers(t *testing.T) {
 	schemaPath := filepath.Join(dir, "schema.json")
 	body := `{"items":[
 		{"key":"llm.max_tokens","file":"llm.cfg","default":"131072","sensitive":false,"writable":true,"type":"int","min":"1","max":"131072","desc":"上限"},
-		{"key":"llm.reasoning_effort","file":"llm.cfg","default":"high","sensitive":false,"writable":true,"type":"string","desc":"强度"},
+		{"key":"llm.thinking","file":"llm.cfg","default":"enabled","sensitive":false,"writable":false,"type":"string","desc":"思考模式"},
 		{"key":"ui.font_scale","file":"ui.cfg","default":"100","sensitive":false,"writable":true,"type":"int","min":"50","max":"300","desc":"字号"}
 	]}`
 	if err := os.WriteFile(schemaPath, []byte(body), 0o644); err != nil {
@@ -267,7 +267,7 @@ func TestConfigEffectiveThreeLayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("MAU_LLM_REASONING_EFFORT", "max")
+	t.Setenv("MAU_LLM_THINKING", "disabled")
 	entries := store.BuildAll(schema)
 	if len(entries) != 3 {
 		t.Fatalf("条目 = %d，期望 3（无未声明键）", len(entries))
@@ -279,7 +279,7 @@ func TestConfigEffectiveThreeLayers(t *testing.T) {
 	if e := byKey["llm.max_tokens"]; e.Source != "file" || e.Value != "4096" {
 		t.Fatalf("file 层 = %+v", e)
 	}
-	if e := byKey["llm.reasoning_effort"]; e.Source != "env" || e.Value != "max" {
+	if e := byKey["llm.thinking"]; e.Source != "env" || e.Value != "disabled" {
 		t.Fatalf("env 层 = %+v", e)
 	}
 	if e := byKey["ui.font_scale"]; e.Source != "file" || e.Value != "120" {

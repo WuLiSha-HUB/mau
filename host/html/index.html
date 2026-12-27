@@ -404,14 +404,14 @@
                 <div id="archivebar" class="arc-head">
                     <div class="arc-title-wrap"><span class="arc-title">会话归档</span><span class="arc-sub">后台 30 秒快照（有变化才写）· 完整请求体 + 上游身份 + 本地件 · fork＝新临时猫，上游身份保持原会话</span></div>
                     <span style="flex:1"></span>
-                    <span class="arc-vs-label">查看方式</span><select id="archiveViewMode" class="arc-select" title="查看方式（只影响显示，不改原始文件）"><option value="overview">概览</option><option value="messages">消息序列</option><option value="body">请求体</option><option value="view">视图</option><option value="raw">原始 JSON</option></select><button id="archiveRefresh" class="arc-btn">刷新</button>
+                    <span class="arc-vs-label">查看方式</span><select id="archiveViewMode" class="arc-select" title="查看方式（只影响显示，不改原始文件）"><option value="overview">概览</option><option value="messages">消息序列</option><option value="simple">消息序列(简易)</option><option value="calls">消息序列(调用)</option><option value="body">请求体</option><option value="view">视图</option><option value="raw">原始 JSON</option></select><button id="archiveRefresh" class="arc-btn">刷新</button>
                 </div>
                 <div id="archiveMsg" class="arc-msg"></div>
                 <div class="arc-main">
                     <div class="arc-list-pane">
                         <div class="arc-list-scroll">
                             <table class="box-table" id="archiveTable">
-                        <thead><tr><th>快照时刻</th><th>猫 / 显示名</th><th>会话 ID</th><th class="arc-col-num">消息</th><th class="arc-col-num">工具</th><th class="arc-col-num">大小</th><th>操作</th></tr></thead>
+                        <thead><tr><th>快照时刻</th><th>猫 / 显示名 / 会话 ID</th><th class="arc-col-num">消息</th><th class="arc-col-num">大小</th><th>操作</th></tr></thead>
                         <tbody id="archiveBody"></tbody>
                     </table>
                                             </div>
@@ -422,6 +422,7 @@
                             <span id="archiveDetailMeta" class="arc-detail-meta">点击左侧「查看」打开一份快照</span>
                             <span class="arc-detail-gap"></span>
                             <button id="archiveCopyRaw" class="btn-mini tight" disabled>复制原文</button>
+                            <button id="archiveForkRaw" class="btn-mini tight" disabled title="从当前快照 fork 一只新猫（上游身份保持原会话）">还原会话(fork)</button>
                         </div>
                         <div id="archiveDetail" class="arc-detail"></div>
                     </div>
@@ -477,7 +478,7 @@
                 <span id="catCfgThemeSwatch" style="width:18px;height:18px;border-radius:50%;border:1px solid var(--ch-line);background:#ffffff;flex-shrink:0"></span>
                 <select id="catCfgTheme" style="flex:1;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag)"></select>
             </div>
-            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">思考强度（reasoningEffort——空=跟随全局；low/high/max）</label>
+            <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">思考强度（reasoningEffort——本猫覆盖，运行模式优先；空=默认 high；low/high/max）</label>
             <select id="catCfgEffort" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px"></select>
             <label style="font-size:var(--ch-fs-tag);color:var(--ch-fg-weak);margin-top:10px;display:block">Type 标签（type——猫卡按标签分区排布；空=默认组；同文本自动同组）</label>
             <input id="catCfgType" placeholder="如 开发 / 助手 / 实验（留空归默认组）" style="width:100%;background:var(--ch-bg-panel);border:1px solid var(--ch-line);color:var(--ch-fg);padding:6px 8px;font-family:inherit;font-size:var(--ch-fs-tag);margin-top:3px">

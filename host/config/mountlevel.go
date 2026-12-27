@@ -8,7 +8,6 @@ import (
 
 // 全局默认挂载档位（mount.level）的进程内投影——「立即生效」语义的落点。
 //
-// 与 llm.reasoning_effort 平行：那是思考强度的全局回落（每猫 reasoningEffort 为空时用），
 // 本项是挂载档位的全局回落（每猫 projectMountLevel 未设置时用）。
 //
 // 0 = 未配置（回落每猫 projectMountExpert 兼容位 / 硬默认专家）；1/2/3 = 普通/专家/精通。

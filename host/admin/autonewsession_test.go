@@ -3,6 +3,7 @@ package admin
 import (
 	"testing"
 
+	"cathome5/host/config"
 	"cathome5/host/session"
 )
 
@@ -82,5 +83,78 @@ func TestAutoNewSessionEmptyCats(t *testing.T) {
 	empty := &Deps{}
 	if n := empty.AutoNewSessionEmptyCats(); n != 0 {
 		t.Fatalf("无 CatSessions 应返回 0：%d", n)
+	}
+}
+
+// TestAutoNewSessionEmptyCatsFiltered 模式池 / 前文方案改动按受影响猫过滤——
+// 只重建「生效运行模式快照变化」或「生效模式基础挂载引用该方案」的空会话猫。
+func TestAutoNewSessionEmptyCatsFiltered(t *testing.T) {
+	store, defaultID, backupID := newChatFaceModeStore(t)
+	otherID := "33333333-aaaa-bbbb-cccc-dddddddddddd"
+	if err := store.Save(config.LlmModeConfig{
+		SchemaVersion: 1, ModeID: otherID, EndpointName: "主站", Model: "m-other", Thinking: "high",
+	}); err != nil {
+		t.Fatalf("保存第三模式失败：%v", err)
+	}
+	deps := &Deps{LlmModeStore: store}
+	dispatched := []string{}
+	deps.DispatchForCat = func(catID, command string) bool {
+		dispatched = append(dispatched, catID+":"+command)
+		return true
+	}
+	c1 := newEmptyTestSession("c1") // 跟随默认模式
+	c1.SetAPIRole(&testAPIRole{})
+	c2 := newEmptyTestSession("c2") // 备用角色 → 备用模式
+	c2.SetAPIRole(&testAPIRole{backup: true})
+	c3 := newEmptyTestSession("c3") // 本猫独立选定第三模式 → 不受默认 / 备用改动影响
+	c3.SetCatRunModeAdjust(otherID, "", "")
+	nonEmpty := newEmptyTestSession("c4")
+	nonEmpty.Context.AddUserMessage("在聊")
+	nonEmpty.SetAPIRole(&testAPIRole{})
+	deps.CatSessions = func() []CatSessionRef {
+		return []CatSessionRef{
+			{ID: "c1", Session: c1},
+			{ID: "c2", Session: c2},
+			{ID: "c3", Session: c3},
+			{ID: "c4", Session: nonEmpty},
+		}
+	}
+
+	before := deps.SnapshotActiveModes()
+	cfg, ok := store.TryGet(defaultID)
+	if !ok {
+		t.Fatal("默认模式缺失")
+	}
+	cfg.Model = "m-changed"
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("保存默认模式失败：%v", err)
+	}
+	if n := deps.AutoNewSessionEmptyCatsChanged(before); n != 1 {
+		t.Fatalf("默认模式改动应只重建跟随默认的 c1，实际 %d（%v）", n, dispatched)
+	}
+	if len(dispatched) != 1 || dispatched[0] != "c1:session.new" {
+		t.Fatalf("投递面应仅 c1：%v", dispatched)
+	}
+
+	// 前文方案改动：备用模式 baseMountId=p-1 → 只影响备用角色猫 c2
+	backupCfg, ok := store.TryGet(backupID)
+	if !ok {
+		t.Fatal("备用模式缺失")
+	}
+	backupCfg.BaseMountId = "p-1"
+	if err := store.Save(backupCfg); err != nil {
+		t.Fatalf("保存备用模式失败：%v", err)
+	}
+	if n := deps.AutoNewSessionEmptyCatsForProfile("p-1"); n != 1 {
+		t.Fatalf("应只重建引用该方案的备用猫 c2，实际 %d（%v）", n, dispatched)
+	}
+	if len(dispatched) != 2 || dispatched[1] != "c2:session.new" {
+		t.Fatalf("投递面应追加 c2：%v", dispatched)
+	}
+	if n := deps.AutoNewSessionEmptyCatsForProfile("p-other"); n != 0 {
+		t.Fatalf("未被引用的方案不应触发重建，实际 %d", n)
+	}
+	if len(dispatched) != 2 {
+		t.Fatalf("未被引用方案不应投递：%v", dispatched)
 	}
 }

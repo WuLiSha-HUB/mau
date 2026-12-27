@@ -116,13 +116,13 @@ function renderAppearanceOptions(options, current) {
     }
 }
 
-// A234 思考强度下拉——首项「跟随全局」= 零值语义（空 → 后端回落全局 llm.reasoning_effort）
+// A234 思考强度下拉——首项空 = 未覆盖（运行模式优先；无模式时回落 high——全局 llm.reasoning_effort 已退役）
 function renderEffortOptions(current, globalValue) {
     var sel = document.getElementById('catCfgEffort');
     sel.textContent = '';
     var def = document.createElement('option');
     def.value = '';
-    def.textContent = '（默认 · 跟随全局 → ' + (globalValue || 'high') + '）';
+    def.textContent = '（默认 · ' + (globalValue || 'high') + '）';
     if (!current || current.length === 0) { def.selected = true; }
     sel.appendChild(def);
     var values = ['low', 'high', 'max'];

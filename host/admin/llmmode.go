@@ -84,12 +84,8 @@ func (d *Deps) EnsureDefaultMode() bool {
 			model = cfg.DefaultModel
 		}
 	}
+	// 思考强度由运行模式自身承载（全局 llm.reasoning_effort 已退役）——默认模式 seed 固定 high。
 	effort := "high"
-	if d.Store != nil {
-		if normalized := config.NormalizeReasoningEffort(d.Store.Resolve(d.Schema, "llm.reasoning_effort").Value); normalized != "" {
-			effort = normalized
-		}
-	}
 	if !d.LlmModeStore.EnsureSeed(endpointName, model, effort) {
 		return false
 	}
@@ -240,12 +236,13 @@ func (d *Deps) handleLlmModesEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg.ModeID = parsed
+	before := d.SnapshotActiveModes()
 	if err := d.LlmModeStore.Save(cfg); err != nil {
 		writeErr(w, err.Error())
 		return
 	}
 	d.log(1, "运行模式已更新："+cfg.Label()+"（"+parsed+"）")
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsChanged(before)
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -265,12 +262,13 @@ func (d *Deps) handleLlmModesDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "模式池未绑定")
 		return
 	}
+	before := d.SnapshotActiveModes()
 	if !d.LlmModeStore.Delete(parsed) {
 		writeErr(w, "模式不存在")
 		return
 	}
 	d.log(1, "运行模式已删除："+parsed)
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsChanged(before)
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -290,12 +288,13 @@ func (d *Deps) handleLlmModesDefault(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "模式池未绑定")
 		return
 	}
+	before := d.SnapshotActiveModes()
 	if !d.LlmModeStore.SetDefault(parsed) {
 		writeErr(w, "模式不存在")
 		return
 	}
 	d.log(1, "运行模式已设为默认："+parsed)
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsChanged(before)
 	writeJSON(w, okResponse{OK: true})
 }
 
@@ -319,6 +318,7 @@ func (d *Deps) handleLlmModesBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "模式池未绑定")
 		return
 	}
+	before := d.SnapshotActiveModes()
 	if !d.LlmModeStore.SetBackup(parsed) {
 		writeErr(w, "模式不存在或已是默认模式（默认与备用互斥）")
 		return
@@ -328,6 +328,6 @@ func (d *Deps) handleLlmModesBackup(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.log(1, "运行模式已设为备用："+parsed)
 	}
-	d.AutoNewSessionEmptyCats()
+	d.AutoNewSessionEmptyCatsChanged(before)
 	writeJSON(w, okResponse{OK: true})
 }

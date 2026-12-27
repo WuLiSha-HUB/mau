@@ -14,7 +14,7 @@ import (
 // default / sensitive / writable 必有，type / min / max / values / empty_desc 可选。
 // min / max 在模板里是字符串形态，保持原样（前端按字符串渲染）。
 type SchemaItem struct {
-	// Key 配置键（带文件前缀段，如 llm.reasoning_effort）
+	// Key 配置键（带文件前缀段，如 llm.thinking）
 	Key string `json:"key"`
 	// File 文件归属（如 llm.cfg）
 	File string `json:"file"`

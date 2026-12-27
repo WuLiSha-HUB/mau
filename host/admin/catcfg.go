@@ -154,6 +154,10 @@ func (d *Deps) handleCatConfigGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "cat.cfg 不存在: "+catKey)
 		return
 	}
+	var activeMode *config.LlmModeConfig
+	if mode, ok := ResolveActiveMode(d.sessionFor(catKey), d.LlmModeStore); ok {
+		activeMode = &mode
+	}
 	libs, libsAvailable := d.allLibs()
 	appearancePool := config.LoadAppearancePool(d.appearancePoolPath())
 	writeJSON(w, catConfigResponse{
@@ -167,7 +171,7 @@ func (d *Deps) handleCatConfigGet(w http.ResponseWriter, r *http.Request) {
 		InjectList:             cfg.InjectList,
 		ProjectMount:           cfg.ProjectMount,
 		ProjectMountExpert:     cfg.ProjectMountExpert,
-		ProjectMountLevel:      config.ResolveMountLevel(cfg),
+		ProjectMountLevel:      config.ResolveMountLevelForMode(cfg, activeMode),
 		Packs:                  cfg.Packs,
 		DBLibs:                 cfg.DBLibs,
 		AllLibs:                libs,

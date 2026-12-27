@@ -278,7 +278,7 @@ function renderCatRow(cat) {
     tdApi.appendChild(apiSel);
     tr.appendChild(tdApi);
 
-    // [列3] 思考强度——下拉直改（首项「跟随全局」= 零值语义：空 → 后端回落全局 llm.reasoning_effort；本猫覆盖，实时生效）
+    // [列3] 思考强度——下拉直改（首项空 = 未覆盖：运行模式优先；无模式时回落默认 high；本猫覆盖，实时生效）
     var tdEffort = document.createElement('td');
     tdEffort.setAttribute('data-label', '思考强度');
     var effortSel = document.createElement('select');
@@ -288,7 +288,7 @@ function renderCatRow(cat) {
     for (var e = 0; e < effortValues.length; e++) {
         var effortOpt = document.createElement('option');
         effortOpt.value = effortValues[e];
-        effortOpt.textContent = (effortValues[e].length === 0) ? '（跟随全局）' : effortValues[e];
+        effortOpt.textContent = (effortValues[e].length === 0) ? '（默认）' : effortValues[e];
         effortSel.appendChild(effortOpt);
     }
     effortSel.value = cat.reasoningEffort || '';

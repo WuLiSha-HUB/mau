@@ -56,7 +56,7 @@ type Client struct {
 	APIConfigID string
 	// ModelOverride 会话级模型覆盖（空 = 跟随端点默认）
 	ModelOverride string
-	// ReasoningEffort 每猫思考强度覆盖（空 = 跟随全局）——写入口径同 APIConfigID
+	// ReasoningEffort 每猫思考强度覆盖（空 = 默认 high；运行模式优先）——写入口径同 APIConfigID
 	ReasoningEffort string
 	// Role 会话端点角色状态（自动故障转移窗口 + 手动对调；nil = 不启用——C# ChatSession._apiRole 同语义）
 	Role *EndpointRole
@@ -250,7 +250,8 @@ func (c *Client) thinkingEnabled() bool {
 	return strings.ToLower(strings.TrimSpace(value)) == "enabled"
 }
 
-// effectiveEffort 推理强度——运行模式 → 每猫覆盖优先（合法才用）→ 全局三层 → 默认 high。
+// effectiveEffort 推理强度——运行模式 → 每猫覆盖优先（合法才用）→ 默认 high。
+// 全局 llm.reasoning_effort 已退役（思考强度全部走运行模式），不再读设置 / 环境变量。
 func (c *Client) effectiveEffort() string {
 	if mode := c.runMode(); mode.Active {
 		if normalized := strings.ToLower(strings.TrimSpace(mode.Thinking)); normalized == "low" || normalized == "high" || normalized == "max" {
@@ -262,14 +263,6 @@ func (c *Client) effectiveEffort() string {
 		if normalized == "low" || normalized == "high" || normalized == "max" {
 			return normalized
 		}
-	}
-	value := c.setting("llm.reasoning_effort")
-	if value == "" {
-		value = strings.TrimSpace(os.Getenv("MAU_LLM_REASONING_EFFORT"))
-	}
-	normalized := strings.ToLower(strings.TrimSpace(value))
-	if normalized == "low" || normalized == "high" || normalized == "max" {
-		return normalized
 	}
 	return "high"
 }
