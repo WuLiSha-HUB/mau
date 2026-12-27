@@ -2,7 +2,7 @@
 // 约束：查看方式切换与详情渲染全部是纯前端只读展示，不改 sessions_ctx 下的任何原始文件。
 (function () {
   var VIEW_KEY = 'ch.archive.viewMode';
-  var VIEW_MODES = ['overview', 'messages', 'body', 'view', 'raw'];
+  var VIEW_MODES = ['overview', 'messages', 'simple', 'calls', 'body', 'view', 'raw'];
   var ROLE_NAMES = { 0: 'system', 1: 'user', 2: 'assistant', 3: 'tool' };
   var RELOAD_DEBOUNCE_MS = 500;
 
@@ -98,7 +98,7 @@
     body.textContent = '';
     if (!state.items.length) {
       var emptyRow = document.createElement('tr');
-      emptyRow.innerHTML = '<td colspan="7" class="arc-empty">暂无快照——后台每 30 秒扫描一次，会话有变化即落一份</td>';
+      emptyRow.innerHTML = '<td colspan="5" class="arc-empty">暂无快照——后台每 30 秒扫描一次，会话有变化即落一份</td>';
       body.appendChild(emptyRow);
       return;
     }
@@ -107,26 +107,29 @@
       var tr = document.createElement('tr');
       tr.className = 'arc-row' + (it.file === state.detailFile ? ' is-active' : '');
       tr.setAttribute('data-file', it.file);
+      tr.title = '点击整行查看该快照';
       tr.innerHTML =
         '<td class="arc-td-time">' + esc(fmtTime(it.savedAt)) + '</td>' +
         '<td class="arc-td-cat"><div class="arc-cat-name">' + esc(it.displayName || it.cat) + '</div>' +
-        '<div class="arc-cat-id">' + esc(it.cat) + '</div></td>' +
-        '<td class="arc-td-sid" title="' + esc(it.sessionId || '') + '"><span class="arc-mono">' + esc(shortId(it.sessionId)) + '</span></td>' +
+        '<div class="arc-cat-id">' + esc(it.cat) + ' · <span class="arc-mono arc-sid" title="会话 ID ' + esc(it.sessionId || '') + '">' + esc(shortId(it.sessionId)) + '</span></div></td>' +
         '<td class="arc-td-num">' + esc(String(it.messages)) + '</td>' +
-        '<td class="arc-td-num arc-td-muted">' + esc(String(it.tools)) + '</td>' +
         '<td class="arc-td-num arc-td-muted" title="' + esc(String(it.bytes)) + ' 字节">' + esc(fmtBytes(it.bytes)) + '</td>' +
         '<td class="arc-td-ops"></td>';
       var ops = tr.lastChild;
       var bView = document.createElement('button');
       bView.className = 'btn-mini info';
       bView.textContent = '查看';
-      bView.onclick = (function (file) { return function () { viewArchive(file); }; })(it.file);
+      bView.onclick = (function (file) { return function (ev) { if (ev) { ev.stopPropagation(); } viewArchive(file); }; })(it.file);
       var bFork = document.createElement('button');
       bFork.className = 'btn-mini';
       bFork.textContent = 'fork 还原';
-      bFork.onclick = (function (file) { return function () { forkArchive(file); }; })(it.file);
+      bFork.onclick = (function (file) { return function (ev) { if (ev) { ev.stopPropagation(); } forkArchive(file); }; })(it.file);
       ops.appendChild(bView);
       ops.appendChild(bFork);
+      // 整行点击（查看 / fork 按钮之外任何地方）→ 选中并查看该快照
+      tr.addEventListener('click', (function (file) {
+        return function () { viewArchive(file); };
+      })(it.file));
       body.appendChild(tr);
     }
   }
@@ -154,6 +157,7 @@
       var head = '共 ' + state.items.length + ' 份快照 · ' + fmtBytes(bytes);
       if (state.items.length) { head += ' · 最近 ' + fmtTime(state.items[0].savedAt); }
       if (opts && opts.fromEvent) { head = '新快照已更新 · ' + head; }
+      if (opts && opts.forkNote) { head = opts.forkNote + ' · ' + head; }
       msg(head, 'ok');
       if (opts && opts.fromEvent && opts.changedFile && state.detailFile && opts.changedFile === state.detailFile) {
         viewArchive(state.detailFile);
@@ -168,10 +172,12 @@
     var title = el('archiveDetailTitle');
     var meta = el('archiveDetailMeta');
     var copy = el('archiveCopyRaw');
+    var fork = el('archiveForkRaw');
     if (!d) {
       if (title) { title.textContent = '未选择快照'; }
-      if (meta) { meta.textContent = '点击左侧「查看」打开一份快照'; }
+      if (meta) { meta.textContent = '点击左侧快照行（或「查看」）打开一份快照'; }
       if (copy) { copy.disabled = true; }
+      if (fork) { fork.disabled = true; }
       return;
     }
     if (title) { title.textContent = (d.displayName || d.cat || '未命名') + ' · ' + state.detailFile; }
@@ -180,6 +186,7 @@
         ' · 落盘 ' + fmtTime(d.savedAt);
     }
     if (copy) { copy.disabled = false; }
+    if (fork) { fork.disabled = false; }
   }
 
   function countRoles(msgs) {
@@ -289,6 +296,168 @@
     return html;
   }
 
+  // ── 消息序列(简易)——只展示输入与回复（对齐会话页「只看回复」：user + 文本回复）──
+
+  function renderSimple(d) {
+    var msgs = d.messages || [];
+    var items = [];
+    for (var i = 0; i < msgs.length; i++) {
+      var m = msgs[i] || {};
+      var role = Number(m.Role);
+      if (role !== 1 && role !== 2) { continue; }
+      var text = m.Content || '';
+      if (!text.replace(/\s+/g, '')) { continue; }
+      items.push({ role: role, index: i + 1, text: text, at: m.CreatedAt, images: m.ImagesJSON });
+    }
+    var users = 0;
+    var replies = 0;
+    for (i = 0; i < items.length; i++) {
+      if (items[i].role === 1) { users++; } else { replies++; }
+    }
+    var html = '<div class="arc-sec-head">只看输入与回复（同会话页「只看回复」）· 输入 <b>' + users +
+      '</b> 条 · 回复 <b>' + replies + '</b> 条</div>';
+    if (!items.length) { return html + '<div class="arc-empty">（本快照没有输入 / 回复文本）</div>'; }
+    html += '<div class="arc-msgs">';
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      var rn = roleName(it.role);
+      var meta = [];
+      if (it.at) { meta.push('<span class="arc-mtime">' + esc(fmtTime(it.at)) + '</span>'); }
+      if (it.images) { meta.push(chip('含图', 'arc-chip-warn')); }
+      html += '<div class="arc-msg arc-role-' + esc(rn) + '">' +
+        '<div class="arc-msg-head"><span class="arc-role-badge">' + esc(rn) + '</span>' +
+        '<span class="arc-msg-idx">#' + it.index + '</span>' + meta.join('') + '</div>' +
+        textBlock(it.text) + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  // ── 消息序列(调用)——本回合（最近一次输入起）每次工具调用 = 一整块，列它更新了哪些内容 ──
+
+  function parseCallArgs(raw) {
+    try {
+      var o = JSON.parse(raw);
+      if (o && typeof o === 'object') { return o; }
+    } catch (e) {}
+    return null;
+  }
+
+  function argBrief(argsObj, raw) {
+    if (argsObj) {
+      var keys = ['path', 'file', 'dir', 'script', 'command', 'cmd', 'query', 'url', 'target', 'cat', 'pid', 'title', 'keyword', 'id', 'lib'];
+      for (var i = 0; i < keys.length; i++) {
+        var v = argsObj[keys[i]];
+        if (v != null && String(v) !== '') { return keys[i] + '=' + briefValue(v); }
+      }
+    }
+    var s = String(raw == null ? '' : raw);
+    return s.length > 120 ? s.slice(0, 120) + '…' : s;
+  }
+
+  function countLines(s) {
+    return s ? s.split(/\r?\n/).length : 0;
+  }
+
+  function roundStartIndex(msgs) {
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      if (Number((msgs[i] || {}).Role) === 1) { return i; }
+    }
+    return 0;
+  }
+
+  function collectCalls(msgs, from) {
+    var resultByID = {};
+    var i;
+    for (i = from; i < msgs.length; i++) {
+      var m = msgs[i] || {};
+      if (Number(m.Role) !== 3) { continue; }
+      if (m.ToolCallID) { resultByID[m.ToolCallID] = m; }
+    }
+    var calls = [];
+    for (i = from; i < msgs.length; i++) {
+      var a = msgs[i] || {};
+      if (Number(a.Role) !== 2) { continue; }
+      var raw = a.ToolCallsJSON || '';
+      if (!raw.replace(/\s+/g, '')) { continue; }
+      var arr = null;
+      try { arr = JSON.parse(raw); } catch (e) { arr = null; }
+      if (!arr || !arr.length) { continue; }
+      for (var k = 0; k < arr.length; k++) {
+        var c = arr[k] || {};
+        var fn = c.function || {};
+        var callID = c.id || '';
+        var paired = callID ? resultByID[callID] : null;
+        calls.push({
+          seq: calls.length + 1,
+          name: fn.name || '?',
+          args: fn.arguments == null ? '' : String(fn.arguments),
+          id: callID,
+          at: a.CreatedAt,
+          msgIndex: i + 1,
+          result: paired ? (paired.Content || '') : null
+        });
+      }
+    }
+    return calls;
+  }
+
+  function renderCalls(d) {
+    var msgs = d.messages || [];
+    var start = roundStartIndex(msgs);
+    var calls = collectCalls(msgs, start);
+    var allCalls = collectCalls(msgs, 0);
+    var names = {};
+    var resultChars = 0;
+    var i;
+    for (i = 0; i < calls.length; i++) {
+      names[calls[i].name] = (names[calls[i].name] || 0) + 1;
+      if (calls[i].result) { resultChars += calls[i].result.length; }
+    }
+    var nameKeys = Object.keys(names).sort(function (a, b) { return names[b] - names[a]; });
+    var chips = [];
+    for (i = 0; i < nameKeys.length && i < 14; i++) { chips.push(chip(nameKeys[i] + ' ' + names[nameKeys[i]])); }
+    var html = '<div class="arc-sec-head">本回合（最近一次输入起 #' + (start + 1) + '）· 消息 <b>' + (msgs.length - start) +
+      '</b> 条 · 调用 <b>' + calls.length + '</b> 次 · 工具 <b>' + nameKeys.length + '</b> 种 · 结果合计 <b>' +
+      fmtBytes(resultChars) + '</b> · 全快照 ' + allCalls.length + ' 次' + chips.join('') + '</div>';
+    var inputMsg = msgs[start] && Number(msgs[start].Role) === 1 ? msgs[start] : null;
+    if (inputMsg && (inputMsg.Content || '').replace(/\s+/g, '')) {
+      html += '<div class="arc-call-input"><span class="arc-part-label">本回合输入（#' + (start + 1) + '）</span>' +
+        textBlock(inputMsg.Content) + '</div>';
+    }
+    if (!calls.length) { return html + '<div class="arc-empty">本回合没有工具调用</div>'; }
+    html += '<div class="arc-calls">';
+    for (i = 0; i < calls.length; i++) {
+      var c = calls[i];
+      var argObj = parseCallArgs(c.args);
+      var brief = argBrief(argObj, c.args);
+      var rtext = c.result == null ? '' : c.result;
+      var upd;
+      if (c.result == null) {
+        upd = '尚无返回（调用已发、结果未落前文）';
+      } else if (!rtext) {
+        upd = '回执为空';
+      } else {
+        var first = rtext.split(/\r?\n/)[0] || '';
+        if (first.length > 160) { first = first.slice(0, 160) + '…'; }
+        upd = '更新前文：回执 ' + fmtBytes(rtext.length) + ' · ' + countLines(rtext) + ' 行 · 首行 ' + first;
+      }
+      html += '<div class="arc-call">' +
+        '<div class="arc-call-head"><span class="arc-call-seq">#' + c.seq + '</span>' +
+        '<span class="arc-call-name">' + esc(c.name) + '</span>' +
+        (brief ? '<span class="arc-call-args" title="' + esc(argObj ? JSON.stringify(argObj) : c.args) + '">' + esc(brief) + '</span>' : '') +
+        '<span class="arc-call-size">' + (c.result == null ? '无返回' : esc(fmtBytes(rtext.length))) + '</span></div>' +
+        '<div class="arc-call-upd">' + esc(upd) + '</div>';
+      if (c.args) {
+        html += foldBlock('参数（' + c.args.length + ' 字符）', argObj ? JSON.stringify(argObj, null, 2) : c.args);
+      }
+      if (rtext) { html += textBlock(rtext); }
+      html += '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   function renderBody(d) {
     var raw = d.body || '';
     if (!raw) { return '<div class="arc-empty">body 为空</div>'; }
@@ -374,13 +543,15 @@
     renderDetailHead();
     if (!box) { return; }
     if (!state.detail) {
-      box.innerHTML = '<div class="arc-empty arc-empty-big">从左侧列表点「查看」打开一份会话快照<br>' +
-        '查看方式可在刷新按钮左侧切换（概览 / 消息序列 / 请求体 / 视图 / 原始 JSON）</div>';
+      box.innerHTML = '<div class="arc-empty arc-empty-big">从左侧列表点「查看」或直接点一行打开一份会话快照<br>' +
+        '查看方式可在刷新按钮左侧切换（概览 / 消息序列 / 消息序列(简易) / 消息序列(调用) / 请求体 / 视图 / 原始 JSON）</div>';
       return;
     }
     var d = state.detail;
     var html = '';
     if (state.viewMode === 'messages') { html = renderMessages(d); }
+    else if (state.viewMode === 'simple') { html = renderSimple(d); }
+    else if (state.viewMode === 'calls') { html = renderCalls(d); }
     else if (state.viewMode === 'body') { html = renderBody(d); }
     else if (state.viewMode === 'view') { html = renderView(d); }
     else if (state.viewMode === 'raw') { html = renderRaw(d); }
@@ -416,8 +587,7 @@
       body: JSON.stringify({ file: file, name: name })
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || !j.ok) { msg('fork 失败: ' + ((j && j.error) || ''), 'err'); return; }
-      msg('已 fork：' + j.cat, 'ok');
-      loadArchive();
+      loadArchive({ forkNote: '已 fork：' + j.cat });
     }).catch(function (e) { msg('fork 失败: ' + e, 'err'); });
   }
 
@@ -477,9 +647,19 @@
     });
   }
 
+  function bindFork() {
+    var btn = el('archiveForkRaw');
+    if (!btn) { return; }
+    btn.addEventListener('click', function () {
+      if (!state.detailFile) { return; }
+      forkArchive(state.detailFile);
+    });
+  }
+
   function init() {
     initViewMode();
     bindCopy();
+    bindFork();
     var btn = el('archiveRefresh');
     if (btn) { btn.addEventListener('click', function () { loadArchive(); }); }
     var tabBtn = document.querySelector('#sidebar button[data-tab="archive"]');

@@ -1,6 +1,6 @@
-// tests/unit/panel-archive.test.mjs —— 会话归档页（2026-12-27 轮）
-// 覆盖：快照列表渲染 · 查看方式切换（概览 / 消息序列 / 请求体 / 视图 / 原始 JSON，纯前端不重拉不改文件）
-//       · SSE archive 事件自动刷新列表（防抖合并）· 复制原文（拿的是原始快照文本）
+// tests/unit/panel-archive.test.mjs —— 会话归档页（2026-12-27 轮 · 轮次 2 / 3）
+// 覆盖：快照列表渲染（5 列 · 会话 ID 并入猫格 · 整行点击查看）· 查看方式七档切换（概览 / 消息序列 / 消息序列(简易) / 消息序列(调用) / 请求体 / 视图 / 原始 JSON，纯前端不重拉不改文件）
+//       · 详情头「还原会话(fork)」按钮 · SSE archive 事件自动刷新列表（防抖合并）· 复制原文（拿的是原始快照文本）
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { expect, test } from 'vitest';
@@ -40,7 +40,14 @@ const SNAP = {
   messages: [
     { Role: 0, Content: 'system prompt', ToolCallID: '', ToolName: '', ToolCallsJSON: '', ReasoningContent: '', ImagesJSON: '', CreatedAt: 1798344918999 },
     { Role: 1, Content: '上工 Mau', ToolCallID: '', ToolName: '', ToolCallsJSON: '', ReasoningContent: '', ImagesJSON: '', CreatedAt: 1798344919000 },
-    { Role: 2, Content: '好的', ToolCallID: '', ToolName: '', ToolCallsJSON: '', ReasoningContent: '先看一下', ImagesJSON: '', CreatedAt: 1798344919001 }
+    { Role: 2, Content: '好的', ToolCallID: '', ToolName: '', ToolCallsJSON: '', ReasoningContent: '先看一下', ImagesJSON: '', CreatedAt: 1798344919001 },
+    {
+      Role: 2, Content: '', ToolCallID: '', ToolName: '',
+      ToolCallsJSON: '[{"id":"call_a","type":"function","function":{"name":"info","arguments":"{}"}},{"id":"call_b","type":"function","function":{"name":"text-read","arguments":"{\\"path\\": \\"a.md\\"}"}}]',
+      ReasoningContent: '看下工具', ImagesJSON: '', CreatedAt: 1798344919002
+    },
+    { Role: 3, Content: '{"ok":true,"tool":"info"}', ToolCallID: 'call_a', ToolName: 'info', ToolCallsJSON: '', ReasoningContent: '', ImagesJSON: '', CreatedAt: 1798344919003 },
+    { Role: 3, Content: 'hello world\nline2', ToolCallID: 'call_b', ToolName: 'text-read', ToolCallsJSON: '', ReasoningContent: '', ImagesJSON: '', CreatedAt: 1798344919004 }
   ],
   tools: [{ Name: 'info', Description: 'x', ParametersJSON: '{}' }],
   files: {
@@ -95,6 +102,9 @@ async function boot() {
     if (u.indexOf('/api/v1/archive/detail?file=') === 0) {
       return { text: async () => JSON.stringify(SNAP) };
     }
+    if (u === '/api/v1/archive/fork') {
+      return { json: async () => ({ ok: true, cat: '999000111222' }) };
+    }
     return { json: async () => ({ ok: true }) };
   };
   await runGlobalScript(new URL('../../js/panel-archive.js', import.meta.url));
@@ -106,26 +116,54 @@ function detailCalls() {
   return calls.filter((c) => c.url.indexOf('/api/v1/archive/detail') === 0);
 }
 
-test('快照列表——渲染两行 + 统计行 + 查看方式在刷新按钮左边 + SSE archive 订阅', async () => {
+function clickFirstView() {
+  return document.querySelector('#archiveBody tr.arc-row button');
+}
+
+test('快照列表——5 列（会话 ID 并入猫格）· 统计行 · 查看方式在刷新按钮左边 · SSE archive 订阅', async () => {
   await boot();
   const rows = document.querySelectorAll('#archiveBody tr.arc-row');
   expect(rows.length).toBe(2);
   expect(rows[0].textContent).toContain('Mau上工-6');
   expect(rows[0].textContent).toContain('63933941…8846');
   expect(rows[1].textContent).toContain('Kotonoha上工-15');
+  // 列精简：会话 ID / 工具 两列取消，表头 5 列
+  const heads = Array.from(document.querySelectorAll('#archiveTable thead th')).map((th) => th.textContent);
+  expect(heads).toEqual(['快照时刻', '猫 / 显示名 / 会话 ID', '消息', '大小', '操作']);
+  expect(rows[0].children.length).toBe(5);
+  expect(document.querySelector('#archiveBody .arc-td-sid')).toBeNull();
   expect(document.getElementById('archiveMsg').textContent).toContain('共 2 份快照');
   const sel = document.getElementById('archiveViewMode');
   expect(document.getElementById('archiveRefresh').previousElementSibling).toBe(sel);
   expect(esInstances.length).toBe(1);
   expect(esInstances[0].url).toBe('/api/v1/stream?topics=archive');
-  // 未选快照时，详情区是空态 + 复制按钮禁用
+  // 未选快照时，详情区是空态 + 详情头两按钮禁用
   expect(document.getElementById('archiveDetail').textContent).toContain('从左侧列表点');
   expect(document.getElementById('archiveCopyRaw').disabled).toBe(true);
+  expect(document.getElementById('archiveForkRaw').disabled).toBe(true);
 });
 
-test('查看详情——切换五种查看方式纯前端重绘：不重新拉取、不发写请求', async () => {
+test('整行点击（非按钮）= 查看该快照；查看 / fork 按钮各自独立不冒泡', async () => {
   await boot();
-  const viewBtn = document.querySelector('#archiveBody tr.arc-row button');
+  const rows = document.querySelectorAll('#archiveBody tr.arc-row');
+  rows[1].dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  expect(detailCalls().length).toBe(1);
+  expect(detailCalls()[0].url).toContain(encodeURIComponent(ROW_B.file));
+  expect(rows[1].classList.contains('is-active')).toBe(true);
+  expect(document.getElementById('archiveDetailTitle').textContent).toContain(ROW_B.file);
+  // 点「查看」按钮也只拉一次详情（stopPropagation 生效，不叠行点击）
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  expect(detailCalls().length).toBe(2);
+  expect(rows[0].classList.contains('is-active')).toBe(true);
+});
+
+test('查看详情——切换七种查看方式纯前端重绘：不重新拉取、不发写请求', async () => {
+  await boot();
+  const viewBtn = clickFirstView();
   expect(viewBtn.textContent).toBe('查看');
   viewBtn.dispatchEvent(new Event('click', { bubbles: true }));
   await tick();
@@ -134,6 +172,7 @@ test('查看详情——切换五种查看方式纯前端重绘：不重新拉�
   expect(detailCalls().length).toBe(1);
   const detail = document.getElementById('archiveDetail');
   const sel = document.getElementById('archiveViewMode');
+  expect(Array.from(sel.options).map((o) => o.value)).toEqual(['overview', 'messages', 'simple', 'calls', 'body', 'view', 'raw']);
 
   // 概览（默认）
   expect(sel.value).toBe('overview');
@@ -152,6 +191,29 @@ test('查看详情——切换五种查看方式纯前端重绘：不重新拉�
   expect(detail.textContent).toContain('上工 Mau');
   expect(detail.textContent).toContain('assistant');
   expect(detail.textContent).toContain('先看一下');
+
+  // 消息序列(简易)——只展示输入与回复（同会话页「只看回复」）
+  sel.value = 'simple';
+  sel.dispatchEvent(new Event('change'));
+  expect(detail.textContent).toContain('只看输入与回复');
+  expect(detail.textContent).toContain('上工 Mau');
+  expect(detail.textContent).toContain('好的');
+  expect(detail.textContent).not.toContain('先看一下');    // 思考不展示
+  expect(detail.textContent).not.toContain('看下工具');    // 只有 toolcalls 的 assistant 不展示
+  expect(detail.textContent).not.toContain('hello world');  // 工具回执不展示
+
+  // 消息序列(调用)——本回合调用次数 + 每次调用一整块 + 更新内容
+  sel.value = 'calls';
+  sel.dispatchEvent(new Event('change'));
+  expect(detail.textContent).toContain('本回合（最近一次输入起 #2）');
+  expect(detail.textContent).toContain('调用 2 次');
+  expect(detail.textContent).toContain('工具 2 种');
+  expect(detail.textContent).toContain('info');
+  expect(detail.textContent).toContain('text-read');
+  expect(detail.textContent).toContain('path=a.md');
+  expect(detail.textContent).toContain('更新前文：回执');
+  expect(detail.textContent).toContain('hello world');
+  expect(detail.textContent).toContain('全快照 2 次');
 
   // 请求体（body 原文字符串 → 格式化）
   sel.value = 'body';
@@ -181,6 +243,27 @@ test('查看详情——切换五种查看方式纯前端重绘：不重新拉�
   expect(calls.filter((c) => c.method !== 'GET').length).toBe(0);
 });
 
+test('详情头「还原会话(fork)」按钮 → POST /api/v1/archive/fork（与行内 fork 同实现）→ 列表刷新', async () => {
+  await boot();
+  expect(document.getElementById('archiveForkRaw').disabled).toBe(true);
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  const forkBtn = document.getElementById('archiveForkRaw');
+  expect(forkBtn.disabled).toBe(false);
+  expect(forkBtn.textContent).toBe('还原会话(fork)');
+  globalThis.prompt = () => 'fork测试';
+  forkBtn.dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  const posts = calls.filter((c) => c.method === 'POST');
+  expect(posts.length).toBe(1);
+  expect(posts[0].url).toBe('/api/v1/archive/fork');
+  expect(posts[0].body).toEqual({ file: ROW_A.file, name: 'fork测试' });
+  expect(document.getElementById('archiveMsg').textContent).toContain('已 fork：999000111222');
+  expect(calls.filter((c) => c.url === '/api/v1/archive/list').length).toBe(2);
+});
+
 test('SSE archive 事件——自动刷新列表（连发多次防抖合并为一次）', async () => {
   await boot();
   expect(calls.filter((c) => c.url === '/api/v1/archive/list').length).toBe(1);
@@ -200,7 +283,7 @@ test('SSE archive 事件——自动刷新列表（连发多次防抖合并为�
 test('复制原文——复制的是接口返回的原始快照 JSON 文本', async () => {
   await boot();
   expect(document.getElementById('archiveCopyRaw').disabled).toBe(true);
-  document.querySelector('#archiveBody tr.arc-row button').dispatchEvent(new Event('click', { bubbles: true }));
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
   await tick();
   await tick();
   expect(document.getElementById('archiveCopyRaw').disabled).toBe(false);
