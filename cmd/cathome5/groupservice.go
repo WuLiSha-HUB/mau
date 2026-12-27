@@ -394,7 +394,7 @@ func (s *hostGroupService) CatCfgGet(argsJSON string) string {
 
 // CatCfgSet 每猫配置写入（group-catcfg-set）——仅组管理员；目标不含调用者自己。
 //
-// 字段白名单与校验由 cat.cfg.set 单点承载（13 字段全开，等价默认会话权利）。
+// 字段白名单与校验由 cat.cfg.set 单点承载（cat.cfg 字段规格表全开具，等价默认会话权利）。
 func (s *hostGroupService) CatCfgSet(argsJSON string) string {
 	groupName, catID, errText := groupReadCommon(argsJSON)
 	if errText != "" {

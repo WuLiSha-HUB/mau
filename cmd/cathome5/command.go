@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"cathome5/host/admin"
@@ -1467,40 +1466,15 @@ func (r *commandRouter) resolveCatCfgTarget(key string) (id, path, errText strin
 }
 
 // formatCatCfg cat.cfg 字段清单格式化——get / set 共用（写后读回对照用同一口径）。
-// 行分隔 CRLF（C# StringBuilder.AppendLine 在 Windows 即 \r\n）；末行 themeColor 不带尾换行。
+// 逐字段行由字段规格表（catCfgFields）派生——顺序即表序；行分隔 CRLF，末行不带尾换行。
 func formatCatCfg(id string, cfg *config.CatCfg) string {
-	typeText := cfg.Type
-	if typeText == "" {
-		typeText = "（空）"
-	}
-	idleText := "false"
-	if cfg.UserInjectIdleOnly {
-		idleText = "true"
-	}
-	effortText := cfg.ReasoningEffort
-	if effortText == "" {
-		effortText = "（跟随全局）"
-	}
 	var sb strings.Builder
 	sb.WriteString("cat.cfg | " + id + "\r\n")
-	sb.WriteString("  id=" + cfg.ID + "\r\n")
-	sb.WriteString("  displayName=" + cfg.DisplayName + "\r\n")
-	sb.WriteString("  type=" + typeText + "\r\n")
-	sb.WriteString("  apiConfigId=" + cfg.APIConfigID + "\r\n")
-	sb.WriteString("  persona=" + cfg.Persona + "\r\n")
-	sb.WriteString("  toolNames=" + cfg.ToolNames + "\r\n")
-	sb.WriteString("  injectList=" + strings.Join(cfg.InjectList, ",") + "\r\n")
-	sb.WriteString("  packs=" + strings.Join(cfg.Packs, ",") + "\r\n")
-	sb.WriteString("  enabledRoots=" + strings.Join(cfg.EnabledRoots, ",") + "\r\n")
-	sb.WriteString("  dbLibs=" + strings.Join(cfg.DBLibs, ",") + "\r\n")
-	sb.WriteString("  userInjectIdleOnly=" + idleText + "\r\n")
-	sb.WriteString("  appearanceId=" + cfg.AppearanceID + "\r\n")
-	sb.WriteString("  reasoningEffort=" + effortText + "\r\n")
-	sb.WriteString("  cacheKey=" + cfg.CacheKey + "\r\n")
-	sb.WriteString("  followDefaultTools=" + boolText(cfg.FollowDefaultTools) + "\r\n")
-	sb.WriteString("  followDefaultInject=" + boolText(cfg.FollowDefaultInject) + "\r\n")
-	sb.WriteString("  followDefaultRoots=" + boolText(cfg.FollowDefaultRoots) + "\r\n")
-	sb.WriteString("  themeColor=" + strconv.Itoa(cfg.ThemeColor))
+	sb.WriteString("  id=" + cfg.ID)
+	for i := range catCfgFields {
+		spec := &catCfgFields[i]
+		sb.WriteString("\r\n  " + spec.Name + "=" + spec.Read(cfg))
+	}
 	return sb.String()
 }
 
@@ -1543,10 +1517,15 @@ func (r *commandRouter) catCfgSet(rest string) string {
 	if err != nil || cfg == nil {
 		return "cat.cfg.set | cat.cfg 不存在: " + id
 	}
-	applied, immediate, errText := r.applyCatCfgField(cfg, field, value)
+	spec := findCatCfgField(field)
+	if spec == nil {
+		return "cat.cfg.set | 非法字段: " + field + "（可用: " + catCfgFieldNamesText() + "）"
+	}
+	applied, errText := spec.Write(r, cfg, value, id)
 	if errText != "" {
 		return "cat.cfg.set | " + errText
 	}
+	immediate := spec.Immediate
 	// [段2] 全量写回 + 生效面（与端点写面同源：授权面实时 + 端点绑定切换）
 	if err := config.SaveCatCfg(path, cfg); err != nil {
 		return "cat.cfg.set | " + id + " | " + applied + " 写入失败: " + err.Error()
@@ -1569,258 +1548,6 @@ func (r *commandRouter) catCfgSet(rest string) string {
 	}
 	sb.WriteString(formatCatCfg(id, after))
 	return sb.String()
-}
-
-// applyCatCfgField 单字段应用——白名单 + 类型 / 值域校验（非法一律报错退出，不静默回落）。
-// 返回 (applied 文本, 是否立即生效, 错误文本)。
-func (r *commandRouter) applyCatCfgField(cfg *config.CatCfg, field, value string) (string, bool, string) {
-	switch field {
-	case "displayName":
-		if value == "" {
-			return "", false, "displayName 不能为空"
-		}
-		cfg.DisplayName = value
-		return "displayName=" + value, false, ""
-	case "apiConfigId":
-		trimmed := strings.TrimSpace(value)
-		normalized := config.ZeroGUIDText
-		if trimmed != "" && !config.IsZeroGUID(trimmed) {
-			parsed := config.ParseGUID(trimmed)
-			if parsed == "" {
-				return "", false, "apiConfigId 非法: " + trimmed + "（空=默认端点）"
-			}
-			normalized = parsed
-		}
-		cfg.APIConfigID = normalized
-		return "apiConfigId=" + normalized, true, ""
-	case "type":
-		cfg.Type = strings.TrimSpace(value)
-		applied := "type=（已清空）"
-		if cfg.Type != "" {
-			applied = "type=" + cfg.Type
-		}
-		return applied, false, ""
-	case "persona":
-		cfg.Persona = value
-		return "persona（" + strconv.Itoa(len(utf16.Encode([]rune(value)))) + " 字符）", false, ""
-	case "toolNames":
-		old := map[string]bool{}
-		for _, name := range toolpool.SplitToolNameList(cfg.ToolNames) {
-			old[name] = true
-		}
-		valid := value
-		removed := []string{}
-		if r.ValidateToolNames != nil {
-			valid, removed = r.ValidateToolNames(value)
-		}
-		kept := make([]string, 0, 8)
-		blocked := []string{}
-		for _, name := range toolpool.SplitToolNameList(valid) {
-			// 受限名单只拦新增（现值已持有的保留——一次无关字段保存不静默夺权）
-			if toolpool.IsBlockedToolName(name) && !old[name] {
-				blocked = append(blocked, name)
-				continue
-			}
-			kept = append(kept, name)
-		}
-		prevToolNames := cfg.ToolNames
-		prevToolsEmpty := cfg.ToolsEmpty
-		cfg.ToolNames = strings.Join(kept, ",")
-		// 显式空 = 一件工具都不要（不回落全量保底）；非空清标记
-		cfg.ToolsEmpty = cfg.ToolNames == ""
-		applied := "toolNames=" + cfg.ToolNames
-		if cfg.ToolsEmpty {
-			applied += "（空——本猫不含任何可配置工具）"
-		}
-		// 自动独立——清单真的变了即视为本猫独立意图，关闭跟随位（防下一次模板广播覆盖回去）
-		if (cfg.ToolNames != prevToolNames || cfg.ToolsEmpty != prevToolsEmpty) && cfg.FollowDefaultTools {
-			cfg.FollowDefaultTools = false
-			applied += "｜已自动切独立（followDefaultTools=false——清单被显式改写）"
-		}
-		if len(removed) > 0 {
-			applied += "｜⚠️ 已剔除池外工具名 " + strconv.Itoa(len(removed)) + " 个：" + strings.Join(removed, ",")
-		}
-		if len(blocked) > 0 {
-			applied += "｜⚠️ 已剔除受限工具名 " + strconv.Itoa(len(blocked)) + " 个：" + strings.Join(blocked, ",")
-		}
-		return applied, false, ""
-	case "injectList":
-		paths := splitInjectList(value)
-		if r.FilterInjectPaths != nil {
-			paths = r.FilterInjectPaths(paths)
-		} else {
-			kept := make([]string, 0, len(paths))
-			for _, path := range paths {
-				if config.IsValidInjectPath(path) {
-					kept = append(kept, path)
-				}
-			}
-			paths = kept
-		}
-		prevInject := cfg.InjectList
-		cfg.InjectList = paths
-		applied := "injectList=" + strings.Join(paths, ",")
-		// 自动独立——注入清单真的变了即关闭跟随位（防模板广播覆盖）
-		if !sameStringArray(paths, prevInject) && cfg.FollowDefaultInject {
-			cfg.FollowDefaultInject = false
-			applied += "｜已自动切独立（followDefaultInject=false——清单被显式改写）"
-		}
-		return applied, false, ""
-	case "packs":
-		cfg.Packs = splitCfgList(value)
-		return "packs=" + strings.Join(cfg.Packs, ","), false, ""
-	case "dbLibs":
-		cfg.DBLibs = splitCfgList(value)
-		return "dbLibs=" + strings.Join(cfg.DBLibs, ","), false, ""
-	case "userInjectIdleOnly":
-		if strings.EqualFold(value, "true") {
-			cfg.UserInjectIdleOnly = true
-			return "userInjectIdleOnly=true", false, ""
-		}
-		if strings.EqualFold(value, "false") {
-			cfg.UserInjectIdleOnly = false
-			return "userInjectIdleOnly=false", false, ""
-		}
-		return "", false, "userInjectIdleOnly 非法值: " + value + "（true/false）"
-	case "enabledRoots":
-		ids := splitCfgList(value)
-		kept := []string{}
-		removed := []string{}
-		poolUnavailable := false
-		if r.ValidateEnabledRoots != nil {
-			kept, removed, poolUnavailable = r.ValidateEnabledRoots(ids)
-		} else {
-			kept = append(kept, ids...)
-		}
-		prevRoots := cfg.EnabledRoots
-		cfg.EnabledRoots = kept
-		applied := "enabledRoots=" + strings.Join(kept, ",")
-		// 自动独立——受控根真的变了即关闭跟随位（防模板广播覆盖）
-		if !sameStringArray(kept, prevRoots) && cfg.FollowDefaultRoots {
-			cfg.FollowDefaultRoots = false
-			applied += "｜已自动切独立（followDefaultRoots=false——根清单被显式改写）"
-		}
-		if len(removed) > 0 {
-			applied += "｜⚠️ 已剔除池外根 id " + strconv.Itoa(len(removed)) + " 个：" + strings.Join(removed, ",")
-		}
-		if poolUnavailable {
-			applied += "｜⚠️ 全局根池不可用——白名单按空处理（仅常驻根可用）"
-		}
-		return applied, false, ""
-	case "followDefaultTools":
-		// 跟随默认工具清单（与 HTTP 面同规：点亮即同步模板现值；熄灭只改开关，现值保持）
-		on, errText := parseCfgBool("followDefaultTools", value)
-		if errText != "" {
-			return "", false, errText
-		}
-		cfg.FollowDefaultTools = on
-		applied := "followDefaultTools=" + boolText(on)
-		if on {
-			tpl, tplErr := r.loadCatDefaultTemplate()
-			if tplErr != nil {
-				applied += "｜⚠️ 默认模板不存在——开关已置，工具清单未同步"
-			} else {
-				valid := tpl.DefaultToolNames
-				removed := []string{}
-				if r.ValidateToolNames != nil {
-					valid, removed = r.ValidateToolNames(valid)
-				}
-				cfg.ToolNames = valid
-				cfg.ToolsEmpty = strings.TrimSpace(cfg.ToolNames) == ""
-				applied += "｜工具清单已同步模板（" + strconv.Itoa(len(toolpool.SplitToolNameList(cfg.ToolNames))) + " 件）"
-				if len(removed) > 0 {
-					applied += "｜⚠️ 已剔除池外工具名 " + strconv.Itoa(len(removed)) + " 个：" + strings.Join(removed, ",")
-				}
-			}
-		}
-		return applied, false, ""
-	case "followDefaultInject":
-		// 跟随默认前文注入（点亮即同步模板「启用集」；熄灭只改开关，现值保持）
-		on, errText := parseCfgBool("followDefaultInject", value)
-		if errText != "" {
-			return "", false, errText
-		}
-		cfg.FollowDefaultInject = on
-		applied := "followDefaultInject=" + boolText(on)
-		if on {
-			tpl, tplErr := r.loadCatDefaultTemplate()
-			if tplErr != nil {
-				applied += "｜⚠️ 默认模板不存在——开关已置，前文注入未同步"
-			} else {
-				cfg.InjectList = config.ResolveTplEnabledInject(tpl)
-				applied += "｜前文注入已同步模板启用集（" + strconv.Itoa(len(cfg.InjectList)) + " 行）"
-			}
-		}
-		return applied, false, ""
-	case "followDefaultRoots":
-		// 跟随默认受控根（点亮即同步模板受控根集；熄灭只改开关，现值保持）
-		on, errText := parseCfgBool("followDefaultRoots", value)
-		if errText != "" {
-			return "", false, errText
-		}
-		cfg.FollowDefaultRoots = on
-		applied := "followDefaultRoots=" + boolText(on)
-		if on {
-			tpl, tplErr := r.loadCatDefaultTemplate()
-			if tplErr != nil {
-				applied += "｜⚠️ 默认模板不存在——开关已置，受控根未同步"
-			} else {
-				kept, removed, poolUnavailable := r.resolveTplEnabledRoots(tpl)
-				cfg.EnabledRoots = kept
-				applied += "｜受控根已同步模板（" + strconv.Itoa(len(kept)) + " 项）"
-				if len(removed) > 0 {
-					applied += "｜⚠️ 已剔除池外根 id " + strconv.Itoa(len(removed)) + " 个：" + strings.Join(removed, ",")
-				}
-				if poolUnavailable {
-					applied += "｜⚠️ 全局根池不可用——白名单按空处理（仅常驻根可用）"
-				}
-			}
-		}
-		return applied, false, ""
-	case "reasoningEffort":
-		raw := strings.TrimSpace(value)
-		normalized := config.NormalizeReasoningEffort(raw)
-		if normalized == "" && raw != "" {
-			return "", false, "reasoningEffort 非法值: " + value + "（low/high/max/空）"
-		}
-		cfg.ReasoningEffort = normalized
-		applied := "reasoningEffort=（跟随全局）"
-		if normalized != "" {
-			applied = "reasoningEffort=" + normalized
-		}
-		return applied, false, ""
-	case "appearanceId":
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" || config.IsZeroGUID(trimmed) {
-			cfg.AppearanceID = config.ZeroGUIDText
-			return "appearanceId=（跟随默认外观）", false, ""
-		}
-		parsed := config.ParseGUID(trimmed)
-		if parsed == "" {
-			return "", false, "appearanceId 非法值: " + value + "（GUID 或空）"
-		}
-		cfg.AppearanceID = parsed
-		return "appearanceId=" + parsed, false, ""
-	case "cacheKey":
-		trimmed := strings.TrimSpace(value)
-		if trimmed != "" && !config.IsSafeCatKey(trimmed) {
-			return "", false, "cacheKey 非法: " + trimmed + "（空 = 用猫 id）"
-		}
-		cfg.CacheKey = trimmed
-		applied := "cacheKey=（空——用猫 id）"
-		if trimmed != "" {
-			applied = "cacheKey=" + trimmed
-		}
-		return applied, false, ""
-	case "themeColor":
-		parsed, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil || parsed < 0 {
-			return "", false, "themeColor 非法值: " + value + "（非负整数）"
-		}
-		cfg.ThemeColor = parsed
-		return "themeColor=" + strconv.Itoa(parsed), false, ""
-	}
-	return "", false, "非法字段: " + field + "（可用: displayName/apiConfigId/persona/type/toolNames/injectList/packs/dbLibs/enabledRoots/userInjectIdleOnly/followDefaultTools/followDefaultInject/followDefaultRoots/reasoningEffort/appearanceId/cacheKey/themeColor）"
 }
 
 // splitCfgList 逗号 / 空白分隔清单解析——去空项（对齐 C# SplitList：',', ' ', '\t'）。
