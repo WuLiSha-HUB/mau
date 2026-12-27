@@ -333,7 +333,7 @@
     return html;
   }
 
-  // ── 消息序列(调用)——本回合（最近一次输入起）每次工具调用 = 一整块，列它更新了哪些内容 ──
+  // ── 消息序列(调用)——一次调用 = 一次发往上游的 request（从发请求到该请求完全结束、下一个请求发出之前） ──
 
   function parseCallArgs(raw) {
     try {
@@ -355,103 +355,142 @@
     return s.length > 120 ? s.slice(0, 120) + '…' : s;
   }
 
-  function countLines(s) {
-    return s ? s.split(/\r?\n/).length : 0;
-  }
-
-  function roundStartIndex(msgs) {
-    for (var i = msgs.length - 1; i >= 0; i--) {
+  function roundStartIndex(d, msgs) {
+    // 本回合起点：view.jsonl 最后一条 user 行的 MsgIndex（与会话页「本轮」过滤同口径）
+    var vj = (d.files && d.files.viewJsonl) || '';
+    var lines = vj.split('\n');
+    var best = -1;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!line || line.indexOf('"user"') < 0) { continue; }
+      var o = null;
+      try { o = JSON.parse(line); } catch (e) { continue; }
+      if (!o || o.RenderType !== 'user') { continue; }
+      var mi = o.MsgIndex;
+      if (typeof mi === 'number' && mi >= 0 && mi < msgs.length) { best = mi; }
+    }
+    if (best >= 0) { return best; }
+    // 回落：最后一条非 systemauto 的 Role=1
+    for (i = msgs.length - 1; i >= 0; i--) {
+      var m = msgs[i] || {};
+      if (Number(m.Role) !== 1) { continue; }
+      if (String(m.Content || '').indexOf('[systemauto]') === 0) { continue; }
+      return i;
+    }
+    for (i = msgs.length - 1; i >= 0; i--) {
       if (Number((msgs[i] || {}).Role) === 1) { return i; }
     }
     return 0;
   }
 
-  function collectCalls(msgs, from) {
-    var resultByID = {};
-    var i;
-    for (i = from; i < msgs.length; i++) {
+  function requestSpans(msgs, from) {
+    // 一次请求 = 一条 assistant 消息（上游一次 request 的产出）+ 其后紧随的 tool 回执——
+    // 即「从发请求到该请求完全结束、下一个请求发出之前」的全部消息。
+    var spans = [];
+    var n = msgs.length;
+    for (var i = from; i < n; i++) {
       var m = msgs[i] || {};
-      if (Number(m.Role) !== 3) { continue; }
-      if (m.ToolCallID) { resultByID[m.ToolCallID] = m; }
+      if (Number(m.Role) !== 2) { continue; }
+      var j = i + 1;
+      while (j < n && Number((msgs[j] || {}).Role) === 3) { j++; }
+      spans.push({ index: i, end: j });
+      i = j - 1;
     }
-    var calls = [];
-    for (i = from; i < msgs.length; i++) {
-      var a = msgs[i] || {};
-      if (Number(a.Role) !== 2) { continue; }
-      var raw = a.ToolCallsJSON || '';
-      if (!raw.replace(/\s+/g, '')) { continue; }
-      var arr = null;
-      try { arr = JSON.parse(raw); } catch (e) { arr = null; }
-      if (!arr || !arr.length) { continue; }
-      for (var k = 0; k < arr.length; k++) {
-        var c = arr[k] || {};
-        var fn = c.function || {};
-        var callID = c.id || '';
-        var paired = callID ? resultByID[callID] : null;
-        calls.push({
-          seq: calls.length + 1,
-          name: fn.name || '?',
-          args: fn.arguments == null ? '' : String(fn.arguments),
-          id: callID,
-          at: a.CreatedAt,
-          msgIndex: i + 1,
-          result: paired ? (paired.Content || '') : null
-        });
-      }
-    }
-    return calls;
+    return spans;
+  }
+
+  function parseToolCallList(raw) {
+    if (!raw || !String(raw).replace(/\s+/g, '')) { return []; }
+    try {
+      var arr = JSON.parse(raw);
+      if (arr && arr.length) { return arr; }
+    } catch (e) {}
+    return [];
+  }
+
+  function readRoundRequests(d) {
+    var raw = (d.files && d.files.sessionMeta) || '';
+    if (!raw) { return null; }
+    try {
+      var meta = JSON.parse(raw);
+      if (meta && typeof meta.RoundRequests === 'number') { return meta.RoundRequests; }
+    } catch (e) {}
+    return null;
   }
 
   function renderCalls(d) {
     var msgs = d.messages || [];
-    var start = roundStartIndex(msgs);
-    var calls = collectCalls(msgs, start);
-    var allCalls = collectCalls(msgs, 0);
-    var names = {};
-    var resultChars = 0;
+    var start = roundStartIndex(d, msgs);
+    var spans = requestSpans(msgs, start);
+    var allSpans = requestSpans(msgs, 0);
     var i;
-    for (i = 0; i < calls.length; i++) {
-      names[calls[i].name] = (names[calls[i].name] || 0) + 1;
-      if (calls[i].result) { resultChars += calls[i].result.length; }
+    var s;
+    var toolTotal = 0;
+    for (s = 0; s < spans.length; s++) {
+      toolTotal += parseToolCallList(msgs[spans[s].index] && msgs[spans[s].index].ToolCallsJSON).length;
     }
-    var nameKeys = Object.keys(names).sort(function (a, b) { return names[b] - names[a]; });
-    var chips = [];
-    for (i = 0; i < nameKeys.length && i < 14; i++) { chips.push(chip(nameKeys[i] + ' ' + names[nameKeys[i]])); }
+    var metaRound = readRoundRequests(d);
     var html = '<div class="arc-sec-head">本回合（最近一次输入起 #' + (start + 1) + '）· 消息 <b>' + (msgs.length - start) +
-      '</b> 条 · 调用 <b>' + calls.length + '</b> 次 · 工具 <b>' + nameKeys.length + '</b> 种 · 结果合计 <b>' +
-      fmtBytes(resultChars) + '</b> · 全快照 ' + allCalls.length + ' 次' + chips.join('') + '</div>';
+      '</b> 条 · 请求（向 LLM 的调用）<b>' + spans.length + '</b> 次 · 工具调用 <b>' + toolTotal + '</b> 次 · 全快照 <b>' +
+      allSpans.length + '</b> 次' + (metaRound != null ? chip('轮记账 RoundRequests ' + metaRound) : '') + '</div>';
     var inputMsg = msgs[start] && Number(msgs[start].Role) === 1 ? msgs[start] : null;
     if (inputMsg && (inputMsg.Content || '').replace(/\s+/g, '')) {
       html += '<div class="arc-call-input"><span class="arc-part-label">本回合输入（#' + (start + 1) + '）</span>' +
         textBlock(inputMsg.Content) + '</div>';
     }
-    if (!calls.length) { return html + '<div class="arc-empty">本回合没有工具调用</div>'; }
+    if (!spans.length) { return html + '<div class="arc-empty">本回合没有向上游发出的请求</div>'; }
     html += '<div class="arc-calls">';
-    for (i = 0; i < calls.length; i++) {
-      var c = calls[i];
-      var argObj = parseCallArgs(c.args);
-      var brief = argBrief(argObj, c.args);
-      var rtext = c.result == null ? '' : c.result;
-      var upd;
-      if (c.result == null) {
-        upd = '尚无返回（调用已发、结果未落前文）';
-      } else if (!rtext) {
-        upd = '回执为空';
-      } else {
-        var first = rtext.split(/\r?\n/)[0] || '';
-        if (first.length > 160) { first = first.slice(0, 160) + '…'; }
-        upd = '更新前文：回执 ' + fmtBytes(rtext.length) + ' · ' + countLines(rtext) + ' 行 · 首行 ' + first;
+    for (s = 0; s < spans.length; s++) {
+      var sp = spans[s];
+      var a = msgs[sp.index] || {};
+      var calls = parseToolCallList(a.ToolCallsJSON);
+      var results = {};
+      var toolMsgs = [];
+      for (i = sp.index + 1; i < sp.end; i++) {
+        var t = msgs[i] || {};
+        toolMsgs.push(t);
+        if (t.ToolCallID) { results[t.ToolCallID] = t; }
       }
+      var thinkLen = (a.ReasoningContent || '').length;
+      var textLen = (a.Content || '').length;
+      var toolChars = 0;
+      for (i = 0; i < toolMsgs.length; i++) { toolChars += (toolMsgs[i].Content || '').length; }
+      var added = 1 + toolMsgs.length;
+      var upd = '更新前文：assistant +1（思考 ' + thinkLen + ' 字 · 文本 ' + textLen + ' 字 · 工具调用 ' + calls.length + ' 个）';
+      if (toolMsgs.length) { upd += ' · 工具回执 +' + toolMsgs.length + ' 条'; }
       html += '<div class="arc-call">' +
-        '<div class="arc-call-head"><span class="arc-call-seq">#' + c.seq + '</span>' +
-        '<span class="arc-call-name">' + esc(c.name) + '</span>' +
-        (brief ? '<span class="arc-call-args" title="' + esc(argObj ? JSON.stringify(argObj) : c.args) + '">' + esc(brief) + '</span>' : '') +
-        '<span class="arc-call-size">' + (c.result == null ? '无返回' : esc(fmtBytes(rtext.length))) + '</span></div>' +
+        '<div class="arc-call-head"><span class="arc-call-seq">#' + (s + 1) + '</span>' +
+        '<span class="arc-call-name">请求</span>' +
+        (a.CreatedAt ? '<span class="arc-call-args">' + esc(fmtTime(a.CreatedAt)) + '</span>' : '') +
+        '<span class="arc-call-size">' + added + ' 条 · ' + fmtBytes(thinkLen + textLen + toolChars) + '</span></div>' +
         '<div class="arc-call-upd">' + esc(upd) + '</div>';
-      if (c.args) {
-        html += foldBlock('参数（' + c.args.length + ' 字符）', argObj ? JSON.stringify(argObj, null, 2) : c.args);
+      if (thinkLen) {
+        html += '<div class="arc-msg-part"><span class="arc-part-label">思考（' + thinkLen + ' 字）</span>' +
+          textBlock(a.ReasoningContent) + '</div>';
       }
-      if (rtext) { html += textBlock(rtext); }
+      if (textLen) {
+        html += '<div class="arc-msg-part"><span class="arc-part-label">文本 / 回复（' + textLen + ' 字）</span>' +
+          textBlock(a.Content) + '</div>';
+      }
+      for (i = 0; i < calls.length; i++) {
+        var c = calls[i] || {};
+        var fn = c.function || {};
+        var callID = c.id || '';
+        var argRaw = fn.arguments == null ? '' : String(fn.arguments);
+        var argObj = parseCallArgs(argRaw);
+        var brief = argBrief(argObj, argRaw);
+        var paired = callID ? results[callID] : null;
+        var rtext = paired ? (paired.Content || '') : null;
+        html += '<div class="arc-subcall">' +
+          '<div class="arc-subcall-head"><span class="arc-call-name">' + esc(fn.name || '?') + '</span>' +
+          (brief ? '<span class="arc-call-args" title="' + esc(argObj ? JSON.stringify(argObj) : argRaw) + '">' + esc(brief) + '</span>' : '') +
+          '<span class="arc-call-size">' + (rtext == null ? '无回执' : '回执 ' + esc(fmtBytes(rtext.length))) + '</span></div>';
+        if (argRaw) {
+          html += foldBlock('参数（' + argRaw.length + ' 字符）', argObj ? JSON.stringify(argObj, null, 2) : argRaw);
+        }
+        if (rtext) { html += textBlock(rtext); }
+        html += '</div>';
+      }
       html += '</div>';
     }
     html += '</div>';

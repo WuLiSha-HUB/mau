@@ -475,6 +475,8 @@ h2 { font-size: var(--ch-fs-strong); color: var(--ch-title); margin: 10px 12px 6
 .arc-call-args { color: var(--ch-fg-muted); font-size: var(--ch-fs-tag); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52%; }
 .arc-call-size { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); margin-left: auto; white-space: nowrap; }
 .arc-call-upd { color: var(--ch-fg-weak); font-size: var(--ch-fs-tag); margin: 2px 0 2px 0; word-break: break-all; }
+.arc-subcall { border-top: 1px dashed var(--ch-line-soft); margin-top: 6px; padding-top: 4px; min-width: 0; }
+.arc-subcall-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 980px) {
     .arc-main { flex-direction: column; }
     .arc-list-pane { flex: none; max-width: none; width: auto; max-height: 38vh; border-right: none; border-bottom: 1px solid var(--ch-line-faint); }

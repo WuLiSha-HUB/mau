@@ -202,18 +202,21 @@ test('查看详情——切换七种查看方式纯前端重绘：不重新拉�
   expect(detail.textContent).not.toContain('看下工具');    // 只有 toolcalls 的 assistant 不展示
   expect(detail.textContent).not.toContain('hello world');  // 工具回执不展示
 
-  // 消息序列(调用)——本回合调用次数 + 每次调用一整块 + 更新内容
+  // 消息序列(调用)——一次调用 = 一次发往上游的请求（assistant 消息 + 其后 tool 回执）
   sel.value = 'calls';
   sel.dispatchEvent(new Event('change'));
   expect(detail.textContent).toContain('本回合（最近一次输入起 #2）');
-  expect(detail.textContent).toContain('调用 2 次');
-  expect(detail.textContent).toContain('工具 2 种');
+  expect(detail.textContent).toContain('请求（向 LLM 的调用）2 次');
+  expect(detail.textContent).toContain('工具调用 2 次');
+  expect(detail.textContent).toContain('更新前文：assistant +1（思考 4 字 · 文本 2 字 · 工具调用 0 个）');
+  expect(detail.textContent).toContain('更新前文：assistant +1（思考 4 字 · 文本 0 字 · 工具调用 2 个） · 工具回执 +2 条');
   expect(detail.textContent).toContain('info');
   expect(detail.textContent).toContain('text-read');
   expect(detail.textContent).toContain('path=a.md');
-  expect(detail.textContent).toContain('更新前文：回执');
+  expect(detail.textContent).toContain('回执 25 B');
   expect(detail.textContent).toContain('hello world');
   expect(detail.textContent).toContain('全快照 2 次');
+  expect(detail.querySelectorAll('.arc-call').length).toBe(2);
 
   // 请求体（body 原文字符串 → 格式化）
   sel.value = 'body';
