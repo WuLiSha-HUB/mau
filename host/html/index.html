@@ -399,20 +399,32 @@
                     <div id="catsMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);margin-top:6px"></div>
                 </div>
             </section>
-            <!-- 会话归档（快照）——sessions_ctx/*.snapshot.json 列表 / 查看 / fork 还原（后台 30 秒快照） -->
+            <!-- 会话归档（快照）——sessions_ctx/<cat>_<yyyyMMdd_HHmmss>.json 列表 / 查看方式切换 / fork 还原（后台 30 秒快照 · 有变化才写 · SSE 自动推新归档） -->
             <section id="tab-archive" class="tab">
-                <div id="archivebar" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ch-line-faint);align-items:center">
-                    <span style="color:var(--ch-fg-weak);font-size:var(--ch-fs-tag)">会话快照——后台 30 秒自动落盘（sessions_ctx/*.snapshot.json）：完整请求体 + 上游身份 + 本地件；fork 还原＝新临时猫，上游身份保持原会话</span>
+                <div id="archivebar" class="arc-head">
+                    <div class="arc-title-wrap"><span class="arc-title">会话归档</span><span class="arc-sub">后台 30 秒快照（有变化才写）· 完整请求体 + 上游身份 + 本地件 · fork＝新临时猫，上游身份保持原会话</span></div>
                     <span style="flex:1"></span>
-                    <button id="archiveRefresh" style="background:var(--ch-bg-raised);border:1px solid var(--ch-line);color:var(--ch-fg-muted);padding:5px 10px;cursor:pointer;font-family:inherit;font-size:var(--ch-fs-tag)">刷新</button>
+                    <span class="arc-vs-label">查看方式</span><select id="archiveViewMode" class="arc-select" title="查看方式（只影响显示，不改原始文件）"><option value="overview">概览</option><option value="messages">消息序列</option><option value="body">请求体</option><option value="view">视图</option><option value="raw">原始 JSON</option></select><button id="archiveRefresh" class="arc-btn">刷新</button>
                 </div>
-                <div id="archiveMsg" style="color:var(--ch-ok);font-size:var(--ch-fs-tag);padding:6px 12px 0 12px"></div>
-                <div style="flex:1;overflow-y:auto;padding:8px 12px">
-                    <table class="box-table" id="archiveTable">
-                        <thead><tr><th>快照时刻</th><th>猫</th><th>显示名</th><th>会话 ID</th><th>条数</th><th>字节</th><th>操作</th></tr></thead>
+                <div id="archiveMsg" class="arc-msg"></div>
+                <div class="arc-main">
+                    <div class="arc-list-pane">
+                        <div class="arc-list-scroll">
+                            <table class="box-table" id="archiveTable">
+                        <thead><tr><th>快照时刻</th><th>猫 / 显示名</th><th>会话 ID</th><th class="arc-col-num">消息</th><th class="arc-col-num">工具</th><th class="arc-col-num">大小</th><th>操作</th></tr></thead>
                         <tbody id="archiveBody"></tbody>
                     </table>
-                    <pre id="archiveDetail" style="display:none;max-height:40vh;overflow:auto;background:var(--ch-bg-panel);border:1px solid var(--ch-line);padding:8px;font-size:var(--ch-fs-tag);white-space:pre-wrap;word-break:break-all"></pre>
+                                            </div>
+                    </div>
+                    <div class="arc-detail-pane">
+                        <div class="arc-detail-head">
+                            <span id="archiveDetailTitle" class="arc-detail-title">未选择快照</span>
+                            <span id="archiveDetailMeta" class="arc-detail-meta">点击左侧「查看」打开一份快照</span>
+                            <span class="arc-detail-gap"></span>
+                            <button id="archiveCopyRaw" class="btn-mini tight" disabled>复制原文</button>
+                        </div>
+                        <div id="archiveDetail" class="arc-detail"></div>
+                    </div>
                 </div>
             </section>
             <!-- 配队（Group）管理区（A300）——组卡片 + 新建 / 配置 / 打开 / 删除 -->

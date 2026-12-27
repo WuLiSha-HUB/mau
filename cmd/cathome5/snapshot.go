@@ -220,10 +220,25 @@ func snapshotSignature(dataRoot string, inst *catInstance) string {
 	)
 }
 
+// archiveEventPayload 归档 SSE 事件载荷——新快照落盘后经 /api/v1/stream 的 archive
+// 话题推送；管理面板归档页据此自动刷新列表（不手点刷新）。
+func archiveEventPayload(file, cat string, savedAt int64) string {
+	raw, err := json.Marshal(struct {
+		File    string `json:"file"`
+		Cat     string `json:"cat"`
+		SavedAt int64  `json:"savedAt"`
+	}{File: file, Cat: cat, SavedAt: savedAt})
+	if err != nil {
+		return `{}`
+	}
+	return string(raw)
+}
+
 // sweepSnapshots 全部猫各落一次快照（main ticker 每 300 拍 ≈ 30 秒调用一次）。
 //
 // 无变化的会话直接跳过（指纹相同不构建 / 不写盘）；有变化才构建。
-func sweepSnapshots(dataRoot string, entries []*catInstance) {
+// onSaved 在真正写盘后逐份回调（用于 SSE 推送新归档；nil = 不推）。
+func sweepSnapshots(dataRoot string, entries []*catInstance, onSaved func(file, cat string, savedAt int64)) {
 	for _, inst := range entries {
 		if inst == nil || inst.session == nil || inst.wiring == nil || inst.wiring.Client == nil {
 			continue
@@ -239,7 +254,10 @@ func sweepSnapshots(dataRoot string, entries []*catInstance) {
 		if snap == nil {
 			continue
 		}
-		_, _ = writeSnapshot(dataRoot, snap)
+		path, wrote := writeSnapshot(dataRoot, snap)
+		if wrote && onSaved != nil {
+			onSaved(filepath.Base(path), snap.Cat, snap.SavedAt)
+		}
 		snapshotSigMu.Lock()
 		snapshotSigs[inst.id] = sig
 		snapshotSigMu.Unlock()

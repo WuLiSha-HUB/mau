@@ -807,7 +807,9 @@ func main() {
 					// 自启配置轮询（5 s 粒度——覆盖 config-* / 前端写路径；C# CheckAutoStartPoll 同义）
 					ticks++
 					if ticks%300 == 0 {
-						sweepSnapshots(dataRoot, cats.entries())
+						sweepSnapshots(dataRoot, cats.entries(), func(file, cat string, savedAt int64) {
+							server.Broadcast("archive", archiveEventPayload(file, cat, savedAt))
+						})
 					}
 					if ticks%50 == 0 {
 						if note := autoStart.poll(store, schema); note != "" {
