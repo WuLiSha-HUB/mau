@@ -6,24 +6,24 @@
 //       上栏 当前使用的运行模式（跟随 / 独立 徽标 · 运行模式 / 模型 / 思考 本猫调整）；
 //       下栏 全部运行模式（一键设默认 / 设备用 / 取消备用 · 本猫用此方案 · 行内编辑）。
 // 数据源：GET  /api/v1/api-role → {role, active, modeId, modeLabel, endpointName, model, thinking, mountLevel,
-//         baseMountId, projectMount, override, catModeId, independent, catModel, catThinking,
-//         modes:[…{modeId, endpointName, model, thinking, mountLevel, baseMountId, projectMount, label, isDefault, isBackup}],
+//         baseMountId, projectMount, toolPack, toolPacks:[{id,name}], override, catModeId, independent, catModel, catThinking,
+//         modes:[…{modeId, endpointName, model, thinking, mountLevel, baseMountId, projectMount, toolPack, label, isDefault, isBackup}],
 //         endpoints:[{endpointName, models}]} · GET /api/v1/inject-profiles（基础挂载下拉：前文方案池）
 // 写面：  POST /api/v1/api-role/toggle（默认 ⇄ 备用）· POST /api/v1/api-mode {modeId}（会话级选定；空串 = 清除）
 //         · POST /api/v1/api-mode/cat {modeId, model, thinking}（本猫独立：modeId 非空 = 选定该方案；
 //           三字段全空 = 清除回到跟随）
 //         · POST /api/v1/llm-modes/default {modeId} · POST /api/v1/llm-modes/backup {modeId}（空 = 取消备用）
-//         · POST /api/v1/llm-modes/edit {modeId, endpointName, model, thinking, mountLevel, baseMountId, projectMount}
-//           （行内编辑 · 上栏 基础挂载 / 项目挂载 / L3挂载 change 即提交——模式级）
+//         · POST /api/v1/llm-modes/edit {modeId, endpointName, model, thinking, mountLevel, baseMountId, projectMount, toolPack}
+//           （行内编辑 · 上栏 基础挂载 / 项目挂载 / L3挂载 / 工具包 change 即提交——模式级）
 // 失败面：读取失败回落占位并出声（不静默显示假值）；写入失败出声（不静默翻转）。
 // ═══════════════════════════════════════════
 
 /// 最近一次读取的运行模式状态（下拉数据源 + 当前选中判据）
 var apiRoleState = {
     active: false, modeId: '', modeLabel: '', endpointName: '', model: '', thinking: '',
-    mountLevel: 0, baseMountId: '', projectMount: '',
+    mountLevel: 0, baseMountId: '', projectMount: '', toolPack: '',
     override: '', catModeId: '', independent: false, catModel: '', catThinking: '',
-    role: '主要', modes: [], endpoints: []
+    role: '主要', modes: [], endpoints: [], toolPacks: []
 };
 
 /// 前文方案池（运行模式「基础挂载」下拉数据源——GET /api/v1/inject-profiles）
@@ -120,6 +120,33 @@ function apiRoleProjectMountControl(current) {
     return sel;
 }
 
+/// 工具包下拉——跟随本猫（""）/ Mau CLI / 各厂商包（选项 = api-role.toolPacks）
+function apiRoleToolPackControl(current) {
+    var sel = document.createElement('select');
+    sel.className = 'apirole-pop-input';
+    var value = (typeof current === 'string') ? current : '';
+    var list = Array.isArray(apiRoleState.toolPacks) ? apiRoleState.toolPacks : [];
+    if (list.length === 0) {
+        list = [{ id: '', name: '跟随本猫' }, { id: 'mau', name: 'Mau CLI' }];
+    }
+    var matched = false;
+    for (var i = 0; i < list.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = list[i].id;
+        opt.textContent = list[i].name || list[i].id || '跟随本猫';
+        if (list[i].id === value) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+    }
+    if (!matched) {
+        var extra = document.createElement('option');
+        extra.value = value;
+        extra.textContent = value + '（不在池）';
+        extra.selected = true;
+        sel.appendChild(extra);
+    }
+    return sel;
+}
+
 /// 标签文本——只显模式本体（端点：模型：思考）；未命中运行模式回落空串（调用方给占位）
 function apiRoleText(d) {
     if (!d || !d.active || !d.modeLabel) {
@@ -160,6 +187,7 @@ function apiRoleRefresh() {
                 mountLevel: (d && typeof d.mountLevel === 'number') ? d.mountLevel : 0,
                 baseMountId: (d && typeof d.baseMountId === 'string') ? d.baseMountId : '',
                 projectMount: (d && typeof d.projectMount === 'string') ? d.projectMount : '',
+                toolPack: (d && typeof d.toolPack === 'string') ? d.toolPack : '',
                 override: (d && typeof d.override === 'string') ? d.override : '',
                 catModeId: (d && typeof d.catModeId === 'string') ? d.catModeId : '',
                 independent: !!(d && d.independent),
@@ -167,7 +195,8 @@ function apiRoleRefresh() {
                 catThinking: (d && typeof d.catThinking === 'string') ? d.catThinking : '',
                 role: (d && typeof d.role === 'string') ? d.role : '主要',
                 modes: (d && Array.isArray(d.modes)) ? d.modes : [],
-                endpoints: (d && Array.isArray(d.endpoints)) ? d.endpoints : []
+                endpoints: (d && Array.isArray(d.endpoints)) ? d.endpoints : [],
+                toolPacks: (d && Array.isArray(d.toolPacks)) ? d.toolPacks : []
             };
             apiRoleRender(d);
             var pop = document.getElementById('apiModePop');
@@ -405,6 +434,7 @@ function apiModeActiveMountApply() {
     var mountEl = document.getElementById('apiPopMountLevel');
     var baseEl = document.getElementById('apiPopBaseMount');
     var projectEl = document.getElementById('apiPopProjectMount');
+    var toolPackEl = document.getElementById('apiPopToolPack');
     var payload = {
         modeId: m.modeId,
         endpointName: m.endpointName || '',
@@ -412,7 +442,8 @@ function apiModeActiveMountApply() {
         thinking: m.thinking || 'high',
         mountLevel: mountEl ? (parseInt(mountEl.value, 10) || 0) : (m.mountLevel || 0),
         baseMountId: baseEl ? baseEl.value : (m.baseMountId || ''),
-        projectMount: projectEl ? projectEl.value : (m.projectMount || 'full')
+        projectMount: projectEl ? projectEl.value : (m.projectMount || 'full'),
+        toolPack: toolPackEl ? toolPackEl.value : (m.toolPack || '')
     };
     fetch('/api/v1/llm-modes/edit', {
         method: 'POST',
@@ -484,6 +515,7 @@ function apiModeDefaultSave(modeId) {
     var mountEl = document.getElementById('apiPopDefMountLevel');
     var baseEl = document.getElementById('apiPopDefBaseMount');
     var projectEl = document.getElementById('apiPopDefProjectMount');
+    var toolPackEl = document.getElementById('apiPopDefToolPack');
     var payload = {
         modeId: modeId,
         endpointName: endEl.value.trim(),
@@ -491,7 +523,8 @@ function apiModeDefaultSave(modeId) {
         thinking: thinkEl.value,
         mountLevel: mountEl ? (parseInt(mountEl.value, 10) || 0) : 0,
         baseMountId: baseEl ? baseEl.value : '',
-        projectMount: projectEl ? projectEl.value : 'full'
+        projectMount: projectEl ? projectEl.value : 'full',
+        toolPack: toolPackEl ? toolPackEl.value : ''
     };
     fetch('/api/v1/llm-modes/edit', {
         method: 'POST',
@@ -660,6 +693,10 @@ function apiModeRowEdit(row, mode) {
     mountCtl.id = 'apiPopDefMountLevel';
     box.appendChild(apiModePopRow('L3挂载', mountCtl));
 
+    var toolPackCtl = apiRoleToolPackControl(mode.toolPack || '');
+    toolPackCtl.id = 'apiPopDefToolPack';
+    box.appendChild(apiModePopRow('工具包', toolPackCtl));
+
     // 端点别名切换 → 模型下拉候选随端点绑定模型重建
     endSel.addEventListener('change', function () {
         var wrap = document.getElementById('apiPopDefModel');
@@ -770,6 +807,12 @@ function apiModePopShow() {
     mountCtl.title = 'L3挂载（模式级——改的是该运行模式自身）';
     mountCtl.addEventListener('change', apiModeActiveMountApply);
     sec1.appendChild(apiModePopRow('L3挂载', mountCtl));
+
+    var toolPackCtl = apiRoleToolPackControl(apiRoleState.toolPack || '');
+    toolPackCtl.id = 'apiPopToolPack';
+    toolPackCtl.title = '工具包（模式级——改的是该运行模式自身）';
+    toolPackCtl.addEventListener('change', apiModeActiveMountApply);
+    sec1.appendChild(apiModePopRow('工具包', toolPackCtl));
 
     var actions1 = document.createElement('div');
     actions1.className = 'apirole-pop-actions';

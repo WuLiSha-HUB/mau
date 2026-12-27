@@ -261,3 +261,54 @@ func TestLlmModesMountLevel(t *testing.T) {
 		t.Fatalf("mountLevel 越界应被拒：%s", bad.Body.String())
 	}
 }
+
+// TestLlmModesToolPack 工具包进入运行模式（2026-12-27）——POST/edit 带 toolPack 落盘并回显；
+// GET 带 toolPacks 选项清单（首项 "" 跟随本猫 + mau + 厂商包）；非法值被拒。
+func TestLlmModesToolPack(t *testing.T) {
+	deps, _ := newModeTestDeps(t)
+	items := listLlmModes(t, deps) // 触发默认模式 seed
+	if len(items) != 1 {
+		t.Fatalf("应 1 条默认模式，实际 %d", len(items))
+	}
+	if items[0].ToolPack != "" {
+		t.Fatalf("默认模式 toolPack 应为空（跟随本猫），实际 %q", items[0].ToolPack)
+	}
+	rec := do(t, deps, http.MethodGet, "/api/v1/llm-modes", "")
+	var listed struct {
+		ToolPacks []toolPackChoice `json:"toolPacks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("toolPacks 解析失败：%v", err)
+	}
+	if len(listed.ToolPacks) < 2 || listed.ToolPacks[0].ID != "" || listed.ToolPacks[1].ID != "mau" {
+		t.Fatalf("toolPacks 头两项应为 跟随本猫(空) / mau：%+v", listed.ToolPacks)
+	}
+	add := do(t, deps, http.MethodPost, "/api/v1/llm-modes", `{"endpointName":"Rushiera","model":"high","thinking":"max","toolPack":"dsh"}`)
+	var created struct {
+		OK     bool   `json:"ok"`
+		ModeID string `json:"modeId"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(add.Body.Bytes(), &created); err != nil {
+		t.Fatalf("新建回执解析失败：%v", err)
+	}
+	if !created.OK {
+		t.Fatalf("新建带 toolPack 失败：%s", add.Body.String())
+	}
+	items = listLlmModes(t, deps)
+	for _, it := range items {
+		if it.ModeID == created.ModeID && it.ToolPack != "dsh" {
+			t.Fatalf("toolPack 落盘不符：%q", it.ToolPack)
+		}
+	}
+	edit := do(t, deps, http.MethodPost, "/api/v1/llm-modes/edit",
+		`{"modeId":"`+created.ModeID+`","endpointName":"Rushiera","model":"high","thinking":"max","toolPack":"mau"}`)
+	if !strings.Contains(edit.Body.String(), `"ok":true`) {
+		t.Fatalf("编辑 toolPack 失败：%s", edit.Body.String())
+	}
+	bad := do(t, deps, http.MethodPost, "/api/v1/llm-modes/edit",
+		`{"modeId":"`+created.ModeID+`","endpointName":"Rushiera","model":"high","thinking":"max","toolPack":"bogus"}`)
+	if strings.Contains(bad.Body.String(), `"ok":true`) {
+		t.Fatalf("非法 toolPack 应被拒：%s", bad.Body.String())
+	}
+}

@@ -30,6 +30,8 @@ type apiRoleModeItem struct {
 	BaseMountId string `json:"baseMountId"`
 	// ProjectMount 项目挂载范围（none / project / l2job / full；"" = 完整缺省）
 	ProjectMount string `json:"projectMount"`
+	// ToolPack 工具包（"" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id）
+	ToolPack string `json:"toolPack"`
 	// Label 模式计划文本（端点名称：模型：思考）
 	Label string `json:"label"`
 	// IsDefault 默认模式标记
@@ -68,6 +70,10 @@ type apiRolePayload struct {
 	BaseMountId string `json:"baseMountId"`
 	// ProjectMount 当前生效模式项目挂载范围（none / project / l2job / full；"" = 完整缺省）
 	ProjectMount string `json:"projectMount"`
+	// ToolPack 当前生效模式工具包（"" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id）
+	ToolPack string `json:"toolPack"`
+	// ToolPacks 工具包选项（会话页运行模式小窗「工具包」下拉数据源——"" 跟随本猫 + mau + 厂商包）
+	ToolPacks []toolPackChoice `json:"toolPacks"`
 	// Override 会话级选定模式（modeId；空 = 跟随默认 / 备用角色）
 	Override string `json:"override"`
 	// CatModeId 本猫独立选定的模式身份（cat.cfg runModeAdjust.ModeID；空 = 未独立）
@@ -155,6 +161,7 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llm
 		Independent: override != "" || catModeID != "",
 		Modes:       []apiRoleModeItem{},
 		Endpoints:   []apiRoleEndpointItem{},
+		ToolPacks:   toolPackChoices(),
 	}
 	if modeStore != nil {
 		for _, mode := range modeStore.Configs() {
@@ -166,6 +173,7 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llm
 				MountLevel:   mode.MountLevel,
 				BaseMountId:  mode.BaseMountId,
 				ProjectMount: mode.ProjectMount,
+				ToolPack:     mode.ToolPack,
 				Label:        mode.Label(),
 				IsDefault:    mode.IsDefault,
 				IsBackup:     mode.IsBackup,
@@ -181,6 +189,7 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llm
 			payload.MountLevel = active.MountLevel
 			payload.BaseMountId = active.BaseMountId
 			payload.ProjectMount = active.ProjectMount
+			payload.ToolPack = active.ToolPack
 			if sess != nil {
 				if adjustModeID, adjustModel, adjustThinking := sess.CatRunModeAdjust(); adjustModeID != "" && adjustModeID == active.ModeID {
 					payload.CatModel = adjustModel

@@ -133,12 +133,13 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 		func(absPath string) (string, error) { return packFS.ReadTextAuto(absPath) },
 	)
 
-	// 工具面——工具包优先（cat.cfg.toolPack 非空 → 厂商包声明面）；否则授权集实时口径快照 → 声明面裁剪
-	// → 会话快照优先（A221：重启不改面，仅 session.new 换新）
+	// 工具面——工具包优先（生效工具包 = 生效运行模式 ToolPack 非空 → 否则 cat.cfg.toolPack → 厂商包声明面）；
+	// 否则授权集实时口径快照 → 声明面裁剪 → 会话快照优先（A221：重启不改面，仅 session.new 换新）
 	includePrivileged := toolpool.IsDefaultCatKey(catID)
 	var authorized []string
 	var poolSpecs []session.ToolSpec
-	packSpecs, packNames, pack := packToolSpecs(cfg)
+	activeMode := activeModePtr(sess, modeStore)
+	packSpecs, packNames, pack := packToolSpecsFor(cfg, activeMode)
 	if pack != nil {
 		authorized = packNames
 		poolSpecs = packSpecs
@@ -234,7 +235,7 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	if pack != nil {
 		sess.SetAuthorizer(func(name string) bool { return authorizedSet[name] })
 		sess.SetPackToolNotice(packToolNotice(pack))
-		sess.SetPackToolExec(makePackToolExec(workspace, cfg, store, schema, wiring.LLMStore, catID, client, func(text string) {
+		sess.SetPackToolExec(makePackToolExecFor(config.ResolveToolPackForMode(cfg, activeMode), workspace, cfg, store, schema, wiring.LLMStore, catID, client, func(text string) {
 			if sess.Pending != nil {
 				sess.Pending.PostSystem(session.SysKindSystemAuto, text, "")
 			}

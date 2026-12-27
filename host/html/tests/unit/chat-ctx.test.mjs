@@ -211,15 +211,17 @@ describe('前文弹层——失败可见', () => {
 
 // ── ⑤ 运行模式标签（apirole.js —— 标签精简 + 右键两栏小窗） ───────────────────────────
 describe('运行模式标签（apirole.js）', () => {
-    const MODE_DEFAULT = { modeId: 'm-default', endpointName: 'Rushiera', model: 'high', thinking: 'max', mountLevel: 0, baseMountId: '', projectMount: 'full', label: 'Rushiera：high：max', isDefault: true, isBackup: false };
-    const MODE_BACKUP = { modeId: 'm-backup', endpointName: 'Rushiera', model: 'low', thinking: 'high', mountLevel: 0, baseMountId: '', projectMount: 'project', label: 'Rushiera：low：high', isDefault: false, isBackup: true };
-    const MODE_EXTRA = { modeId: 'm-extra', endpointName: 'Rushiera', model: 'mid', thinking: 'high', mountLevel: 0, baseMountId: '', projectMount: 'l2job', label: 'Rushiera：mid：high', isDefault: false, isBackup: false };
+    const MODE_DEFAULT = { modeId: 'm-default', endpointName: 'Rushiera', model: 'high', thinking: 'max', mountLevel: 0, baseMountId: '', projectMount: 'full', toolPack: '', label: 'Rushiera：high：max', isDefault: true, isBackup: false };
+    const MODE_BACKUP = { modeId: 'm-backup', endpointName: 'Rushiera', model: 'low', thinking: 'high', mountLevel: 0, baseMountId: '', projectMount: 'project', toolPack: 'dsh', label: 'Rushiera：low：high', isDefault: false, isBackup: true };
+    const MODE_EXTRA = { modeId: 'm-extra', endpointName: 'Rushiera', model: 'mid', thinking: 'high', mountLevel: 0, baseMountId: '', projectMount: 'l2job', toolPack: '', label: 'Rushiera：mid：high', isDefault: false, isBackup: false };
+    const TOOL_PACKS = [{ id: '', name: '跟随本猫' }, { id: 'mau', name: 'Mau CLI' }, { id: 'dsh', name: 'deepseek-harness' }];
     const ROLE_PAYLOAD = {
         role: '主要', active: true, modeId: MODE_DEFAULT.modeId, modeLabel: MODE_DEFAULT.label,
-        endpointName: 'Rushiera', model: 'high', thinking: 'max', mountLevel: 0, baseMountId: '', projectMount: 'full', override: '',
+        endpointName: 'Rushiera', model: 'high', thinking: 'max', mountLevel: 0, baseMountId: '', projectMount: 'full', toolPack: '', override: '',
         catModeId: '', independent: false,
         catModel: '', catThinking: '', modes: [MODE_DEFAULT, MODE_BACKUP],
-        endpoints: [{ endpointName: 'Rushiera', models: ['high', 'mid', 'low'] }]
+        endpoints: [{ endpointName: 'Rushiera', models: ['high', 'mid', 'low'] }],
+        toolPacks: TOOL_PACKS
     };
 
     it('读运行模式渲染标签——只显模式本体（无「运行模式」前缀 / 无小三角）', async () => {
@@ -398,8 +400,9 @@ describe('运行模式标签（apirole.js）', () => {
         expect(document.getElementById('apiPopDefMountLevel')).not.toBeNull();
         expect(document.getElementById('apiPopDefBaseMount')).not.toBeNull();
         expect(document.getElementById('apiPopDefProjectMount')).not.toBeNull();
+        expect(document.getElementById('apiPopDefToolPack')).not.toBeNull();
         const editLabels = Array.from(row.querySelectorAll('.apirole-pop-row .apirole-pop-label')).map((n) => n.textContent);
-        expect(editLabels).toEqual(['端点别名', '模型', '思考', '基础挂载', '项目挂载', 'L3挂载']);
+        expect(editLabels).toEqual(['端点别名', '模型', '思考', '基础挂载', '项目挂载', 'L3挂载', '工具包']);
         document.getElementById('apiPopDefModel').value = 'low';
         document.getElementById('apiPopDefThinking').value = 'low';
         const saveBtn = Array.from(row.querySelectorAll('button')).find((b) => b.textContent === '保存模式');
@@ -407,7 +410,7 @@ describe('运行模式标签（apirole.js）', () => {
         await flushMicro();
         const posts = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/llm-modes/edit') >= 0);
         expect(posts.length).toBe(1);
-        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: MODE_DEFAULT.modeId, endpointName: 'Rushiera', model: 'low', thinking: 'low', mountLevel: 0, baseMountId: '', projectMount: 'full' });
+        expect(JSON.parse(posts[0].opt.body)).toEqual({ modeId: MODE_DEFAULT.modeId, endpointName: 'Rushiera', model: 'low', thinking: 'low', mountLevel: 0, baseMountId: '', projectMount: 'full', toolPack: '' });
         window.apiModePopClose();
     });
 
@@ -434,7 +437,7 @@ describe('运行模式标签（apirole.js）', () => {
         expect(Array.from(projectSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
         expect(projectSel.value).toBe('full');
         const topLabels = Array.from(document.querySelectorAll('#apiModePop .apirole-pop-sec:first-child .apirole-pop-row .apirole-pop-label')).map((n) => n.textContent);
-        expect(topLabels).toEqual(['运行模式', '模型', '思考', '基础挂载', '项目挂载', 'L3挂载']);
+        expect(topLabels).toEqual(['运行模式', '模型', '思考', '基础挂载', '项目挂载', 'L3挂载', '工具包']);
         projectSel.value = 'project';
         mountSel.value = '2';
         mountSel.dispatchEvent(new Event('change'));
@@ -443,7 +446,35 @@ describe('运行模式标签（apirole.js）', () => {
         expect(edits.length).toBe(1);
         expect(JSON.parse(edits[0].opt.body)).toEqual({
             modeId: MODE_DEFAULT.modeId, endpointName: 'Rushiera', model: 'high', thinking: 'max',
-            mountLevel: 2, baseMountId: '', projectMount: 'project'
+            mountLevel: 2, baseMountId: '', projectMount: 'project', toolPack: ''
+        });
+        window.apiModePopClose();
+    });
+
+    it('上栏工具包 change 即提交——工具包进入运行模式（模式级 toolPack）', async () => {
+        const calls = mockEndpoints({
+            '/api/v1/api-role': Object.assign({}, ROLE_PAYLOAD),
+            '/api/v1/inject-profiles': { ok: true, items: [{ id: 'mau-default', name: 'Mau默认', builtin: true }] },
+            '/api/v1/llm-modes/edit': { ok: true }
+        });
+        window.apiRoleRefresh();
+        await flushMicro();
+        document.getElementById('chatApiRole').dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }));
+        await flushMicro();
+        await flushMicro();
+        const tpSel = document.getElementById('apiPopToolPack');
+        expect(tpSel).not.toBeNull();
+        expect(Array.from(tpSel.options).map((o) => o.value)).toEqual(['', 'mau', 'dsh']);
+        expect(Array.from(tpSel.options).map((o) => o.textContent)).toEqual(['跟随本猫', 'Mau CLI', 'deepseek-harness']);
+        expect(tpSel.value).toBe('');
+        tpSel.value = 'dsh';
+        tpSel.dispatchEvent(new Event('change'));
+        await flushMicro();
+        const edits = calls.filter((c) => c.opt && c.opt.method === 'POST' && String(c.url).indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edits.length).toBe(1);
+        expect(JSON.parse(edits[0].opt.body)).toEqual({
+            modeId: MODE_DEFAULT.modeId, endpointName: 'Rushiera', model: 'high', thinking: 'max',
+            mountLevel: 0, baseMountId: '', projectMount: 'full', toolPack: 'dsh'
         });
         window.apiModePopClose();
     });

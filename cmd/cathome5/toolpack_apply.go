@@ -6,15 +6,27 @@ import (
 	"cathome5/host/toolpack"
 )
 
-// packToolSpecs 工具包 → 会话声明面（nil, nil, nil = mau 模式 / 未命中厂商包）。
+// packToolSpecs 本猫 cat.cfg.toolPack → 会话声明面（nil, nil, nil = mau 模式 / 未命中厂商包）。
 //
-// 包内工具只有 schema 声明、没有执行面（本轮只做工具面声明）——调用方须同时接
-// packToolNotice 回执面（SetPackToolNotice），调用时给具名 ERR 而不是进 OA 空等。
+// 兼容旧调用 / 测试；生效面请用 packToolSpecsFor（模式级 toolPack 优先 → 本猫 cat.cfg.toolPack）。
 func packToolSpecs(cfg *config.CatCfg) ([]session.ToolSpec, []string, *toolpack.Pack) {
 	if cfg == nil {
 		return nil, nil, nil
 	}
-	pack, ok := toolpack.Lookup(cfg.ToolPack)
+	return packToolSpecsByID(cfg.ToolPack)
+}
+
+// packToolSpecsFor 生效工具包（生效运行模式 ToolPack 非空优先 → 本猫 cat.cfg.toolPack）→ 会话声明面。
+//
+// 包内工具只有 schema 声明、没有执行面（本轮只做工具面声明）——调用方须同时接
+// packToolNotice 回执面（SetPackToolNotice），调用时给具名 ERR 而不是进 OA 空等。
+func packToolSpecsFor(cfg *config.CatCfg, active *config.LlmModeConfig) ([]session.ToolSpec, []string, *toolpack.Pack) {
+	return packToolSpecsByID(config.ResolveToolPackForMode(cfg, active))
+}
+
+// packToolSpecsByID 按工具包 id 取声明面（nil, nil, nil = mau 模式 / 未命中厂商包）。
+func packToolSpecsByID(id string) ([]session.ToolSpec, []string, *toolpack.Pack) {
+	pack, ok := toolpack.Lookup(id)
 	if !ok {
 		return nil, nil, nil
 	}

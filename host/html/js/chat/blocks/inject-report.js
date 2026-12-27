@@ -295,9 +295,9 @@ function irAutoToggle() {
     }).catch(function () { /* 兜底：宿主不可达——保持原态 */ });
 }
 
-// ── 工具包选择器（2026-12-19）────────────────────
-// 「已启用 N 个工具」右侧：默认「mau 模式」；点击下拉选择（mau 模式 + 八家 tools schema 包）。
-// 数据源：toolpack.js 的 toolPackState.packs（页载已拉）/ 兜底静态名表；写面 POST /api/v1/toolpack（新会话生效）。
+// ── 工具包选择器（2026-12-19 · 2026-12-27 迁运行模式内）────────────────────
+// 注入报告「运行模式内」区：模式级 toolPack（跟随本猫 "" / mau 模式 / 八家 tools schema 包）。
+// 数据源：toolpack.js 的 toolPackState.packs（页载已拉）/ 兜底静态名表；写面 /api/v1/llm-modes/edit（模式级生效，新会话）。
 var IR_PACK_NAMES = {
     'mau': 'Mau CLI',
     'claude-code': 'Claude Code CLI',
@@ -322,16 +322,24 @@ function irPackName(id) {
 }
 
 function irPackPickerHtml(packId) {
-    var id = packId || 'mau';
-    return '<select class="ir-pack-sel" data-ir-pack="1" title="工具包——点击下拉选择（Mau CLI / 各家 tools schema 包）；切换后新会话生效">'
-        + '<option value="' + mdEscapeHtml(id) + '" selected>' + mdEscapeHtml(irPackName(id)) + '</option></select>'
+    var id = (typeof packId === 'string') ? packId : '';
+    var label = id ? irPackName(id) : '跟随本猫';
+    return '<select class="ir-pack-sel" data-ir-pack="1" title="工具包（运行模式内 · 模式级）——点击下拉选择（跟随本猫 / Mau CLI / 各家 tools schema 包）；切换后新会话生效">'
+        + '<option value="' + mdEscapeHtml(id) + '" selected>' + mdEscapeHtml(label) + '</option></select>'
         + '<span class="ir-pack-hint" data-ir-pack-hint="1"></span>';
 }
 
 function irRenderPackOptions(sel, packs) {
     if (!sel || !packs) { return; }
-    var cur = sel.value || 'mau';
+    var cur = sel.value;
     sel.textContent = '';
+    // 首项 = 跟随本猫（""，模式级空 = 不覆盖 cat.cfg.toolPack）
+    var follow = document.createElement('option');
+    follow.value = '';
+    follow.textContent = '跟随本猫（cat.cfg）';
+    follow.title = '跟随本猫 cat.cfg.toolPack（模式级 ToolPack 空串 = 不覆盖本猫设置）';
+    if (cur === '') { follow.selected = true; }
+    sel.appendChild(follow);
     for (var i = 0; i < packs.length; i++) {
         var opt = document.createElement('option');
         opt.value = packs[i].id;
@@ -343,7 +351,7 @@ function irRenderPackOptions(sel, packs) {
     }
 }
 
-/// 填充下拉选项（toolPackState 未载入时补拉一次 GET /api/v1/toolpack——同块多个下拉共享一次在途拉取）
+/// 填充下拉选项（toolPackState 未载入时补拉一次 GET /api/v1/toolpack——列出可用包清单；同块多个下拉共享一次在途拉取）
 var irPackFillPending = false;
 var irPackFillWaiters = [];
 
@@ -388,37 +396,21 @@ function irBindPack(bubble) {
     }
 }
 
-/// 单个工具包下拉——填充选项 + change 提交 + 同块各下拉同步取值
+/// 单个工具包下拉——填充选项 + change 提交（模式级 toolPack：/api/v1/llm-modes/edit）
 function irBindPackSelect(bubble, sel) {
     if (!sel) { return; }
     irFillPackSelect(sel);
     sel.addEventListener('change', function () {
         var id = sel.value;
-        var cat = (typeof appState !== 'undefined' && appState && appState.meta && appState.meta.catId) ? appState.meta.catId : '';
         var hint = (sel.parentNode && sel.parentNode.querySelector)
             ? sel.parentNode.querySelector('[data-ir-pack-hint]') : null;
-        fetch('/api/v1/toolpack', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cat: cat, pack: id })
-        }).then(function (r) { return r.json(); }).then(function (d) {
+        irModeToolPackSubmit(id).then(function (d) {
             if (!d || !d.ok) {
-                if (hint) { hint.textContent = '切换失败：' + ((d && d.error) || '未知错误'); }
+                if (hint) { hint.textContent = '切换失败：' + ((d && (d.error || d.reason)) || '未知错误'); }
                 return;
             }
-            if (typeof toolPackState !== 'undefined' && toolPackState) {
-                toolPackState.current = d.toolPack || id;
-                if (d.packs && d.packs.length) { toolPackState.packs = d.packs; }
-                toolPackState.loaded = true;
-            }
             if (hint) {
-                hint.textContent = '已切换为 ' + irPackName(d.toolPack || id)
-                    + ' —— 新会话生效（点顶栏「新会话」后本段工具列表随之对应）';
-            }
-            // 同一注入报告块里的其它工具包下拉同步取值（只看回复一行 / 已启用工具头并存）
-            if (bubble) {
-                var all = bubble.querySelectorAll('[data-ir-pack]');
-                for (var j = 0; j < all.length; j++) { all[j].value = d.toolPack || id; }
+                hint.textContent = '已设为 ' + (id ? irPackName(id) : '跟随本猫') + ' —— 新会话生效';
             }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
@@ -426,10 +418,67 @@ function irBindPackSelect(bubble, sel) {
     });
 }
 
+/// 模式级工具包提交——取当前生效运行模式（/api/v1/api-role）→ 整行送 /api/v1/llm-modes/edit
+function irModeToolPackSubmit(packId) {
+    return fetch('/api/v1/api-role')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.active || !d.modeId) {
+                return { ok: false, error: '无生效运行模式（配置页 → 运行模式 添加）' };
+            }
+            var m = null;
+            var modes = d.modes || [];
+            for (var i = 0; i < modes.length; i++) {
+                if (modes[i] && modes[i].modeId === d.modeId) { m = modes[i]; break; }
+            }
+            if (!m) {
+                m = {
+                    endpointName: d.endpointName, model: d.model, thinking: d.thinking,
+                    mountLevel: d.mountLevel, baseMountId: d.baseMountId,
+                    projectMount: d.projectMount, toolPack: d.toolPack
+                };
+            }
+            var payload = {
+                modeId: d.modeId,
+                endpointName: m.endpointName || '',
+                model: m.model || '',
+                thinking: m.thinking || 'high',
+                mountLevel: (typeof m.mountLevel === 'number') ? m.mountLevel : 0,
+                baseMountId: m.baseMountId || '',
+                projectMount: m.projectMount || 'full',
+                toolPack: (typeof packId === 'string') ? packId : ''
+            };
+            return fetch('/api/v1/llm-modes/edit', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            }).then(function (r) { return r.json(); });
+        });
+}
+
+/// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
+function irProjectMountLabel(value) {
+    if (value === 'none') { return '无：不带档案与Job'; }
+    if (value === 'project') { return 'project：仅Project档案'; }
+    if (value === 'l2job') { return 'L2Job：仅Job三件'; }
+    return '完整：档案+Job';
+}
+
+/// L3挂载档位短文案（未挂载项目时纯文本显示——不渲染档位按钮）
+function irLevelShortLabel(level) {
+    if (level === 0) { return '无：不携带'; }
+    if (level === 1) { return '普通：仅readme'; }
+    if (level === 2) { return '专家：L3主目录'; }
+    return '精通：L3全目录+skill';
+}
+
+/// 注入报告块（2026-12-27 重排）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
+/// 全部视图与只看回复视图（core）同一结构——core 只隐藏文件明细（.ir-cols）与工具组（.ir-tools）。
+/// 运行模式内：运行模式标签 / 基础挂载 / 项目挂载 / L3挂载（档位按钮，未挂载时纯文本）/ 工具包（模式级下拉）。
+/// 运行模式外：挂载项目按钮 + 自动识别 + 已挂载提示。
 function injectReportHtml(p) {
     var d = p || {};
     var files = d.files || [];
-    var total = d.total || 0;
     var ok = d.ok || 0;
     var missing = d.missing || 0;
     var failed = d.failed || 0;
@@ -444,38 +493,58 @@ function injectReportHtml(p) {
     tokK = Math.round(tokK / 1000);
     // 档位额外语料 k 值——专家=L3 除 readme；精通=L3 除 readme + skill package 本目录除 _index（3.07 KB/k token）
     var extraK = irExtraK(mount, files, level);
+    var hasToolPack = (typeof d.toolPack === 'string');
 
     var html = '<div class="inject-report">'
         + '<div class="ir-head">📚 前文加载：' + rows.length + ' 行 / ' + files.length + ' 件 · ' + ok + ' 成功'
         + (missing > 0 ? ' · 缺失 ' + missing : '')
         + (failed > 0 ? ' · 失败 ' + failed : '')
         + ' · ≈' + tokK + 'k token</div>';
-    // 只看回复（core）视图专显一行工具包下拉——只显示加载包（可选切换），不显示工具明细（该视图 .ir-tools 整块隐藏）
-    // 仅新报告（带 toolPack 字段）出该行——旧载荷无包字段不凭空显示「Mau CLI」
-    if (d.toolPack) {
-        html += '<div class="ir-toolpack-line"><span class="ir-toolpack-label">工具包</span>'
-            + irPackPickerHtml(d.toolPack) + '</div>';
-    }
-    if (rows.length > 0) { html += irColsHtml(rows); }
-    html += '<div class="ir-actions">'
+
+    // ── 运行模式内（模式级选项）——本次注入时的生效运行模式快照 ──
+    html += '<div class="ir-zone ir-zone-mode">'
+        + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式内</span>'
+        + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span></div>'
+        + '<div class="ir-zone-body">'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
+        + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">基础挂载</span><span class="ir-mode-val">'
+        + mdEscapeHtml(d.baseMountName || d.baseMountId || '未设') + '</span></span>'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">项目挂载</span><span class="ir-mode-val">'
+        + mdEscapeHtml(irProjectMountLabel(d.projectMount)) + '</span></span>'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">L3挂载</span><span class="ir-mode-level-holder">'
+        + (mount ? irExpertBtnHtml(level, extraK) : '<span class="ir-mode-val">' + mdEscapeHtml(irLevelShortLabel(level)) + '</span>')
+        + '</span></span>'
+        + '<span class="ir-mode-item ir-toolpack-line"><span class="ir-mode-key">工具包</span>'
+        + (hasToolPack ? irPackPickerHtml(d.toolPack) : '<span class="ir-mode-val">—</span>')
+        + '</span>'
+        + '</div></div>';
+
+    // ── 运行模式外（猫 / 会话级选项）──
+    html += '<div class="ir-zone ir-zone-out">'
+        + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式外</span>'
+        + '<span class="ir-zone-sub">猫 / 会话级选项（挂载项目 · 自动识别）</span></div>'
+        + '<div class="ir-actions">'
         + '<button class="ir-btn' + (mount ? ' on' : '') + '" data-ir-mount="1">'
         + (mount ? '✕ 取消 ' + mdEscapeHtml(mount) + ' 挂载' : '＋ 选择项目') + '</button>'
         + irAutoBtnHtml()
-        + (mount ? irExpertBtnHtml(level, extraK) : '')
         + '<span class="ir-hint">' + (mount
             ? ('已挂载 ' + mdEscapeHtml(mount) + (d.mountDesc ? ' —— ' + mdEscapeHtml(d.mountDesc) : ''))
             : '未挂载项目——只带基线') + '</span>'
         + '</div>'
-        + '<div class="ir-picker" style="display:none"></div>';
+        + '<div class="ir-picker" style="display:none"></div>'
+        + '</div>';
+
+    if (rows.length > 0) { html += irColsHtml(rows); }
+
     // 注入工具组——独立分区（每组一行：这一行工具开着能做什么；非全开先报能做、再说缺什么）
-    // 2026-12-19：零工具的工具包（claude-desktop = 无工具模式）也要出工具头 + 下拉——否则选到 0 工具包后
+    // 2026-12-19：零工具的工具包（claude-desktop = 无工具模式）也要出工具头——否则选到 0 工具包后
     // 整段消失，没法在下拉里切回别的模式。判据 = 报告带 toolPack 字段（新报告恒带；旧报告零工具保持旧行为）
     var groups = d.toolGroups || [];
-    if (groups.length > 0 || !!d.toolPack) {
+    if (groups.length > 0 || hasToolPack) {
         var toolCount = 0;
         for (var g = 0; g < groups.length; g++) { toolCount = toolCount + (groups[g].tools || []).length; }
-        html += '<div class="ir-tools"><div class="ir-tools-head"><span>🛠️ 已启用 ' + toolCount + ' 个工具</span>'
-            + irPackPickerHtml(d.toolPack || 'mau') + '</div>';
+        html += '<div class="ir-tools"><div class="ir-tools-head"><span>🛠️ 已启用 ' + toolCount + ' 个工具</span></div>';
         for (var g2 = 0; g2 < groups.length; g2++) { html += irToolLineHtml(groups[g2]); }
         if (groups.length === 0) {
             html += '<div class="ir-tool-row ir-tool-empty">（这个工具包不带工具——无工具模式，点上方下拉可切回其他模式）</div>';
@@ -535,13 +604,20 @@ function irBindMount(bubble, mountNow, levelNow) {
         ensureExpertBtn();
     }
 
-    // 档位按钮补件——渲染时未挂载（页面上没有该按钮）→ 首次挂载后动态补到「取消挂载」右边
+    // 档位按钮补件——渲染时未挂载（页面上没有该按钮）→ 首次挂载后动态补进「运行模式内 · L3挂载」位
+    // （无 holder 的旧结构回落插在「取消挂载」右边）
     function ensureExpertBtn() {
         if (expBtn || !mountNow) { return; }
         var wrap = document.createElement('div');
         wrap.innerHTML = irExpertBtnHtml(levelNow);
         expBtn = wrap.firstChild;
-        btn.insertAdjacentElement('afterend', expBtn);
+        var holder = bubble.querySelector('.ir-mode-level-holder');
+        if (holder) {
+            holder.textContent = '';
+            holder.appendChild(expBtn);
+        } else {
+            btn.insertAdjacentElement('afterend', expBtn);
+        }
         bindLevelClick();
     }
 

@@ -14,15 +14,27 @@ import (
 
 // makePackToolExec 构造本猫本包的原生执行器（一包一个独立执行面——换包走新会话重新装配）。
 //
-// 返回 nil = 非工具包（mau 模式）。执行器自持全部会话态（cwd / 已读集 / 任务 / 目标 / 进程簿），
-// 不同包互不可见；文件面复用本猫受控根表（同一份 enabledRoots 过滤结果）。
+// 返回 nil = 非工具包（mau 模式）。本猫 cat.cfg.toolPack 口径——模式级覆盖见 makePackToolExecFor。
 func makePackToolExec(workspace *config.WorkspaceConfig, cfg *config.CatCfg, store *config.Store,
 	schema *config.Schema, llmStore *config.LlmAPIStore, catID string, client *llm.Client,
 	notify func(text string), rootsLive *rootsLive) func(name, argsJSON string) (string, bool) {
 	if cfg == nil {
 		return nil
 	}
-	packID := toolpack.Normalize(cfg.ToolPack)
+	return makePackToolExecFor(cfg.ToolPack, workspace, cfg, store, schema, llmStore, catID, client, notify, rootsLive)
+}
+
+// makePackToolExecFor 工具包原生执行器（显式生效包 id——模式级 toolPack 优先解析后传入）。
+//
+// 返回 nil = 非工具包（mau 模式）。执行器自持全部会话态（cwd / 已读集 / 任务 / 目标 / 进程簿），
+// 不同包互不可见；文件面复用本猫受控根表（同一份 enabledRoots 过滤结果）。
+func makePackToolExecFor(packID string, workspace *config.WorkspaceConfig, cfg *config.CatCfg, store *config.Store,
+	schema *config.Schema, llmStore *config.LlmAPIStore, catID string, client *llm.Client,
+	notify func(text string), rootsLive *rootsLive) func(name, argsJSON string) (string, bool) {
+	if cfg == nil {
+		return nil
+	}
+	packID = toolpack.Normalize(packID)
 	if packID == toolpack.MauID {
 		return nil
 	}

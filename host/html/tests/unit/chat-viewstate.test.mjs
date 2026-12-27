@@ -276,7 +276,7 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         expect(altBox().querySelector('[data-type="reason"]')).toBeNull();
     });
 
-    it('只看回复：注入报告额外显示一行工具包下拉（可选加载包 · Mau CLI，不显示工具明细）', () => {
+    it('只看回复：注入报告工具包下拉（运行模式内）——跟随本猫 + 各包 · 不显示工具明细', () => {
         window.toolPackState.packs = [
             { id: 'mau', name: 'Mau CLI', toolCount: 84 },
             { id: 'dsh', name: 'deepseek-harness', toolCount: 24 }
@@ -297,10 +297,42 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         const sel = line.querySelector('select[data-ir-pack]');
         expect(sel).not.toBeNull();
         expect(sel.value).toBe('mau');
-        expect(sel.options.length).toBe(2);
-        expect(sel.options[0].textContent).toBe('Mau CLI');
-        expect(sel.options[1].textContent).toBe('deepseek-harness');
+        expect(sel.options.length).toBe(3);
+        expect(sel.options[0].textContent).toContain('跟随本猫');
+        expect(sel.options[1].textContent).toBe('Mau CLI');
+        expect(sel.options[2].textContent).toBe('deepseek-harness');
         expect(line.textContent).not.toContain('text-read');
+    });
+
+    it('注入报告重排——运行模式内 / 外两区（模式内：运行模式/基础挂载/项目挂载/L3挂载/工具包；模式外：挂载项目/自动识别）', () => {
+        window.toolPackState.packs = [{ id: 'mau', name: 'Mau CLI', toolCount: 84 }];
+        window.toolPackState.loaded = true;
+        const row = window.buildInjectReportBlock({
+            files: [{ file: 'ccbp:L3/Mau/readme.md', status: 'ok', bytes: 100, chars: 100 }],
+            total: 1, ok: 1, missing: 0, failed: 0, toolGroups: [],
+            mount: 'Mau', mountLevel: 2, mountAuto: true, mountDesc: '一句话',
+            toolPack: 'mau', modeLabel: 'Rushiera：high：max',
+            baseMountId: 'mau-default', baseMountName: 'Mau默认', projectMount: 'full'
+        });
+        document.getElementById('chatMsgs').appendChild(row);
+        const zone = row.querySelector('.ir-zone-mode');
+        expect(zone).not.toBeNull();
+        const modeText = zone.textContent;
+        expect(modeText).toContain('运行模式内');
+        expect(modeText).toContain('Rushiera：high：max');
+        expect(modeText).toContain('Mau默认');
+        expect(modeText).toContain('完整：档案+Job');
+        expect(modeText).toContain('专家');
+        const out = row.querySelector('.ir-zone-out');
+        expect(out).not.toBeNull();
+        expect(out.textContent).toContain('运行模式外');
+        expect(out.querySelector('[data-ir-mount]')).not.toBeNull();
+        expect(out.querySelector('[data-ir-auto]')).not.toBeNull();
+        // 档位按钮在运行模式内区
+        expect(zone.querySelector('[data-ir-expert]')).not.toBeNull();
+        // 工具包选择器在运行模式内区（工具组头不再重复）
+        expect(zone.querySelector('select[data-ir-pack]')).not.toBeNull();
+        expect(row.querySelectorAll('.ir-tools-head [data-ir-pack]').length).toBe(0);
     });
 
     it('代码：终端风格——代码段直接拼接、无气泡无头行（v10：三项全关 = 纯代码）', () => {

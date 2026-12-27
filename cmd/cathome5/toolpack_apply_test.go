@@ -58,13 +58,38 @@ func TestApplySessionAuthPack(t *testing.T) {
 	}, nil, nil)
 	sess := session.NewSession("cat-x", session.NewContext(), nil, nil)
 
-	names := applySessionAuth(reg, sess, "cat-x", &config.CatCfg{ToolPack: "antigravity"})
+	names := applySessionAuth(reg, sess, "cat-x", &config.CatCfg{ToolPack: "antigravity"}, nil)
 	if len(names) != 10 || names[0] != "read_file" {
 		t.Fatalf("工具包授权名不符: %v", names)
 	}
 
-	back := applySessionAuth(reg, sess, "cat-x", &config.CatCfg{ToolPack: "", ToolNames: "text-read"})
+	back := applySessionAuth(reg, sess, "cat-x", &config.CatCfg{ToolPack: "", ToolNames: "text-read"}, nil)
 	if len(back) != 1 || back[0] != "text-read" {
 		t.Fatalf("切回 mau 后授权名不符: %v", back)
+	}
+}
+
+// TestPackToolSpecsModeToolPackOverridesCat 运行模式级 toolPack（2026-12-27）——
+// 生效模式 ToolPack 非空时压过本猫 cat.cfg.toolPack；空串回落本猫；"mau" 强制 mau 模式。
+func TestPackToolSpecsModeToolPackOverridesCat(t *testing.T) {
+	cfg := &config.CatCfg{ToolPack: "claude-code"}
+	// 模式级 = dsh → 取 dsh 包（24 件），不是 cat 级 claude-code
+	active := &config.LlmModeConfig{ToolPack: "dsh"}
+	specs, names, pack := packToolSpecsFor(cfg, active)
+	if pack == nil || pack.ID != "dsh" || len(specs) != 24 || names[0] != "create_goal" {
+		t.Fatalf("模式级 toolPack=dsh 应压过 cat 级 claude-code: pack=%+v n=%d", pack, len(specs))
+	}
+	// 模式级空串 → 回落本猫 cat.cfg.toolPack（claude-code）
+	specs, _, pack = packToolSpecsFor(cfg, &config.LlmModeConfig{})
+	if pack == nil || pack.ID != "claude-code" || len(specs) != 15 {
+		t.Fatalf("模式级 toolPack 空应回落本猫 claude-code: %+v", pack)
+	}
+	// 模式级 = mau → 强制 mau 模式（nil，即便 cat 级是厂商包）
+	if _, _, pack := packToolSpecsFor(cfg, &config.LlmModeConfig{ToolPack: "mau"}); pack != nil {
+		t.Fatalf("模式级 toolPack=mau 应强制 mau 模式: %+v", pack)
+	}
+	// 无 active → 本猫口径（兼容旧行为）
+	if _, _, pack := packToolSpecsFor(cfg, nil); pack == nil || pack.ID != "claude-code" {
+		t.Fatalf("active=nil 应回落本猫 claude-code: %+v", pack)
 	}
 }

@@ -35,6 +35,31 @@ function renderApis(items) {
 var apiModelsByName = {};
 // 最近一次运行模式列表（端点绑定模型变化后重绘用）
 var lastModesItems = [];
+// 最近一次运行模式响应带的工具包选项（/api/v1/llm-modes toolPacks——工具包列下拉数据源）
+var lastToolPacks = [];
+
+// 工具包下拉选项（跟随本猫 "" + mau + 厂商包）——空清单回落最小两项
+function toolPackChoiceList() {
+    if (lastToolPacks.length > 0) { return lastToolPacks; }
+    return [{ id: '', name: '跟随本猫' }, { id: 'mau', name: 'Mau CLI' }];
+}
+
+// 添加表单「工具包」下拉——选项 = 工具包池（首项 跟随本猫）
+function syncModeToolPackOptions() {
+    var sel = document.getElementById('modeNewToolPack');
+    if (!sel) { return; }
+    var prev = sel.value;
+    sel.textContent = '';
+    var list = toolPackChoiceList();
+    for (var i = 0; i < list.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = list[i].id;
+        opt.textContent = list[i].name || list[i].id || '跟随本猫';
+        sel.appendChild(opt);
+    }
+    sel.value = prev;
+    if (sel.value !== prev) { sel.value = ''; }
+}
 
 // 默认端点别名基名——空名新建时后端落的名字（与 host/admin/llmapi.go 同规则）
 var API_DEFAULT_NAME_BASE = '默认端点';
@@ -165,6 +190,30 @@ function buildProjectMountField(current) {
         opt.textContent = opts[i][1];
         if (opts[i][0] === value) { opt.selected = true; }
         sel.appendChild(opt);
+    }
+    return sel;
+}
+
+// 行内工具包字段——跟随本猫（""）/ Mau CLI / 各厂商包（选项 = /api/v1/llm-modes 的 toolPacks）
+function buildToolPackField(current) {
+    var sel = document.createElement('select');
+    sel.style.width = '100%';
+    var value = (typeof current === 'string') ? current : '';
+    var list = toolPackChoiceList();
+    var matched = false;
+    for (var i = 0; i < list.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = list[i].id;
+        opt.textContent = list[i].name || list[i].id || '跟随本猫';
+        if (list[i].id === value) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+    }
+    if (!matched) {
+        var extra = document.createElement('option');
+        extra.value = value;
+        extra.textContent = value + '（不在池）';
+        extra.selected = true;
+        sel.appendChild(extra);
     }
     return sel;
 }
@@ -432,7 +481,13 @@ var modesMsgEl = document.getElementById('modesMsg');
 function loadModes() {
     fetch('/api/v1/llm-modes')
         .then(function (r) { return r.json(); })
-        .then(function (d) { renderModes(d.items || []); })
+        .then(function (d) {
+            if (d && Array.isArray(d.toolPacks)) {
+                lastToolPacks = d.toolPacks;
+                syncModeToolPackOptions();
+            }
+            renderModes(d.items || []);
+        })
         .catch(function () { modesMsgEl.textContent = '运行模式加载失败——宿主未运行？'; });
 }
 
@@ -454,7 +509,8 @@ function renderModeRow(mode) {
         thinking: mode.thinking || 'high',
         mountLevel: mode.mountLevel || 0,
         baseMountId: mode.baseMountId || '',
-        projectMount: mode.projectMount || 'full'
+        projectMount: mode.projectMount || 'full',
+        toolPack: mode.toolPack || ''
     };
 
     var tdDefault = document.createElement('td');
@@ -538,6 +594,11 @@ function renderModeRow(mode) {
     tdMount.appendChild(selMount);
     tr.appendChild(tdMount);
 
+    var tdToolPack = document.createElement('td');
+    var selToolPack = buildToolPackField(orig.toolPack);
+    tdToolPack.appendChild(selToolPack);
+    tr.appendChild(tdToolPack);
+
     var tdLabel = document.createElement('td');
     tdLabel.style.color = 'var(--ch-fg-weak)';
     tdLabel.style.fontSize = '11px';
@@ -552,7 +613,8 @@ function renderModeRow(mode) {
             thinking: selThinking.value,
             mountLevel: parseInt(selMount.value, 10) || 0,
             baseMountId: selBaseMount.value,
-            projectMount: selProjectMount.value
+            projectMount: selProjectMount.value,
+            toolPack: selToolPack.value
         }, orig, label);
     };
     wireInlineEdit(selEndpoint, orig.endpointName, function () { sendEdit('端点名称'); });
@@ -569,6 +631,10 @@ function renderModeRow(mode) {
     selProjectMount.addEventListener('change', function () {
         if (selProjectMount.value === orig.projectMount) { return; }
         sendEdit('项目挂载');
+    });
+    selToolPack.addEventListener('change', function () {
+        if (selToolPack.value === orig.toolPack) { return; }
+        sendEdit('工具包');
     });
 
     var tdOp = document.createElement('td');
@@ -613,7 +679,8 @@ function submitModeEdit(mode, next, orig, label) {
             thinking: next.thinking,
             mountLevel: (typeof next.mountLevel === 'number') ? next.mountLevel : (orig.mountLevel || 0),
             baseMountId: (typeof next.baseMountId === 'string') ? next.baseMountId : (orig.baseMountId || ''),
-            projectMount: (typeof next.projectMount === 'string') ? next.projectMount : (orig.projectMount || 'full')
+            projectMount: (typeof next.projectMount === 'string') ? next.projectMount : (orig.projectMount || 'full'),
+            toolPack: (typeof next.toolPack === 'string') ? next.toolPack : (orig.toolPack || '')
         })
     })
         .then(function (r) { return r.json(); })
@@ -634,7 +701,8 @@ function modeSubmit() {
         thinking: document.getElementById('modeNewThinking').value,
         mountLevel: parseInt(document.getElementById('modeNewMountLevel').value, 10) || 0,
         baseMountId: document.getElementById('modeNewBaseMount') ? document.getElementById('modeNewBaseMount').value : '',
-        projectMount: document.getElementById('modeNewProjectMount') ? document.getElementById('modeNewProjectMount').value : 'full'
+        projectMount: document.getElementById('modeNewProjectMount') ? document.getElementById('modeNewProjectMount').value : 'full',
+        toolPack: document.getElementById('modeNewToolPack') ? document.getElementById('modeNewToolPack').value : ''
     };
     fetch('/api/v1/llm-modes', {
         method: 'POST',

@@ -432,6 +432,19 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
    2026-11-07 形态重做：两栏并排 + 连续同父收纳 + 只显示 token(k)；项目可选挂载 */
 #chatMsgs .chat-bubble.inject { color: var(--ch-inject-fg); }
 .inject-report .ir-head { color: var(--ch-ok-weak); font-weight: bold; margin-bottom: 4px; }
+/* 注入报告两区（2026-12-27 重排）——运行模式内（模式级选项）/ 运行模式外（猫 / 会话级选项） */
+.inject-report .ir-zone { border-radius: 6px; padding: 4px 8px 5px; margin: 3px 0; }
+.inject-report .ir-zone-mode { border: 1px solid var(--ch-inject-line); background: var(--ch-bg-raised); }
+.inject-report .ir-zone-out { border: 1px dashed var(--ch-inject-line); }
+.inject-report .ir-zone-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.inject-report .ir-zone-title { color: var(--ch-fg-strong); font-weight: bold; font-size: 12px; }
+.inject-report .ir-zone-sub { color: var(--ch-fg-weak); font-size: 11px; }
+.inject-report .ir-zone-body { display: flex; flex-wrap: wrap; gap: 3px 14px; align-items: center; }
+.inject-report .ir-mode-item { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.inject-report .ir-mode-key { color: var(--ch-fg-weak); }
+.inject-report .ir-mode-val { color: var(--ch-fg-strong); }
+.inject-report .ir-mode-level-holder { display: inline-flex; align-items: center; }
+.inject-report .ir-zone-out .ir-actions { margin-top: 2px; padding-top: 2px; border-top: 0; }
 .inject-report .ir-cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 0 22px; align-items: start; }
 .inject-report .ir-col { min-width: 0; }
 .inject-report .ir-row { display: grid; grid-template-columns: minmax(0,1fr) 52px; gap: 12px; align-items: baseline; padding: 2px 0; }
@@ -1048,20 +1061,10 @@ body.chat-imgbox-open { overflow: hidden; }
 #chatViewAlt[data-view="outline"] .md-block,
 #chatViewAlt[data-view="outline"] .chat-think .ct-body { max-height: 1.6em; overflow: hidden; }
 
-/* 精简——注入报告只留汇总头 + 挂载操作条：明细两栏 / 工具组收起；
+/* 只看回复（core）视图——注入报告只留汇总头 + 两区选项（运行模式内 / 外）+ 挂载操作条：明细两栏 / 工具组收起；
    项目选择器（.ir-picker）不在此列——显隐归 JS（点击展开 / 选中收起） */
 #chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-cols,
 #chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-tools { display: none; }
-/* 只看回复（core）视图——注入报告额外显示一行工具包下拉：只显示加载包（可选切换），不显示工具明细 */
-.inject-report .ir-toolpack-line { display: none; }
-#chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-toolpack-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 0;
-    color: var(--ch-fg-muted);
-    font-size: var(--ch-fs-tag);
-}
 #chatViewAlt[data-view="core"] .chat-row[data-type="inject_report"] .ir-actions { margin-top: 2px; padding-top: 0; border-top: 0; }
 
 /* ── 重组型视图（rebuild）——隐藏消息流与滚动带，专用容器 #chatViewAlt 换视觉语言（表格 / 时间线 / 文档流）── */

@@ -265,3 +265,53 @@ func TestResolveProjectMountForMode(t *testing.T) {
 		t.Fatalf("无模式池应回落缺省空串（完整），实际 %q", got)
 	}
 }
+
+// TestLlmModeToolPackNormalize 工具包校验（2026-12-27）——空 / mau / 厂商包合法；非法值被拒；大写归一。
+func TestLlmModeToolPackNormalize(t *testing.T) {
+	store, _ := newTestModeStore(t)
+	base := LlmModeConfig{SchemaVersion: 1, ModeID: "11111111-1111-1111-1111-111111111111", EndpointName: "主站", Model: "m1", Thinking: "high"}
+	for _, v := range []string{"", "mau", "dsh", "claude-code"} {
+		cfg := base
+		cfg.ToolPack = v
+		if err := store.Save(cfg); err != nil {
+			t.Fatalf("合法 toolPack %q 应可保存：%v", v, err)
+		}
+		got, _ := store.TryGet(cfg.ModeID)
+		if got.ToolPack != v {
+			t.Fatalf("toolPack 落盘不符：期望 %q 实际 %q", v, got.ToolPack)
+		}
+	}
+	up := base
+	up.ToolPack = "DSH"
+	if err := store.Save(up); err != nil {
+		t.Fatalf("大写 toolPack 应归一后可保存：%v", err)
+	}
+	if got, _ := store.TryGet(up.ModeID); got.ToolPack != "dsh" {
+		t.Fatalf("toolPack 应归一为小写 dsh，实际 %q", got.ToolPack)
+	}
+	bad := base
+	bad.ToolPack = "bogus-pack"
+	if err := store.Save(bad); err == nil {
+		t.Fatal("toolPack 非法值应被拒")
+	}
+}
+
+// TestResolveToolPackForMode 生效工具包——模式级非空优先，空回落本猫 cat.cfg.toolPack，空/未知 → mau。
+func TestResolveToolPackForMode(t *testing.T) {
+	cfg := &CatCfg{ToolPack: "claude-code"}
+	if got := ResolveToolPackForMode(cfg, &LlmModeConfig{ToolPack: "dsh"}); got != "dsh" {
+		t.Fatalf("模式级 toolPack 应优先（dsh），实际 %q", got)
+	}
+	if got := ResolveToolPackForMode(cfg, &LlmModeConfig{}); got != "claude-code" {
+		t.Fatalf("模式级空串应回落本猫（claude-code），实际 %q", got)
+	}
+	if got := ResolveToolPackForMode(cfg, &LlmModeConfig{ToolPack: "mau"}); got != "mau" {
+		t.Fatalf("模式级 mau 应强制 mau 模式，实际 %q", got)
+	}
+	if got := ResolveToolPackForMode(nil, nil); got != "mau" {
+		t.Fatalf("无 cat.cfg / 无模式 → mau，实际 %q", got)
+	}
+	if got := ResolveToolPackForMode(&CatCfg{ToolPack: "bogus"}, nil); got != "mau" {
+		t.Fatalf("未知 cat 级工具包 → mau，实际 %q", got)
+	}
+}

@@ -439,16 +439,28 @@ func (r *commandRouter) loadCfgFor(catID string) *config.CatCfg {
 //
 // 注册表取「当前快照」而非启动期快照：工具面热重载（L2）换代后，新会话拿到新声明面，
 // 已开会话仍是旧声明面（注入面新会话生效——与 C# 两面语义一致，不偷偷热改在跑的会话）。
+// activeModePtr 生效运行模式指针（nil = 无模式池 / 未命中）——模式级字段（工具包 / 挂载）统一解析入口。
+func activeModePtr(sess *session.Session, modeStore *config.LlmModeStore) *config.LlmModeConfig {
+	if modeStore == nil {
+		return nil
+	}
+	if mode, ok := admin.ResolveActiveMode(sess, modeStore); ok {
+		return &mode
+	}
+	return nil
+}
+
 func (r *commandRouter) rebuildSpecsFor(catID string, sess *session.Session, cfg *config.CatCfg) []session.ToolSpec {
-	// 工具包优先：cat.cfg.toolPack 指厂商包 → 声明面直接取包内 tools（不含 system）
-	if specs, _, pack := packToolSpecs(cfg); pack != nil {
+	active := activeModePtr(sess, r.ModeStore)
+	// 工具包优先：生效工具包（模式级 → 本猫 cat.cfg.toolPack）指厂商包 → 声明面直接取包内 tools（不含 system）
+	if specs, _, pack := packToolSpecsFor(cfg, active); pack != nil {
 		return specs
 	}
 	registry := r.Registry
 	if current := toolpool.CurrentRegistry(); current != nil && len(current.GetAllNames()) > 0 {
 		registry = current
 	}
-	authorized := applySessionAuth(registry, sess, catID, cfg)
+	authorized := applySessionAuth(registry, sess, catID, cfg, active)
 	defs := registry.FilterToolSpecsExplicit(authorized, toolpool.IsDefaultCatKey(catID), cfg.ToolsEmpty)
 	specs := make([]session.ToolSpec, 0, len(defs))
 	for _, def := range defs {
@@ -491,12 +503,7 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 	if tpl, err := config.LoadCatDefault(filepath.Join(r.DataRoot, "config", "cat-default.cfg")); err == nil && tpl != nil {
 		baseRole = strings.TrimSpace(tpl.BaseRole)
 	}
-	var activeMode *config.LlmModeConfig
-	if r.ModeStore != nil {
-		if mode, ok := admin.ResolveActiveMode(sess, r.ModeStore); ok {
-			activeMode = &mode
-		}
-	}
+	activeMode := activeModePtr(sess, r.ModeStore)
 	injectList := cfg.InjectList
 	baseMountId := config.ResolveBaseMountId(cfg)
 	if activeMode != nil {
@@ -513,29 +520,39 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 	injectList = listBuilder.BuildInjectListWithMount(injectList, cfg.ProjectMount, cfg.ProjectMount, level, projectMount)
 	result := inject.BuildPrompt(resolve, readText, baseRole, cfg.Persona, injectList, logf)
 	mountDesc := inject.ProjectSummaryOf(resolve, cfg.ProjectMount, logf)
-	// 工具段——工具包模式：所有包内工具归入「工具包 <名>」一组（具体工具名与包声明逐件对应）；
-	// mau 模式照旧按工具组（ownerFlow）聚合。
+	// 工具段——工具包模式（模式级 toolPack 优先 → 本猫 cat.cfg.toolPack）：所有包内工具归入
+	// 「工具包 <名>」一组（具体工具名与包声明逐件对应）；mau 模式照旧按工具组（ownerFlow）聚合。
+	toolPackID := config.ResolveToolPackForMode(cfg, activeMode)
 	ownerFlow := r.Pool.BuildOwnerFlowMap()
-	toolPackID := toolpack.MauID
-	if _, _, pack := packToolSpecs(cfg); pack != nil {
-		toolPackID = pack.ID
+	if _, _, pack := packToolSpecsByID(toolPackID); pack != nil {
 		ownerFlow = make(map[string]string, len(pack.Tools))
 		for _, tool := range pack.Tools {
 			ownerFlow[tool.Name] = "工具包 " + pack.Name
 		}
 	}
+	modeLabel := ""
+	if activeMode != nil {
+		modeLabel = activeMode.Label()
+	}
+	baseMountName := ""
+	if baseMountId != "" {
+		if profile, ok := config.FindInjectProfile(r.DataRoot, baseMountId); ok {
+			baseMountName = profile.Name
+		}
+	}
 	report := inject.BuildReportJSON(result.Files, injectList, specs, ownerFlow,
-		cfg.ProjectMount, level, cfg.MountAuto, mountDesc, toolPackID)
+		cfg.ProjectMount, level, cfg.MountAuto, mountDesc, toolPackID,
+		inject.ReportModeInfo{Label: modeLabel, BaseMountId: baseMountId, BaseMountName: baseMountName, ProjectMount: projectMount})
 	return injectSurfaceResult{Prompt: result.Prompt, Report: report, Count: len(injectList), Files: result.Files}
 }
 
 // applySessionAuth 重算会话授权面——名单落盘即改本次运行的可调工具集（注入面仍新会话刷新）。
 //
 // 返回授权名集（调用方据此裁剪声明面）。三判定与 C# IsToolAllowed 同序：特权名 → 注册表 → 名单。
-func applySessionAuth(reg *toolpool.Registry, sess *session.Session, catKey string, cfg *config.CatCfg) []string {
+func applySessionAuth(reg *toolpool.Registry, sess *session.Session, catKey string, cfg *config.CatCfg, active *config.LlmModeConfig) []string {
 	includePrivileged := toolpool.IsDefaultCatKey(catKey)
 	// 工具包模式——只放行包内名 + 包工具具名回执（只有 schema，没有执行面）
-	if _, names, pack := packToolSpecs(cfg); pack != nil {
+	if _, names, pack := packToolSpecsFor(cfg, active); pack != nil {
 		allowed := make(map[string]bool, len(names))
 		for _, name := range names {
 			allowed[name] = true

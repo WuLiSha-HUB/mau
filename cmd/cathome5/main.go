@@ -520,10 +520,19 @@ func main() {
 			if inst == nil || inst.session == nil || inst.wiring == nil {
 				return
 			}
+			// 本猫运行模式调整实时——cat.cfg runModeAdjust 落盘即改本猫覆盖（新会话保持）
+			// 必须先于生效运行模式解析——api-mode/cat 的清空 / 改选经 Apply 进来，activeMode 要看到新值
+			if cfg.RunModeAdjust != nil {
+				inst.session.SetCatRunModeAdjust(cfg.RunModeAdjust.ModeID, cfg.RunModeAdjust.Model, cfg.RunModeAdjust.Thinking)
+			} else {
+				inst.session.SetCatRunModeAdjust("", "", "")
+			}
+			// 生效运行模式——模式级 toolPack 优先 → 本猫 cat.cfg.toolPack
+			activeMode := activeModePtr(inst.session, modeStore)
 			// 授权面实时——名单落盘即改本次运行的可调工具集（注入面仍新会话刷新）
-			applySessionAuth(toolsResult.Registry, inst.session, inst.id, cfg)
-			// 工具包原生执行面——随 toolPack 切换换一套（新包独立状态；mau → nil）
-			inst.session.SetPackToolExec(makePackToolExec(workspace, cfg, store, schema, llmStore, inst.id, inst.wiring.Client, func(text string) {
+			applySessionAuth(toolsResult.Registry, inst.session, inst.id, cfg, activeMode)
+			// 工具包原生执行面——随 toolPack 切换换一套（新包独立状态；mau → nil）；生效工具包 = 模式级优先 → 本猫
+			inst.session.SetPackToolExec(makePackToolExecFor(config.ResolveToolPackForMode(cfg, activeMode), workspace, cfg, store, schema, llmStore, inst.id, inst.wiring.Client, func(text string) {
 				if inst.session.Pending != nil {
 					inst.session.Pending.PostSystem(session.SysKindSystemAuto, text, "")
 				}
@@ -531,12 +540,6 @@ func main() {
 			// 端点面实时——apiConfigId / reasoningEffort 经同步访问器切换（猫级覆盖，不改端点池）
 			if inst.wiring.Client != nil {
 				inst.wiring.Client.SetBinding(cfg.APIConfigID, cfg.ReasoningEffort)
-			}
-			// 本猫运行模式调整实时——cat.cfg runModeAdjust 落盘即改本猫覆盖（新会话保持）
-			if cfg.RunModeAdjust != nil {
-				inst.session.SetCatRunModeAdjust(cfg.RunModeAdjust.ModeID, cfg.RunModeAdjust.Model, cfg.RunModeAdjust.Thinking)
-			} else {
-				inst.session.SetCatRunModeAdjust("", "", "")
 			}
 			// 缓存隔离键实时——cacheKey 落盘即改本猫出站 x-opencode-session（复活猫 B：
 			// 面板建猫后补写项目级键，不必等下一次会话装配才生效）

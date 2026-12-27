@@ -54,7 +54,7 @@ func (d *Deps) activeModeSignature(sess *session.Session) string {
 	}
 	return strings.Join([]string{
 		mode.ModeID, mode.EndpointName, mode.Model, mode.Thinking,
-		strconv.Itoa(mode.MountLevel), mode.BaseMountId, mode.ProjectMount,
+		strconv.Itoa(mode.MountLevel), mode.BaseMountId, mode.ProjectMount, mode.ToolPack,
 	}, "\x00")
 }
 

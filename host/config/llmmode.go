@@ -8,6 +8,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"cathome5/host/toolpack"
 )
 
 // LlmModeConfig 是一条运行模式计划（Data/config/llm-modes.json 条目）——
@@ -34,6 +36,9 @@ type LlmModeConfig struct {
 	// "full" 完整 = 档案 + Job；"" 缺省 = 完整）。控制挂载项目时携带哪些项目面——
 	// 与 MountLevel（L3挂载）正交：L3 段仍由 MountLevel 控制。
 	ProjectMount string `json:"projectMount,omitempty"`
+	// ToolPack 工具包（"" 缺省 = 跟随本猫 cat.cfg.toolPack；"mau" = 强制 Mau CLI；其余 = 厂商包 id）——
+	// 工具包纳入运行模式（2026-12-27）：生效模式的该字段非空时压过每猫 cat.cfg.toolPack。
+	ToolPack string `json:"toolPack,omitempty"`
 	// IsDefault 默认模式标记（唯一）
 	IsDefault bool `json:"isDefault"`
 	// IsBackup 备用模式标记（唯一；与默认互斥）
@@ -87,6 +92,18 @@ func ProjectMountHasProject(mode string) bool {
 // ProjectMountHasJob 项目挂载范围是否含 L2/Job 三件（"" 缺省 = 完整）。
 func ProjectMountHasJob(mode string) bool {
 	return mode != ProjectMountNone && mode != ProjectMountProject
+}
+
+// ResolveToolPackForMode 生效工具包 id——生效运行模式指定（非空）优先，否则回落本猫 cat.cfg.toolPack；
+// 空 / 未知 → mau（读面不伪造未知态）。
+func ResolveToolPackForMode(cfg *CatCfg, active *LlmModeConfig) string {
+	if active != nil && strings.TrimSpace(active.ToolPack) != "" {
+		return toolpack.Effective(active.ToolPack)
+	}
+	if cfg == nil {
+		return toolpack.MauID
+	}
+	return toolpack.Effective(cfg.ToolPack)
 }
 
 // LlmModeStore 是运行模式池存储——写入走原子替换 + .last 兜底。
@@ -174,6 +191,10 @@ func normalizeLlmModeConfig(cfg *LlmModeConfig) error {
 		cfg.ProjectMount = pm
 	} else {
 		cfg.ProjectMount = ""
+	}
+	cfg.ToolPack = strings.ToLower(strings.TrimSpace(cfg.ToolPack))
+	if cfg.ToolPack != "" && !toolpack.Known(cfg.ToolPack) {
+		return errors.New("toolPack 非法（mau 或已登记厂商包）")
 	}
 	return nil
 }

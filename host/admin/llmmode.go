@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"cathome5/host/config"
+	"cathome5/host/toolpack"
 )
 
 // 运行模式（Run Mode）管理面——端点名称 + 模型 + 思考 的打包配置池。
@@ -29,6 +30,8 @@ type llmModeItem struct {
 	BaseMountId string `json:"baseMountId"`
 	// ProjectMount 项目挂载范围（none / project / l2job / full；"" = 完整缺省）
 	ProjectMount string `json:"projectMount"`
+	// ToolPack 工具包（"" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id）
+	ToolPack string `json:"toolPack"`
 	// Label 模式计划文本（端点名称：模型：思考）
 	Label string `json:"label"`
 	// IsDefault 默认模式标记
@@ -37,12 +40,35 @@ type llmModeItem struct {
 	IsBackup bool `json:"isBackup"`
 }
 
+// toolPackChoice 工具包选项（llm-modes 响应 toolPacks / 会话页小窗共用）——
+// "" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id。
+type toolPackChoice struct {
+	// ID 工具包 id（"" = 跟随本猫）
+	ID string `json:"id"`
+	// Name 展示名
+	Name string `json:"name"`
+}
+
+// toolPackChoices 工具包可选清单——首项「跟随本猫」("")，其后 Mau CLI + 各厂商包（文件序）。
+func toolPackChoices() []toolPackChoice {
+	packs := toolpack.Packs()
+	out := make([]toolPackChoice, 0, 2+len(packs))
+	out = append(out, toolPackChoice{ID: "", Name: "跟随本猫"})
+	out = append(out, toolPackChoice{ID: toolpack.MauID, Name: "Mau CLI"})
+	for _, p := range packs {
+		out = append(out, toolPackChoice{ID: p.ID, Name: p.Name})
+	}
+	return out
+}
+
 // llmModeListResponse 是 GET /api/v1/llm-modes 的响应体。
 type llmModeListResponse struct {
 	// Version 协议版本（恒 1）
 	Version int `json:"version"`
 	// Items 模式列表
 	Items []llmModeItem `json:"items"`
+	// ToolPacks 工具包选项（配置页「工具包」列 + 添加表单下拉数据源）
+	ToolPacks []toolPackChoice `json:"toolPacks"`
 }
 
 // llmModeSaveResponse 是新建 / 编辑 / 删除 / 默认 / 备用的回执。
@@ -63,6 +89,7 @@ func modeItemOf(mode config.LlmModeConfig) llmModeItem {
 		MountLevel:   mode.MountLevel,
 		BaseMountId:  mode.BaseMountId,
 		ProjectMount: mode.ProjectMount,
+		ToolPack:     mode.ToolPack,
 		Label:        mode.Label(),
 		IsDefault:    mode.IsDefault,
 		IsBackup:     mode.IsBackup,
@@ -102,7 +129,7 @@ func (d *Deps) handleLlmModesGet(w http.ResponseWriter, r *http.Request) {
 			items = append(items, modeItemOf(mode))
 		}
 	}
-	writeJSON(w, llmModeListResponse{Version: 1, Items: items})
+	writeJSON(w, llmModeListResponse{Version: 1, Items: items, ToolPacks: toolPackChoices()})
 }
 
 // parseModeFields 从请求体解析三字段并校验——端点名称须存在于 LLM API 池、模型非空、思考合法。
@@ -142,6 +169,10 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 			return config.LlmModeConfig{}, "projectMount 非法（none / project / l2job / full）"
 		}
 	}
+	toolPack := strings.ToLower(strings.TrimSpace(fieldString(fields, "toolPack")))
+	if toolPack != "" && !toolpack.Known(toolPack) {
+		return config.LlmModeConfig{}, "toolPack 非法（mau 或已登记厂商包）"
+	}
 	return config.LlmModeConfig{
 		SchemaVersion: 1,
 		EndpointName:  endpointName,
@@ -150,6 +181,7 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 		MountLevel:    mountLevel,
 		BaseMountId:   baseMountId,
 		ProjectMount:  projectMount,
+		ToolPack:      toolPack,
 	}, ""
 }
 
@@ -183,6 +215,7 @@ func (d *Deps) handleLlmModesPost(w http.ResponseWriter, r *http.Request) {
 			MountLevel:    def.MountLevel,
 			BaseMountId:   def.BaseMountId,
 			ProjectMount:  def.ProjectMount,
+			ToolPack:      def.ToolPack,
 		}
 		if err := d.LlmModeStore.Save(cfg); err != nil {
 			writeErr(w, err.Error())

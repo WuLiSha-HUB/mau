@@ -103,7 +103,7 @@ const MODE_ROW = {
 test('运行模式——默认/备用列：默认行紫星 + 已是默认；非默认行灰星 + 设为默认 + 取消备用', () => {
   window.renderModes([MODE_ROW]);
   const tr = document.querySelector('#modesTable tbody tr');
-  expect(tr.children.length).toBe(9);
+  expect(tr.children.length).toBe(10);
   const tdOn = tr.children[0];
   expect(tdOn.querySelector('span').className).toBe('api-star-on');
   expect(tdOn.querySelector('span').textContent).toBe('★');
@@ -115,7 +115,8 @@ test('运行模式——默认/备用列：默认行紫星 + 已是默认；非�
   expect(tr.children[4].querySelector('select').value).toBe('');
   expect(tr.children[5].querySelector('select').value).toBe('full');
   expect(tr.children[6].querySelector('select').value).toBe('0');
-  expect(tr.children[7].textContent).toBe('主端点：high：max');
+  expect(tr.children[7].querySelector('select').value).toBe('');
+  expect(tr.children[8].textContent).toBe('主端点：high：max');
 
   window.renderModes([Object.assign({}, MODE_ROW, { isDefault: false, isBackup: true })]);
   const tdOff = document.querySelector('#modesTable tbody tr').children[0];
@@ -143,7 +144,8 @@ test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备�
     thinking: 'max',
     mountLevel: 0,
     baseMountId: '',
-    projectMount: 'full'
+    projectMount: 'full',
+    toolPack: ''
   });
 
   // 设为默认（非默认行首按钮）
@@ -172,7 +174,7 @@ test('运行模式——行内编辑提交整行载荷 + 设为默认 / 设备�
   await tick();
   const adds = callsTo('/api/v1/llm-modes');
   expect(adds.length).toBeGreaterThanOrEqual(1);
-  expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low', mountLevel: 0, baseMountId: '', projectMount: 'full' });
+  expect(adds[0].body).toEqual({ endpointName: '主端点', model: 'mid', thinking: 'low', mountLevel: 0, baseMountId: '', projectMount: 'full', toolPack: '' });
 });
 
 test('运行模式——端点别名是下拉（选项=池端点）+ 挂载档位改动提交 mountLevel', async () => {
@@ -419,5 +421,29 @@ test('运行模式——项目挂载列（无 / project / L2Job / 完整）+ 改
   const pmSel2 = document.querySelector('#modesTable tbody tr').children[5].querySelector('select');
   expect(pmSel2.value).toBe('none');
   // 复原
+  window.renderModes([MODE_ROW]);
+});
+
+test('运行模式——工具包列（跟随本猫 / Mau CLI / 厂商包）+ 改动提交 toolPack', async () => {
+  captureFetch();
+  window.lastToolPacks = [{ id: '', name: '跟随本猫' }, { id: 'mau', name: 'Mau CLI' }, { id: 'dsh', name: 'deepseek-harness' }];
+  window.renderModes([MODE_ROW]);
+  const tr = document.querySelector('#modesTable tbody tr');
+  const tpSel = tr.children[7].querySelector('select');
+  expect(tpSel).not.toBeNull();
+  expect(Array.from(tpSel.options).map((o) => o.value)).toEqual(['', 'mau', 'dsh']);
+  expect(Array.from(tpSel.options).map((o) => o.textContent)).toEqual(['跟随本猫', 'Mau CLI', 'deepseek-harness']);
+  expect(tpSel.value).toBe('');
+  tpSel.value = 'dsh';
+  tpSel.dispatchEvent(new Event('change'));
+  await tick();
+  const edits = callsTo('/api/v1/llm-modes/edit');
+  expect(edits.length).toBe(1);
+  expect(edits[0].body.toolPack).toBe('dsh');
+  expect(edits[0].body.mountLevel).toBe(0);
+  window.renderModes([Object.assign({}, MODE_ROW, { toolPack: 'dsh' })]);
+  const tpSel2 = document.querySelector('#modesTable tbody tr').children[7].querySelector('select');
+  expect(tpSel2.value).toBe('dsh');
+  window.lastToolPacks = [];
   window.renderModes([MODE_ROW]);
 });
