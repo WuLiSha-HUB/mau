@@ -81,7 +81,7 @@ type injectPreviewResponse struct {
 	Level int `json:"level"`
 }
 
-// injectProjectWriteResponse 是 POST /api/v1/inject/project 回执（键序 ok / msg / injectList / rebuilt）。
+// injectProjectWriteResponse 是 POST /api/v1/inject/project 回执（键序 ok / msg / injectList / rebuilt / level）。
 type injectProjectWriteResponse struct {
 	// OK 恒 true
 	OK bool `json:"ok"`
@@ -92,6 +92,9 @@ type injectProjectWriteResponse struct {
 	// Rebuilt 本次调用是否已同步重建会话——true = 前文已按新清单重注入，
 	// 调用方不必再发 cat.new-session（否则同一份清单会被编译两遍，每只猫白等一次重建）
 	Rebuilt bool `json:"rebuilt"`
+	// Level 本次落定的生效 L3挂载档位（0=无 / 1=普通 / 2=专家 / 3=精通）——挂载未带 level 时按生效运行模式，
+	// 前端据此画档位（不拿旧注入报告快照的档位当结果）
+	Level int `json:"level"`
 }
 
 // injectAutoResponse 是自动识别开关回执（键序 ok / cat / on）。
@@ -545,7 +548,7 @@ func (d *Deps) applyInjectProjectCat(catID, displayName string, sess *session.Se
 		projectText = "(空)"
 	}
 	d.logInject(1, "项目挂载：cat="+displayName+" project="+projectText+" level="+strconv.Itoa(useLevel)+" injectList="+strconv.Itoa(len(next)))
-	return injectProjectWriteResponse{OK: true, Msg: msg, InjectList: compactListJSON(next), Rebuilt: rebuilt}, next
+	return injectProjectWriteResponse{OK: true, Msg: msg, InjectList: compactListJSON(next), Rebuilt: rebuilt, Level: useLevel}, next
 }
 
 // applyInjectProjectDefault 主干（majordomo）项目挂载执行体——cat.cfg 合并写 +（未开始对话时）session.new。
@@ -616,7 +619,7 @@ func (d *Deps) applyInjectProjectDefault(project string, level int, levelSet boo
 		projectText = "(空)"
 	}
 	d.logInject(1, "项目挂载：cat=majordomo project="+projectText+" level="+strconv.Itoa(useLevel)+" injectList="+strconv.Itoa(len(next)))
-	return injectProjectWriteResponse{OK: true, Msg: msg, InjectList: compactListJSON(next), Rebuilt: rebuilt}, next
+	return injectProjectWriteResponse{OK: true, Msg: msg, InjectList: compactListJSON(next), Rebuilt: rebuilt, Level: useLevel}, next
 }
 
 // compactListJSON 清单序列化为紧凑 JSON 数组文本——C# 侧 JsonUtil.Array 产出字符串值，

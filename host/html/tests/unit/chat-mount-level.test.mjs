@@ -190,3 +190,30 @@ describe('档位按钮——未挂载起手', () => {
         expect(body.level).toBeUndefined();
     });
 });
+
+describe('挂载回执 level——按宿主实际档位落（不拿旧报告 levelNow）', () => {
+    it('旧报告 普通(1) → 选择项目挂载 → 宿主回 level:2 → 补出的档位按钮画专家', async () => {
+        const calls = [];
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            if (String(url).indexOf('/projects') >= 0) {
+                return { json: async () => ({ ok: true, projects: [{ name: 'Mau', lastWrite: Date.now() }] }) };
+            }
+            return {
+                json: async () => ({
+                    ok: true, msg: '已挂载 Mau——会话重建中 · 专家 +11.3k', rebuilt: true, level: 2
+                })
+            };
+        };
+        // 未挂载 + 旧注入报告档位 1（模式已在别处改成专家、旧报告还没刷新）
+        const row = renderMount('', 1, null);
+        row.querySelector('[data-ir-mount]').onclick();
+        await new Promise((r) => setTimeout(r, 0));
+        row.querySelector('.ir-pick').onclick();
+        await new Promise((r) => setTimeout(r, 0));
+        const btn = levelBtn(row);
+        expect(btn).not.toBeNull();
+        expect(btn.getAttribute('data-level')).toBe('2');
+        expect(btn.classList.contains('on')).toBe(true);
+    });
+});

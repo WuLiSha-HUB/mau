@@ -455,7 +455,7 @@ func TestInjectProjectPost(t *testing.T) {
 		t.Fatalf("状态码 %d: %s", rec.Code, rec.Body.String())
 	}
 	order := objectKeyOrder(t, rec.Body.Bytes())
-	if strings.Join(order, ",") != "ok,msg,injectList,rebuilt" {
+	if strings.Join(order, ",") != "ok,msg,injectList,rebuilt,level" {
 		t.Fatalf("键序不符: %v", order)
 	}
 	var payload injectProjectWriteResponse
@@ -470,6 +470,9 @@ func TestInjectProjectPost(t *testing.T) {
 	}
 	if !strings.HasSuffix(payload.Msg, " · 普通（L3 仅 readme）") {
 		t.Fatalf("普通档文案不符: %s", payload.Msg)
+	}
+	if payload.Level != config.MountLevelNormal {
+		t.Fatalf("回执 level 应为 1（普通），实际 %d", payload.Level)
 	}
 	if len(dispatched) != 1 || dispatched[0] != "session.new" {
 		t.Fatalf("未投递会话重建: %v", dispatched)
@@ -779,6 +782,9 @@ func TestInjectProjectFollowsModeMountLevel(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "专家") {
 		t.Fatalf("挂载文案应为专家档: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"level":2`) {
+		t.Fatalf("回执 level 应为 2（专家档）: %s", rec.Body.String())
 	}
 	cfg, _ = config.LoadCatCfg(cfgPath)
 	if cfg.ProjectMountLevel != config.MountLevelNormal {

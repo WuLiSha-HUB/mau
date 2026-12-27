@@ -656,7 +656,9 @@ function irBindMount(bubble, mountNow, levelNow) {
             }
             // 落盘即认——按钮态与输入框预填跟手（重建重放时以宿主注入报告为准重绘，两者一致）
             syncState(project);
-            paintLevel(useLevel);
+            // 档位以宿主回执的实际档位为准（没带 level 的挂载按生效运行模式走——不能拿旧注入报告的
+            // levelNow 当结果，否则模式已改专家时挂载后仍画「普通」）
+            paintLevel((typeof res.level === 'number') ? res.level : useLevel);
             if (typeof mountPrefillApply === 'function') {
                 mountPrefillApply(project || '', true);
             }
