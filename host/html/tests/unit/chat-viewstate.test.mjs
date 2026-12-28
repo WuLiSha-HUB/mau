@@ -1640,7 +1640,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(body.baseMountId).toBe('mau-default');
         expect(body.projectMount).toBe('full');
         expect(body.toolPack).toBe('mau');
-        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toBe('');
     });
 
     it('思考下拉——缺 payload.thinking 时从 modeLabel（端点：模型：思考）末段解析', async () => {
@@ -1677,7 +1677,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(catBody.modeId).toBe('m1');
         expect(catBody.model).toBe('');
         expect(catBody.thinking).toBe('');
-        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toBe('');
     });
 
     it('项目挂载：已挂项目 → 各档选项直接带对应大小；change → llm-modes/edit {projectMount}', async () => {
@@ -1699,7 +1699,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
         expect(edit.length).toBe(1);
         expect(JSON.parse(edit[0].opt.body).projectMount).toBe('none');
-        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toBe('');
     });
 
     it('未挂项目——项目挂载 / L3挂载下拉显示档名文字（选项不带大小）', async () => {

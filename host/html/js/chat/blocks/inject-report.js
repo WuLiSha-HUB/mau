@@ -406,9 +406,7 @@ function irBindPackSelect(bubble, sel) {
                 if (hint) { hint.textContent = '切换失败：' + ((d && (d.error || d.reason)) || '未知错误'); }
                 return;
             }
-            if (hint) {
-                hint.textContent = '已设为 ' + (id ? irPackName(id) : '跟随本猫') + ' —— 新会话生效';
-            }
+            if (hint) { hint.textContent = ''; }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
         });
@@ -625,14 +623,12 @@ function irBindBaseMount(bubble) {
         var id = sel.value;
         var hint = (sel.parentNode && sel.parentNode.querySelector)
             ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
-        var label = (sel.selectedIndex >= 0 && sel.options[sel.selectedIndex])
-            ? sel.options[sel.selectedIndex].textContent : (id || '未设');
         irModeEditSubmit({ baseMountId: id }).then(function (d) {
             if (!d || !d.ok) {
                 if (hint) { hint.textContent = '切换失败：' + ((d && (d.error || d.reason)) || '未知错误'); }
                 return;
             }
-            if (hint) { hint.textContent = '已设为 ' + label + ' —— 新会话生效'; }
+            if (hint) { hint.textContent = ''; }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
         });
@@ -652,7 +648,7 @@ function irBindProjectMount(bubble) {
                 if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
                 return;
             }
-            if (hint) { hint.textContent = '已设为 ' + irProjectMountLabel(val) + ' —— 新会话生效'; }
+            if (hint) { hint.textContent = ''; }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
         });
@@ -672,7 +668,7 @@ function irBindLevelSelect(bubble) {
                 if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
                 return;
             }
-            if (hint) { hint.textContent = '已设为 ' + irLevelShortLabel(lv) + ' —— 新会话生效'; }
+            if (hint) { hint.textContent = ''; }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
         });
@@ -719,7 +715,7 @@ function irBindThinking(bubble) {
                 if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
                 return;
             }
-            if (hint) { hint.textContent = '已设为 ' + val + ' —— 新会话生效'; }
+            if (hint) { hint.textContent = ''; }
         }).catch(function (e) {
             if (hint) { hint.textContent = '切换失败：' + e; }
         });

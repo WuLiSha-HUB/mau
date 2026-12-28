@@ -171,7 +171,7 @@ describe('L3挂载档位下拉——change 走模式级编辑', () => {
         expect(body.projectMount).toBe('full');
         expect(body.baseMountId).toBe('mau-default');
         expect(body.toolPack).toBe('mau');
-        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toBe('');
     });
 
     it('专家 2 → 精通 3', async () => {
