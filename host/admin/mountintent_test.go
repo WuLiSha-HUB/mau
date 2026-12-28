@@ -124,11 +124,11 @@ func loadTestCfg(t *testing.T, deps *Deps) *config.CatCfg {
 	return cfg
 }
 
-// TestTryAutoMountOnMessageFirstTurn 前文 ≤1 条——挂载落盘 + Dispatch 带消息重建（接管投递）。
+// TestTryAutoMountOnMessageFirstTurn 前文 ≤1 条——挂载落盘 + 就地换注入面（session.reapply）+ 投递本条消息。
 func TestTryAutoMountOnMessageFirstTurn(t *testing.T) {
 	deps, root := newTestDeps(t)
 	seedFullProject(t, root, "Demo")
-	deps.Session = &session.Session{}
+	deps.Session = &session.Session{Pending: &session.PendingQueue{}}
 	setMountFlags(t, deps, true, "")
 	dispatched := []string{}
 	deps.Dispatch = func(command string) bool {
@@ -154,8 +154,11 @@ func TestTryAutoMountOnMessageFirstTurn(t *testing.T) {
 			t.Fatalf("清单缺 %s：%v", want, cfg.InjectList)
 		}
 	}
-	if len(dispatched) != 1 || dispatched[0] != "session.new 上工 Demo" {
-		t.Fatalf("重建投递不符：%v", dispatched)
+	if len(dispatched) != 1 || dispatched[0] != "session.reapply" {
+		t.Fatalf("就地换注入面投递不符：%v", dispatched)
+	}
+	if userCount, _ := deps.Session.Pending.Len(); userCount != 1 {
+		t.Fatalf("应投递本条消息入队 1 条，实得 %d", userCount)
 	}
 	if cfg.ProjectMountAt == 0 {
 		t.Fatal("前文 ≤1 条应记录自动取消计时起点")

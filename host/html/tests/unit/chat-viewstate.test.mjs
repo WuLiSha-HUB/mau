@@ -319,7 +319,9 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         expect(zone).not.toBeNull();
         const modeText = zone.textContent;
         expect(modeText).toContain('运行模式内');
-        expect(modeText).toContain('Rushiera：high：max');
+        // 区头第一排：运行模式（端点）/ 当前模型 两个下拉（替代原 modeLabel 纯文本；缺 endpointName/model 键从 modeLabel 拆段）
+        expect(zone.querySelector('.ir-zone-head [data-ir-endpoint]').value).toBe('Rushiera');
+        expect(zone.querySelector('.ir-zone-head [data-ir-model]').value).toBe('high');
         expect(modeText).toContain('Mau默认');
         expect(modeText).toContain('完整：档案+Job');
         expect(modeText).toContain('专家');
@@ -1604,9 +1606,13 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(projSel).not.toBeNull();
         expect(projSel.value).toBe('full');
         expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
-        // 区头：运行模式（标签 + 模式名）在「模式级选项（改的是当前生效运行模式）」右边
-        expect(zone.querySelector('.ir-zone-head .ir-mi-mode')).not.toBeNull();
-        expect(zone.querySelector('.ir-zone-head .ir-mi-mode').textContent).toContain('E：M：high');
+        // 区头第一排：运行模式（端点）/ 当前模型 两个下拉（替代原 modeLabel 纯文本）
+        const epSel = zone.querySelector('.ir-zone-head .ir-mi-mode select[data-ir-endpoint]');
+        const mdSel = zone.querySelector('.ir-zone-head .ir-mi-model select[data-ir-model]');
+        expect(epSel).not.toBeNull();
+        expect(mdSel).not.toBeNull();
+        expect(epSel.value).toBe('E');
+        expect(mdSel.value).toBe('M');
         // 行内五项按比例分配（思考 / 基础挂载 / 项目挂载 / L3挂载 / 工具包）
         expect(zone.querySelectorAll('.ir-zone-body .ir-mode-item').length).toBe(5);
         expect(zone.querySelectorAll('.ir-zone-body .ir-mi-mode').length).toBe(0);
@@ -1785,7 +1791,8 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0 && c.url.indexOf('/api/v1/api-mode/cat') < 0).length).toBe(0);
         // 还原后：按钮隐去（跟随）+ 紫区重画为还原后的生效值（api-role 读数）
         expect(btn.style.display).toBe('none');
-        expect(row.querySelector('.ir-zone-head .ir-mi-mode .ir-mode-val').textContent).toBe('E：M：max');
+        expect(row.querySelector('.ir-zone-head [data-ir-endpoint]').value).toBe('E');
+        expect(row.querySelector('.ir-zone-head [data-ir-model]').value).toBe('M');
         expect(row.querySelector('select[data-ir-thinking]').value).toBe('max');
         expect(row.querySelector('select[data-ir-basemount]').value).toBe('mau-default');
         expect(row.querySelector('select[data-ir-projmount]').value).toBe('full');
@@ -1883,5 +1890,56 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(calls.filter((c) => c.url.indexOf('/api/v1/api-role') >= 0).length).toBeGreaterThanOrEqual(1);
         expect(window.apiRoleState.injectDirty).toBe(false);
         expect(btn.style.display).toBe('none');
+    });
+
+    it('区头第一排：运行模式（端点）/ 当前模型 下拉——选项来自 api-role.endpoints；change → llm-modes/edit', async () => {
+        const calls = [];
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            const u = String(url);
+            if (u.indexOf('/api/v1/api-role') >= 0) {
+                return { json: async () => ({
+                    ok: true, active: true, modeId: 'm1', modeLabel: 'E：M：high',
+                    endpointName: 'E', model: 'M', thinking: 'high', mountLevel: 2,
+                    baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau',
+                    independent: false, override: '',
+                    modes: [{ modeId: 'm1', endpointName: 'E', model: 'M', thinking: 'high',
+                        mountLevel: 2, baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau' }],
+                    endpoints: [{ endpointName: 'E', models: ['M', 'M2'] }, { endpointName: 'E2', models: ['X1', 'X2'] }],
+                    toolPacks: []
+                }) };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+        window.apiRoleState = { active: true, modeId: 'm1', override: '', independent: false, modes: [], endpoints: [], injectDirty: false };
+        const row = window.buildInjectReportBlock(mkPayload({ endpointName: 'E', model: 'M' }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        await window.apiRoleRefresh();
+        await flushMicro();
+        const epSel = row.querySelector('.ir-zone-head [data-ir-endpoint]');
+        const mdSel = row.querySelector('.ir-zone-head [data-ir-model]');
+        expect(Array.from(epSel.options).map((o) => o.value)).toEqual(['E', 'E2']);
+        expect(Array.from(mdSel.options).map((o) => o.value)).toEqual(['M', 'M2']);
+        expect(epSel.value).toBe('E');
+        expect(mdSel.value).toBe('M');
+        // 模型 change → llm-modes/edit {model}
+        mdSel.value = 'M2';
+        mdSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await flushMicro();
+        const edit1 = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit1.length).toBe(1);
+        expect(JSON.parse(edit1[0].opt.body).model).toBe('M2');
+        // 端点 change → llm-modes/edit {endpointName, model}——模型随新端点清单（当前模型不在 → 取首个）
+        epSel.value = 'E2';
+        epSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await flushMicro();
+        const edit2 = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit2.length).toBe(2);
+        const body2 = JSON.parse(edit2[1].opt.body);
+        expect(body2.endpointName).toBe('E2');
+        expect(body2.model).toBe('X1');
+        expect(Array.from(mdSel.options).map((o) => o.value)).toEqual(['X1', 'X2']);
+        expect(mdSel.value).toBe('X1');
     });
 });

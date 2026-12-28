@@ -451,6 +451,10 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .inject-report .ir-mi-level { flex-grow: 1.6; }
 .inject-report .ir-mi-pack { flex-grow: 0.85; }
 .inject-report .ir-zone-head .ir-mi-mode { flex: 0 1 auto; margin-left: 4px; }
+/* 区头第一排「运行模式（端点）/ 当前模型」两个下拉（2026-12-28）——替代原 modeLabel 纯文本 */
+.inject-report .ir-zone-head .ir-mi-model { flex: 0 1 auto; margin-left: 4px; }
+.inject-report .ir-zone-head .ir-mi-mode > .ir-pack-sel,
+.inject-report .ir-zone-head .ir-mi-model > .ir-pack-sel { max-width: 180px; }
 /* 还原默认按钮（2026-12-28）——运行模式内区头最右（第一行最右）；本猫有修改（独立态）才出现（显隐归 JS） */
 .inject-report .ir-restore-btn { margin-left: auto; flex: none; background: var(--ch-bg-raised); color: var(--ch-fg);
     border: 1px solid var(--ch-line-strong); border-radius: 5px; padding: 1px 10px; font: inherit; font-size: 11px; cursor: pointer; }

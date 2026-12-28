@@ -209,7 +209,7 @@ func (r *commandRouter) handleResult(text string) (bool, string) {
 //
 // 形态对齐 C# `HttpHostOptions.Dispatcher = line => DispatchInput(CatInputTarget(cat), line)`：
 // `Chat ` / `session.new` 落该猫会话；`cat.*` / `catcfg.*` / `delay.*` 与管理面同一执行体（不另写一份）。
-// 「上工/开工 <项目>」按猫自动挂载（d-1 遗留收口）——前文 ≤1 条时挂载 + 带消息重建接管投递，
+// 「上工/开工 <项目>」按猫自动挂载（d-1 遗留收口）——前文 ≤1 条时挂载 + 就地换注入面 + 投递本条消息，
 // 已有对话则只落盘、消息按普通输入投递（对齐 C# RouteChat → TryAutoMountOnMessage 按猫目标版）。
 func (r *commandRouter) HandleFor(catID string, sess *session.Session, text string) bool {
 	if session.HostRestarting() {
@@ -224,7 +224,9 @@ func (r *commandRouter) HandleFor(catID string, sess *session.Session, text stri
 		}
 		if r.AutoMountForCat != nil {
 			if mounted, fresh := r.AutoMountForCat(catID, sess, content); mounted && fresh {
-				return r.sessionNewFor(catID, sess, content, "")
+				// 空会话就地换注入面（原会话切换，不新建会话）+ 投递本条消息
+				r.reapplyInjectFor(catID, sess)
+				return sess.PostUser(content, "user", "", "")
 			}
 		}
 		return sess.PostUser(content, "user", "", "")
@@ -571,9 +573,13 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 	}
 	modeLabel := ""
 	modeThinking := ""
+	modeEndpoint := ""
+	modeModel := ""
 	if activeMode != nil {
 		modeLabel = activeMode.Label()
 		modeThinking = activeMode.Thinking
+		modeEndpoint = activeMode.EndpointName
+		modeModel = activeMode.Model
 	}
 	baseMountName := ""
 	if baseMountId != "" {
@@ -583,7 +589,7 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 	}
 	report := inject.BuildReportJSON(result.Files, injectList, specs, ownerFlow,
 		cfg.ProjectMount, level, cfg.MountAuto, mountDesc, toolPackID,
-		inject.ReportModeInfo{Label: modeLabel, Thinking: modeThinking, BaseMountId: baseMountId, BaseMountName: baseMountName, ProjectMount: projectMount})
+		inject.ReportModeInfo{Label: modeLabel, Thinking: modeThinking, EndpointName: modeEndpoint, Model: modeModel, BaseMountId: baseMountId, BaseMountName: baseMountName, ProjectMount: projectMount})
 	return injectSurfaceResult{Prompt: result.Prompt, Report: report, Count: len(injectList), Files: result.Files}
 }
 

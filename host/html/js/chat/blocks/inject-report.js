@@ -722,6 +722,144 @@ function irBindThinking(bubble) {
     });
 }
 
+// ── 运行模式内区头第一排：运行模式（端点）/ 当前模型（2026-12-28）──────────
+// 替代原「运行模式 Rushiera:WBX：high：max」纯文本：两个下拉（端点 / 模型）——改的是生效运行模式
+// （同思考一条写面 irModeEditSubmit → llm-modes/edit 整行 + api-mode/cat），**立即生效**（请求面直读）。
+// 选项来源：apiRoleState.endpoints（apiRoleRender 每次刷新后 irRoleSelectsSync 补全）。
+
+/// 模式标签拆段——"端点：模型：思考"（缺段返回 ''）
+function irModeLabelPart(modeLabel, idx) {
+    if (typeof modeLabel !== 'string') { return ''; }
+    var parts = modeLabel.split('：');
+    return parts.length > idx ? parts[idx].trim() : '';
+}
+
+/// 端点下拉（区头第一排 · 「运行模式」）——初始只带当前项；选项由 irRoleSelectsSync 补全
+function irEndpointPickerHtml(endpointName, modeLabel) {
+    var cur = (typeof endpointName === 'string' && endpointName) ? endpointName : irModeLabelPart(modeLabel, 0);
+    return '<select class="ir-pack-sel" data-ir-endpoint="1"'
+        + ' title="运行模式（端点）——点击切换端点；立即生效">'
+        + '<option value="' + mdEscapeHtml(cur) + '" selected>' + mdEscapeHtml(cur || '—') + '</option></select>';
+}
+
+/// 模型下拉（区头第一排 · 「当前模型」）——初始只带当前项；选项 = 当前端点的绑定模型清单
+function irModelPickerHtml(model, modeLabel) {
+    var cur = (typeof model === 'string' && model) ? model : irModeLabelPart(modeLabel, 1);
+    return '<select class="ir-pack-sel" data-ir-model="1"'
+        + ' title="当前模型——点击切换模型；立即生效">'
+        + '<option value="' + mdEscapeHtml(cur) + '" selected>' + mdEscapeHtml(cur || '—') + '</option></select>';
+}
+
+/// 端点下拉选项补全（apiRoleState.endpoints 载入后）——当前值不在池中并入标「不在端点池」
+function irRenderEndpointOptions(sel) {
+    if (!sel) { return; }
+    var list = (typeof apiRoleState !== 'undefined' && apiRoleState && Array.isArray(apiRoleState.endpoints)) ? apiRoleState.endpoints : [];
+    var names = [];
+    for (var i = 0; i < list.length; i++) {
+        if (list[i] && typeof list[i].endpointName === 'string' && list[i].endpointName) { names.push(list[i].endpointName); }
+    }
+    if (names.length === 0) { return; }
+    var cur = sel.value;
+    sel.textContent = '';
+    var matched = false;
+    for (var k = 0; k < names.length; k++) {
+        var opt = document.createElement('option');
+        opt.value = names[k];
+        opt.textContent = names[k];
+        if (names[k] === cur) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+    }
+    if (!matched && cur) {
+        var extra = document.createElement('option');
+        extra.value = cur;
+        extra.textContent = cur + '（不在端点池）';
+        extra.selected = true;
+        sel.appendChild(extra);
+    }
+}
+
+/// 模型下拉选项补全——取同区头端点下拉当前值的绑定模型清单（apiRoleEndpointModels）
+/// keepValue（可选）= 重建后要选中的值（缺省 = 沿用 sel.value）
+function irRenderModelOptions(sel, keepValue) {
+    if (!sel) { return; }
+    var head = (typeof sel.closest === 'function') ? sel.closest('.ir-zone-head') : null;
+    var epSel = head ? head.querySelector('[data-ir-endpoint]') : null;
+    var ep = epSel ? epSel.value : '';
+    var models = (typeof apiRoleEndpointModels === 'function') ? apiRoleEndpointModels(ep) : [];
+    if (!models || models.length === 0) { return; }
+    var cur = (typeof keepValue === 'string') ? keepValue : sel.value;
+    sel.textContent = '';
+    var matched = false;
+    for (var i = 0; i < models.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = models[i];
+        opt.textContent = models[i];
+        if (models[i] === cur) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+    }
+    if (!matched && cur) {
+        var extra = document.createElement('option');
+        extra.value = cur;
+        extra.textContent = cur;
+        extra.selected = true;
+        sel.appendChild(extra);
+    }
+}
+
+/// 端点 / 模型下拉同步（apiRoleState 载入后补全选项）——apiRoleRender 每次刷新后也调（document 级）
+function irRoleSelectsSync(root) {
+    var scope = root || document;
+    var eps = scope.querySelectorAll('[data-ir-endpoint]');
+    for (var i = 0; i < eps.length; i++) { irRenderEndpointOptions(eps[i]); }
+    var ms = scope.querySelectorAll('[data-ir-model]');
+    for (var j = 0; j < ms.length; j++) { irRenderModelOptions(ms[j]); }
+}
+
+/// 绑定端点下拉——change → llm-modes/edit {endpointName, model}
+/// （换端点时模型随新端点绑定清单：当前模型不在新端点 → 取首个）
+function irBindEndpointSelect(bubble) {
+    var sel = bubble.querySelector('[data-ir-endpoint]');
+    if (!sel) { return; }
+    sel.addEventListener('change', function () {
+        var val = sel.value;
+        var hint = bubble.querySelector('[data-ir-restore-hint]');
+        var modelSel = bubble.querySelector('[data-ir-model]');
+        var curModel = modelSel ? modelSel.value : '';
+        var models = (typeof apiRoleEndpointModels === 'function') ? apiRoleEndpointModels(val) : [];
+        var nextModel = curModel;
+        if (models && models.length > 0 && models.indexOf(curModel) < 0) { nextModel = models[0]; }
+        irModeEditSubmit({ endpointName: val, model: nextModel }).then(function (res) {
+            if (!res || !res.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = ''; }
+            if (modelSel) { irRenderModelOptions(modelSel, nextModel); irSelectForce(modelSel, nextModel, nextModel); }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
+}
+
+/// 绑定模型下拉——change → llm-modes/edit {model}
+function irBindModelSelect(bubble) {
+    var sel = bubble.querySelector('[data-ir-model]');
+    if (!sel) { return; }
+    sel.addEventListener('change', function () {
+        var val = sel.value;
+        var hint = bubble.querySelector('[data-ir-restore-hint]');
+        irModeEditSubmit({ model: val }).then(function (res) {
+            if (!res || !res.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = ''; }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
+}
+
 // ── 还原默认（运行模式内区头最右 · 2026-12-28）────────────────────────
 // 本猫有修改（独立态 independent = 本猫选定 / 调整 或 会话级选定）才显示；
 // 点击 = 清本猫独立 + 会话级选定（api-mode/cat 三字段全空）→ 生效模式回默认 / 备用角色解析
@@ -764,11 +902,16 @@ function irBaseMountLabel(id) {
     return id;
 }
 
-/// 还原默认后的紫区重画——运行模式标签 + 五个下拉回到还原后的生效值（apiRoleState = /api/v1/api-role 读数）
+/// 还原默认后的紫区重画——运行模式（端点 / 模型）+ 五个下拉回到还原后的生效值（apiRoleState = /api/v1/api-role 读数）
 function irRestoreDefaultPaint(bubble) {
     if (!bubble || typeof apiRoleState === 'undefined' || !apiRoleState || !apiRoleState.active) { return; }
-    var labelEl = bubble.querySelector('.ir-zone-head .ir-mi-mode .ir-mode-val');
-    if (labelEl) { labelEl.textContent = apiRoleState.modeLabel || '—'; }
+    var epSel = bubble.querySelector('.ir-zone-head [data-ir-endpoint]');
+    if (epSel) { irSelectForce(epSel, apiRoleState.endpointName || '', apiRoleState.endpointName || ''); }
+    var mSel = bubble.querySelector('.ir-zone-head [data-ir-model]');
+    if (mSel) {
+        irRenderModelOptions(mSel, apiRoleState.model || '');
+        irSelectForce(mSel, apiRoleState.model || '', apiRoleState.model || '');
+    }
     var thinkSel = bubble.querySelector('[data-ir-thinking]');
     if (thinkSel) { thinkSel.value = irThinkingResolve(apiRoleState.thinking, apiRoleState.modeLabel); }
     var baseSel = bubble.querySelector('[data-ir-basemount]');
@@ -936,8 +1079,10 @@ function injectReportHtml(p) {
     html += '<div class="ir-zone ir-zone-mode">'
         + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式内</span>'
         + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span>'
-        + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
-        + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
+        + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span>'
+        + irEndpointPickerHtml(d.endpointName, d.modeLabel) + '</span>'
+        + '<span class="ir-mode-item ir-mi-model"><span class="ir-mode-key">当前模型</span>'
+        + irModelPickerHtml(d.model, d.modeLabel) + '</span>'
         + '<span class="ir-pack-hint ir-restore-hint" data-ir-restore-hint="1"></span>'
         + '<span class="ir-dirty-note" data-ir-dirty-note="1" style="display:none">已修改，新会话生效</span>'
         + '<button class="ir-apply-btn" data-ir-apply-now="1" style="display:none"'
@@ -1130,6 +1275,10 @@ function buildInjectReportBlock(payload) {
     irBindBaseMount(bubble);
     irBindProjectMount(bubble);
     irBindLevelSelect(bubble);
+    // 区头第一排：运行模式（端点）/ 当前模型 下拉（选项由 apiRoleState.endpoints 补全）
+    irBindEndpointSelect(bubble);
+    irBindModelSelect(bubble);
+    irRoleSelectsSync(bubble);
     // 还原默认（运行模式内区头最右）——本猫有修改（独立态）才显示；点击清本猫独立 + 切回跟随
     irRestoreDefaultSync(bubble);
     irBindRestoreDefault(bubble);

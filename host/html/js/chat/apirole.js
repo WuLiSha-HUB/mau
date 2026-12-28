@@ -161,6 +161,8 @@ function apiRoleRender(d) {
     if (typeof irRestoreDefaultSync === 'function') { irRestoreDefaultSync(); }
     // 注入报告紫区「已修改，新会话生效」提示 + 「立刻生效」按钮可见性（injectDirty = 注入面落后于生效模式）
     if (typeof irDirtySync === 'function') { irDirtySync(); }
+    // 注入报告紫区 运行模式（端点）/ 当前模型 下拉选项补全（apiRoleState.endpoints 刷新面）
+    if (typeof irRoleSelectsSync === 'function') { irRoleSelectsSync(); }
     var node = document.getElementById('chatApiRole');
     if (!node) {
         return;

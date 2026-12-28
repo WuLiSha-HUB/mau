@@ -54,8 +54,12 @@ func (d *Deps) TryAutoMountOnMessage(content string) bool {
 		d.logInject(1, "消息自动挂载（不重建）：cat=majordomo project="+name+" injectList="+strconv.Itoa(len(next)))
 		return false
 	}
+	// 空会话就地换注入面（原会话切换，不新建会话）+ 投递本条消息（带消息重建的 session.new 旧路退役）
 	if d.Dispatch != nil {
-		d.Dispatch("session.new " + content)
+		d.Dispatch("session.reapply")
+	}
+	if d.Session != nil {
+		d.Session.PostUser(content, "user", "", "")
 	}
 	d.logInject(1, "消息自动挂载（首条）：cat=majordomo project="+name+" injectList="+strconv.Itoa(len(next)))
 	return true
