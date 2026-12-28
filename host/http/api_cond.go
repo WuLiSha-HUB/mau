@@ -220,6 +220,15 @@ func (s *Server) handleAPIModeCatPost(w http.ResponseWriter, r *http.Request) {
 	writeText(w, s.apiModeCatSetter(fieldString(fields, "modeId"), fieldString(fields, "model"), fieldString(fields, "thinking")))
 }
 
+// handleSessionReapplyPost 服务 POST /api/v1/session/reapply——立刻生效（原会话就地换注入面，不新建会话）。
+func (s *Server) handleSessionReapplyPost(w http.ResponseWriter, r *http.Request) {
+	if s.sessionReapply == nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeText(w, s.sessionReapply())
+}
+
 // handleInjectProjects 服务 GET /api/v1/inject/projects——候选项目清单。
 func (s *Server) handleInjectProjects(w http.ResponseWriter, r *http.Request) {
 	if s.injectProjectsBuilder == nil {

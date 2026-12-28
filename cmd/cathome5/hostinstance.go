@@ -189,7 +189,11 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			llmStore = wiring.LLMStore
 		}
 		srv.BindAPIRole(func() string {
-			return admin.BuildAPIRoleJSON(sess, modeStore, llmStore)
+			dirty := false
+			if deps.Admin != nil {
+				dirty = deps.Admin.InjectDirtyFor(inst.id, sess)
+			}
+			return admin.BuildAPIRoleJSON(sess, modeStore, llmStore, dirty)
 		})
 		srv.BindAPIRoleToggle(func() string {
 			return toggleAPIRoleFor(deps.Admin, inst.id, sess)
@@ -203,6 +207,16 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 				return setCatRunModeAdjustFor(deps.Admin, inst.id, sess, modeID, model, thinking)
 			})
 		}
+		// 「立刻生效」——原会话就地换注入面（不新建会话）：「已修改，新会话生效」的立刻生效按钮走这里
+		srv.BindSessionReapply(func() string {
+			if !sess.IsIdle() {
+				return `{"ok":false,"error":"会话运行中——稍后重试"}`
+			}
+			if deps.DispatchCat != nil && deps.DispatchCat(inst.id, sess, "session.reapply") {
+				return `{"ok":true}`
+			}
+			return `{"ok":false,"error":"注入面刷新失败"}`
+		})
 		if wiring != nil && wiring.LLMStore != nil {
 			store := wiring.LLMStore
 			srv.BindAPIModels(func() string {

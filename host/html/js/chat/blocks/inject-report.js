@@ -838,6 +838,57 @@ function irBindRestoreDefault(bubble) {
     btn.addEventListener('click', function () { irRestoreDefault(bubble); });
 }
 
+// ── 「已修改，新会话生效」+「立刻生效」（运行模式内 · 2026-12-28）──────────
+// 前文挂载类四字段（基础挂载 / 项目挂载 / L3挂载 / 工具包）改了但当前会话还是旧注入 →
+// api-role 的 injectDirty = true → 区头显示提示 + 立刻生效按钮（还原默认左边）。
+// 点立刻生效 → POST /api/v1/session/reapply → 宿主按生效模式重算注入面并整处替换
+// （system 提示词 / 工具声明 / 注入报告，不清前文；视图全量帧随后重放新报告）。
+
+/// 可见性同步——injectDirty（api-role 读数）为真才显示提示 + 立刻生效按钮
+function irDirtySync(root) {
+    var scope = root || document;
+    var show = (typeof apiRoleState !== 'undefined' && apiRoleState && apiRoleState.injectDirty === true);
+    var notes = scope.querySelectorAll('[data-ir-dirty-note]');
+    for (var i = 0; i < notes.length; i++) {
+        notes[i].style.display = show ? '' : 'none';
+        if (notes[i].parentNode && notes[i].parentNode.classList) {
+            notes[i].parentNode.classList.toggle('ir-dirty-on', show);
+        }
+    }
+    var btns = scope.querySelectorAll('[data-ir-apply-now]');
+    for (var j = 0; j < btns.length; j++) { btns[j].style.display = show ? '' : 'none'; }
+}
+
+/// 立刻生效——POST /api/v1/session/reapply（原会话就地换注入面，不新建会话）
+function irApplyNow(bubble) {
+    var btn = bubble ? bubble.querySelector('[data-ir-apply-now]') : null;
+    var hint = bubble ? bubble.querySelector('[data-ir-restore-hint]') : null;
+    if (btn) { btn.disabled = true; }
+    fetch('/api/v1/session/reapply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+    }).then(function (r) { return r.json(); }).then(function (res) {
+        if (btn) { btn.disabled = false; }
+        if (!res || res.ok !== true) {
+            if (hint) { hint.textContent = '立刻生效失败：' + ((res && res.error) || '未知错误'); }
+            return;
+        }
+        if (hint) { hint.textContent = ''; }
+        if (typeof apiRoleRefresh === 'function') { apiRoleRefresh(); }
+    }).catch(function (e) {
+        if (btn) { btn.disabled = false; }
+        if (hint) { hint.textContent = '立刻生效失败：' + e; }
+    });
+}
+
+/// 绑定立刻生效按钮（运行模式内区头 · 还原默认左边）——点击 → irApplyNow
+function irBindApplyNow(bubble) {
+    var btn = bubble.querySelector('[data-ir-apply-now]');
+    if (!btn) { return; }
+    btn.addEventListener('click', function () { irApplyNow(bubble); });
+}
+
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
 function irProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
@@ -888,6 +939,9 @@ function injectReportHtml(p) {
         + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
         + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
         + '<span class="ir-pack-hint ir-restore-hint" data-ir-restore-hint="1"></span>'
+        + '<span class="ir-dirty-note" data-ir-dirty-note="1" style="display:none">已修改，新会话生效</span>'
+        + '<button class="ir-apply-btn" data-ir-apply-now="1" style="display:none"'
+        + ' title="立刻生效——按当前生效运行模式重算注入面，整处替换本会话的 system 提示词 / 工具声明 / 注入报告（不清前文；会破前缀缓存）">立刻生效</button>'
         + '<button class="ir-restore-btn" data-ir-restore-default="1" style="display:none"'
         + ' title="还原默认设置并切回跟随——清本猫独立修改（本猫选定 / 调整）与会话级选定，生效运行模式按默认 / 备用角色重新解析">还原默认</button>'
         + '</div>'
@@ -1079,6 +1133,9 @@ function buildInjectReportBlock(payload) {
     // 还原默认（运行模式内区头最右）——本猫有修改（独立态）才显示；点击清本猫独立 + 切回跟随
     irRestoreDefaultSync(bubble);
     irBindRestoreDefault(bubble);
+    // 「已修改，新会话生效」+「立刻生效」（还原默认左边）——注入面落后于生效模式（injectDirty）才显示
+    irDirtySync(bubble);
+    irBindApplyNow(bubble);
     // 挂载预填——会话首开 / 新会话重建 / 重连重放同路（同会话已填过则不重复回填）
     if (typeof mountPrefillApply === 'function') {
         mountPrefillApply(mount);

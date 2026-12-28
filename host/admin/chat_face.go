@@ -88,6 +88,9 @@ type apiRolePayload struct {
 	Modes []apiRoleModeItem `json:"modes"`
 	// Endpoints 端点别名 + 测试绑定模型（运行模式模型下拉候选源）
 	Endpoints []apiRoleEndpointItem `json:"endpoints"`
+	// InjectDirty 生效注入面落后于生效运行模式（前文挂载类字段改了但本会话还是旧注入）——
+	// 「已修改，新会话生效」提示 + 「立刻生效」按钮的判据（2026-12-28）
+	InjectDirty bool `json:"injectDirty"`
 }
 
 // ResolveActiveMode 解析会话当前生效的运行模式——无模式返回 false（调用方回落既有解析）。
@@ -143,7 +146,7 @@ func ResolveActiveMode(sess *session.Session, modeStore *config.LlmModeStore) (c
 // BuildAPIRoleJSON 运行模式标签 JSON——GET /api/v1/api-role 数据源（对话页顶栏「现用的运行模式」标签）。
 //
 // llmStore 可空：非空时附 endpoints（端点别名 → 测试绑定模型），供运行模式模型下拉快速选。
-func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llmStore *config.LlmAPIStore) string {
+func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llmStore *config.LlmAPIStore, injectDirty bool) string {
 	role := "主要"
 	override := ""
 	catModeID := ""
@@ -162,6 +165,7 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llm
 		Modes:       []apiRoleModeItem{},
 		Endpoints:   []apiRoleEndpointItem{},
 		ToolPacks:   toolPackChoices(),
+		InjectDirty: injectDirty,
 	}
 	if modeStore != nil {
 		for _, mode := range modeStore.Configs() {
@@ -208,6 +212,52 @@ func BuildAPIRoleJSON(sess *session.Session, modeStore *config.LlmModeStore, llm
 		}
 	}
 	return jsonText(payload)
+}
+
+// InjectDirtyFor 判定「生效注入面落后于当前生效运行模式」——前文挂载类四字段：
+// L3挂载 mountLevel / 基础挂载 baseMountId / 项目挂载 projectMount / 工具包 toolPack。
+//
+// 视图里落盘的注入报告是上次注入时的快照（buildInjectSurfaceEx 产物）；与现在生效模式解析值不一致
+// = 已修改未生效（前端「已修改，新会话生效」提示 + 「立刻生效」按钮的判据）。
+// 读不到注入报告 / 无生效模式 / 字段缺失（旧报告兼容）→ false（不误报）。
+func (d *Deps) InjectDirtyFor(catKey string, sess *session.Session) bool {
+	if d == nil || sess == nil || d.LlmModeStore == nil || sess.Views == nil {
+		return false
+	}
+	report := sess.Views.GetInjectReport()
+	if report == "" {
+		return false
+	}
+	var rep struct {
+		MountLevel   *int    `json:"mountLevel"`
+		BaseMountId  *string `json:"baseMountId"`
+		ProjectMount *string `json:"projectMount"`
+		ToolPack     *string `json:"toolPack"`
+	}
+	if err := json.Unmarshal([]byte(report), &rep); err != nil {
+		return false
+	}
+	active, ok := ResolveActiveMode(sess, d.LlmModeStore)
+	if !ok {
+		return false
+	}
+	cfg, err := config.LoadCatCfg(d.catCfgPath(catKey))
+	if err != nil || cfg == nil {
+		return false
+	}
+	if rep.MountLevel != nil && *rep.MountLevel != config.ResolveMountLevelForMode(cfg, &active) {
+		return true
+	}
+	if rep.BaseMountId != nil && strings.TrimSpace(*rep.BaseMountId) != config.ResolveBaseMountIdForMode(&active) {
+		return true
+	}
+	if rep.ProjectMount != nil && *rep.ProjectMount != config.ResolveProjectMountForMode(cfg, &active) {
+		return true
+	}
+	if rep.ToolPack != nil && *rep.ToolPack != config.ResolveToolPackForMode(cfg, &active) {
+		return true
+	}
+	return false
 }
 
 // catRunModeAdjustResult 是本猫运行模式调整的写入回执。

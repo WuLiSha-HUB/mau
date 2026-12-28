@@ -462,7 +462,7 @@ func TestInjectProjectPost(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析失败: %v", err)
 	}
-	if !payload.OK || !strings.HasPrefix(payload.Msg, "已挂载 Demo——会话重建中") {
+	if !payload.OK || !strings.HasPrefix(payload.Msg, "已挂载 Demo——已就地生效（原会话）") {
 		t.Fatalf("回执异常: %+v", payload)
 	}
 	if !payload.Rebuilt {
@@ -474,7 +474,7 @@ func TestInjectProjectPost(t *testing.T) {
 	if payload.Level != config.MountLevelNormal {
 		t.Fatalf("回执 level 应为 1（普通），实际 %d", payload.Level)
 	}
-	if len(dispatched) != 1 || dispatched[0] != "session.new" {
+	if len(dispatched) != 1 || dispatched[0] != "session.reapply" {
 		t.Fatalf("未投递会话重建: %v", dispatched)
 	}
 	cfg, err := config.LoadCatCfg(filepath.Join(root, "sessions", "majordomo", "cat.cfg"))
@@ -489,7 +489,7 @@ func TestInjectProjectPost(t *testing.T) {
 	}
 	// 取消挂载
 	rec = do(t, deps, "POST", "/api/v1/inject/project", `{"cat":"majordomo","project":""}`)
-	if !strings.Contains(rec.Body.String(), `"msg":"已取消 Project 挂载——会话重建中"`) {
+	if !strings.Contains(rec.Body.String(), `"msg":"已取消 Project 挂载——已就地生效（原会话）"`) {
 		t.Fatalf("取消文案不符: %s", rec.Body.String())
 	}
 	cfg, _ = config.LoadCatCfg(filepath.Join(root, "sessions", "majordomo", "cat.cfg"))

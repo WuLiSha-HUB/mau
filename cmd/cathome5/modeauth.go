@@ -14,7 +14,7 @@ import (
 // （Apply 链含 applySessionAuth + 工具包执行面刷新）。
 // 两处接线共用：main.go（chat.html 单实例）与 hostinstance.go（每猫对话端口）。
 
-// toggleAPIRoleFor 端点角色切换（主要 ⇄ 备用）——翻转 + 清本猫独立设置 + 授权面重算 + 空会话自动新会话。
+// toggleAPIRoleFor 端点角色切换（主要 ⇄ 备用）——翻转 + 清本猫独立设置 + 授权面重算 + 空会话就地换注入面。
 func toggleAPIRoleFor(deps *admin.Deps, catID string, sess *session.Session) string {
 	role := sess.ToggleAPIRole()
 	if deps != nil {
@@ -23,8 +23,8 @@ func toggleAPIRoleFor(deps *admin.Deps, catID string, sess *session.Session) str
 		// 角色切换 = 生效运行模式改变 → 授权面 / 工具包执行面重算。
 		// 不能靠 SetCatRunModeAdjust：已是未调整时它幂等不落盘、不 Apply——那就漏了重算。
 		deps.ReapplyCatCfg(catID)
-		// 空会话自动新会话——切备用 / 主要后注入面立即按新生效模式重建
-		deps.AutoNewSessionIfEmpty(catID, sess)
+		// 空会话就地换注入面——切备用 / 主要后注入面立即按新生效模式重建（原会话切换，不新建会话）
+		deps.ReapplyInjectIfEmpty(catID, sess)
 	}
 	return `{"ok":true,"role":` + session.JSONString(role) + `}`
 }

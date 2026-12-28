@@ -275,7 +275,7 @@ func (d *Deps) handleLlmModesEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已更新："+cfg.Label()+"（"+parsed+"）")
-	d.AutoNewSessionEmptyCatsChanged(before)
+	d.ReapplyInjectEmptyCatsChanged(before)
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -301,7 +301,7 @@ func (d *Deps) handleLlmModesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已删除："+parsed)
-	d.AutoNewSessionEmptyCatsChanged(before)
+	d.ReapplyInjectEmptyCatsChanged(before)
 	writeJSON(w, llmModeSaveResponse{OK: true, ModeID: parsed})
 }
 
@@ -327,7 +327,7 @@ func (d *Deps) handleLlmModesDefault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.log(1, "运行模式已设为默认："+parsed)
-	d.AutoNewSessionEmptyCatsChanged(before)
+	d.ReapplyInjectEmptyCatsChanged(before)
 	writeJSON(w, okResponse{OK: true})
 }
 
@@ -361,6 +361,6 @@ func (d *Deps) handleLlmModesBackup(w http.ResponseWriter, r *http.Request) {
 	} else {
 		d.log(1, "运行模式已设为备用："+parsed)
 	}
-	d.AutoNewSessionEmptyCatsChanged(before)
+	d.ReapplyInjectEmptyCatsChanged(before)
 	writeJSON(w, okResponse{OK: true})
 }

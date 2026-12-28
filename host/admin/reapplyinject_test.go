@@ -14,8 +14,8 @@ func newEmptyTestSession(catKey string) *session.Session {
 	return session.NewSession(catKey, ctx, nil, nil)
 }
 
-// TestAutoNewSessionIfEmpty 空会话自动新会话——空会话（用户没有发言 + 空闲）命中；非空会话不触发。
-func TestAutoNewSessionIfEmpty(t *testing.T) {
+// TestReapplyInjectIfEmpty 空会话就地换注入面——空会话（用户没有发言 + 空闲）命中；非空会话不触发。
+func TestReapplyInjectIfEmpty(t *testing.T) {
 	deps := &Deps{CatID: "majordomo"}
 	dispatched := []string{}
 	deps.Dispatch = func(command string) bool {
@@ -27,32 +27,32 @@ func TestAutoNewSessionIfEmpty(t *testing.T) {
 		return true
 	}
 	// 空会话 → 触发（默认猫走 Dispatch）
-	if !deps.AutoNewSessionIfEmpty("majordomo", newEmptyTestSession("majordomo")) {
-		t.Fatal("空会话应自动新会话")
+	if !deps.ReapplyInjectIfEmpty("majordomo", newEmptyTestSession("majordomo")) {
+		t.Fatal("空会话应自动就地换注入面")
 	}
-	if len(dispatched) != 1 || dispatched[0] != "default:session.new" {
-		t.Fatalf("默认猫应走 Dispatch(session.new)：%v", dispatched)
+	if len(dispatched) != 1 || dispatched[0] != "default:session.reapply" {
+		t.Fatalf("默认猫应走 Dispatch(session.reapply)：%v", dispatched)
 	}
 	// 多猫 → 走 DispatchForCat
-	if !deps.AutoNewSessionIfEmpty("639000001", newEmptyTestSession("639000001")) {
-		t.Fatal("多猫空会话应自动新会话")
+	if !deps.ReapplyInjectIfEmpty("639000001", newEmptyTestSession("639000001")) {
+		t.Fatal("多猫空会话应自动就地换注入面")
 	}
-	if len(dispatched) != 2 || dispatched[1] != "639000001:session.new" {
+	if len(dispatched) != 2 || dispatched[1] != "639000001:session.reapply" {
 		t.Fatalf("多猫应走 DispatchForCat：%v", dispatched)
 	}
 	// 有 user 发言 → 不触发
 	nonEmpty := newEmptyTestSession("majordomo")
 	nonEmpty.Context.AddUserMessage("你好")
-	if deps.AutoNewSessionIfEmpty("majordomo", nonEmpty) {
-		t.Fatal("有 user 发言的会话不应自动新会话")
+	if deps.ReapplyInjectIfEmpty("majordomo", nonEmpty) {
+		t.Fatal("有 user 发言的会话不应自动换注入面")
 	}
 	if len(dispatched) != 2 {
 		t.Fatalf("非空会话不应投递：%v", dispatched)
 	}
 }
 
-// TestAutoNewSessionEmptyCats 全猫空会话自动新会话——只命中空会话猫；静默猫（nil 会话）跳过。
-func TestAutoNewSessionEmptyCats(t *testing.T) {
+// TestReapplyInjectEmptyCats 全猫空会话就地换注入面——只命中空会话猫；静默猫（nil 会话）跳过。
+func TestReapplyInjectEmptyCats(t *testing.T) {
 	deps := &Deps{CatID: "majordomo"}
 	dispatched := []string{}
 	deps.Dispatch = func(command string) bool {
@@ -73,22 +73,22 @@ func TestAutoNewSessionEmptyCats(t *testing.T) {
 			{ID: "c4", Session: newEmptyTestSession("c4")},
 		}
 	}
-	if n := deps.AutoNewSessionEmptyCats(); n != 2 {
-		t.Fatalf("应重建 2 只空会话猫，实际 %d（%v）", n, dispatched)
+	if n := deps.ReapplyInjectEmptyCats(); n != 2 {
+		t.Fatalf("应就地换 2 只空会话猫，实际 %d（%v）", n, dispatched)
 	}
-	if len(dispatched) != 2 || dispatched[0] != "default:session.new" || dispatched[1] != "c4:session.new" {
+	if len(dispatched) != 2 || dispatched[0] != "default:session.reapply" || dispatched[1] != "c4:session.reapply" {
 		t.Fatalf("投递面不符：%v", dispatched)
 	}
 	// 无枚举回调 → 安全零动作
 	empty := &Deps{}
-	if n := empty.AutoNewSessionEmptyCats(); n != 0 {
+	if n := empty.ReapplyInjectEmptyCats(); n != 0 {
 		t.Fatalf("无 CatSessions 应返回 0：%d", n)
 	}
 }
 
-// TestAutoNewSessionEmptyCatsFiltered 模式池 / 前文方案改动按受影响猫过滤——
-// 只重建「生效运行模式快照变化」或「生效模式基础挂载引用该方案」的空会话猫。
-func TestAutoNewSessionEmptyCatsFiltered(t *testing.T) {
+// TestReapplyInjectEmptyCatsFiltered 模式池 / 前文方案改动按受影响猫过滤——
+// 只换「生效运行模式快照变化」或「生效模式基础挂载引用该方案」的空会话猫。
+func TestReapplyInjectEmptyCatsFiltered(t *testing.T) {
 	store, defaultID, backupID := newChatFaceModeStore(t)
 	otherID := "33333333-aaaa-bbbb-cccc-dddddddddddd"
 	if err := store.Save(config.LlmModeConfig{
@@ -129,10 +129,10 @@ func TestAutoNewSessionEmptyCatsFiltered(t *testing.T) {
 	if err := store.Save(cfg); err != nil {
 		t.Fatalf("保存默认模式失败：%v", err)
 	}
-	if n := deps.AutoNewSessionEmptyCatsChanged(before); n != 1 {
-		t.Fatalf("默认模式改动应只重建跟随默认的 c1，实际 %d（%v）", n, dispatched)
+	if n := deps.ReapplyInjectEmptyCatsChanged(before); n != 1 {
+		t.Fatalf("默认模式改动应只换跟随默认的 c1，实际 %d（%v）", n, dispatched)
 	}
-	if len(dispatched) != 1 || dispatched[0] != "c1:session.new" {
+	if len(dispatched) != 1 || dispatched[0] != "c1:session.reapply" {
 		t.Fatalf("投递面应仅 c1：%v", dispatched)
 	}
 
@@ -145,14 +145,14 @@ func TestAutoNewSessionEmptyCatsFiltered(t *testing.T) {
 	if err := store.Save(backupCfg); err != nil {
 		t.Fatalf("保存备用模式失败：%v", err)
 	}
-	if n := deps.AutoNewSessionEmptyCatsForProfile("p-1"); n != 1 {
-		t.Fatalf("应只重建引用该方案的备用猫 c2，实际 %d（%v）", n, dispatched)
+	if n := deps.ReapplyInjectEmptyCatsForProfile("p-1"); n != 1 {
+		t.Fatalf("应只换引用该方案的备用猫 c2，实际 %d（%v）", n, dispatched)
 	}
-	if len(dispatched) != 2 || dispatched[1] != "c2:session.new" {
+	if len(dispatched) != 2 || dispatched[1] != "c2:session.reapply" {
 		t.Fatalf("投递面应追加 c2：%v", dispatched)
 	}
-	if n := deps.AutoNewSessionEmptyCatsForProfile("p-other"); n != 0 {
-		t.Fatalf("未被引用的方案不应触发重建，实际 %d", n)
+	if n := deps.ReapplyInjectEmptyCatsForProfile("p-other"); n != 0 {
+		t.Fatalf("未被引用的方案不应触发，实际 %d", n)
 	}
 	if len(dispatched) != 2 {
 		t.Fatalf("未被引用方案不应投递：%v", dispatched)

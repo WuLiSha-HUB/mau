@@ -1820,4 +1820,68 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(JSON.parse(calls[catIdx].opt.body)).toEqual({ modeId: '', model: '', thinking: '' });
         expect(btn.style.display).toBe('none');
     });
+
+    it('「已修改，新会话生效」+「立刻生效」——injectDirty 真才显示（区头 · 还原默认左边）；假隐', async () => {
+        const calls = [];
+        mockFetch(calls);
+        window.apiRoleState = { active: true, modeId: 'm1', override: '', independent: false, modes: [], injectDirty: false };
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const head = row.querySelector('.ir-zone-mode .ir-zone-head');
+        const note = head.querySelector('[data-ir-dirty-note]');
+        const btn = head.querySelector('[data-ir-apply-now]');
+        const restore = head.querySelector('[data-ir-restore-default]');
+        expect(note).not.toBeNull();
+        expect(btn).not.toBeNull();
+        expect(note.textContent).toBe('已修改，新会话生效');
+        expect(btn.textContent).toBe('立刻生效');
+        // 顺序：提示 → 立刻生效 → 还原默认（立刻生效在还原默认左边）
+        expect(note.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(btn.compareDocumentPosition(restore) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        // 未修改（injectDirty 假）→ 隐
+        expect(note.style.display).toBe('none');
+        expect(btn.style.display).toBe('none');
+        // 已修改未生效（injectDirty 真）→ 显（apiRoleRender 刷新面同步）
+        window.apiRoleState.injectDirty = true;
+        window.irDirtySync();
+        expect(note.style.display).not.toBe('none');
+        expect(btn.style.display).not.toBe('none');
+        expect(head.classList.contains('ir-dirty-on')).toBe(true);
+    });
+
+    it('立刻生效——点击 → POST /api/v1/session/reapply → apiRoleRefresh → injectDirty 假 → 提示/按钮隐去', async () => {
+        const calls = [];
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            const u = String(url);
+            if (u.indexOf('/api/v1/session/reapply') >= 0) {
+                return { json: async () => ({ ok: true }) };
+            }
+            if (u.indexOf('/api/v1/api-role') >= 0) {
+                return { json: async () => ({
+                    ok: true, active: true, modeId: 'm1', modeLabel: 'E：M：high',
+                    endpointName: 'E', model: 'M', thinking: 'high', mountLevel: 2,
+                    baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau',
+                    injectDirty: false, modes: [], endpoints: [], toolPacks: []
+                }) };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+        window.apiRoleState = { active: true, modeId: 'm1', override: '', independent: true, modes: [], injectDirty: true };
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const btn = row.querySelector('[data-ir-apply-now]');
+        expect(btn.style.display).not.toBe('none');
+        btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await flushMicro();
+        const reapply = calls.filter((c) => c.url.indexOf('/api/v1/session/reapply') >= 0);
+        expect(reapply.length).toBe(1);
+        expect(reapply[0].opt.method).toBe('POST');
+        // 成功后 apiRoleRefresh 拉 api-role（injectDirty false）→ 提示/按钮隐去
+        expect(calls.filter((c) => c.url.indexOf('/api/v1/api-role') >= 0).length).toBeGreaterThanOrEqual(1);
+        expect(window.apiRoleState.injectDirty).toBe(false);
+        expect(btn.style.display).toBe('none');
+    });
 });

@@ -69,7 +69,7 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	sess := session.NewSession("", session.NewContext(), nil, nil)
 	sess.SetAPIRole(&testAPIRole{})
 
-	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["role"] != "主要" || payload["active"] != true || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("主要态不符 %+v", payload)
 	}
@@ -88,14 +88,14 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	}
 
 	sess.ToggleAPIRole()
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["role"] != "备用" || payload["modeLabel"] != "备站：m-backup：max" {
 		t.Fatalf("备用态不符 %+v", payload)
 	}
 
 	// 会话级选定模式（覆盖默认 / 备用角色）
 	sess.SetRunModeOverride(defaultID)
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["override"] != defaultID || payload["modeLabel"] != "主站：m-primary：high" {
 		t.Fatalf("会话级选定态不符 %+v", payload)
 	}
@@ -104,7 +104,7 @@ func TestBuildAPIRoleJSON(t *testing.T) {
 	}
 
 	// 池未绑定——字段为空串 / active=false（前端回落占位符）
-	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(nil, nil, nil, false))
 	if payload["role"] != "主要" || payload["active"] != false || payload["modeLabel"] != "" {
 		t.Fatalf("空池态不符 %+v", payload)
 	}
@@ -118,7 +118,7 @@ func TestBuildAPIRoleJSONEndpoints(t *testing.T) {
 		t.Fatalf("绑定模型失败")
 	}
 	sess := session.NewSession("", session.NewContext(), nil, nil)
-	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, apiStore))
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, apiStore, false))
 	endpoints := payload["endpoints"].([]any)
 	if len(endpoints) != 2 {
 		t.Fatalf("endpoints 应列 2 个端点：%+v", endpoints)
@@ -148,7 +148,7 @@ func TestResolveActiveModeCatAdjust(t *testing.T) {
 	if got.Label() != "主站：m-cat：low" {
 		t.Fatalf("标签应含本猫调整：%q", got.Label())
 	}
-	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload := decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["catModel"] != "m-cat" || payload["catThinking"] != "low" || payload["model"] != "m-cat" {
 		t.Fatalf("payload 本猫调整字段不符：%+v", payload)
 	}
@@ -169,7 +169,7 @@ func TestResolveActiveModeCatAdjust(t *testing.T) {
 	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
 		t.Fatalf("清除后应回落备用角色：%+v ok=%v", got, ok)
 	}
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["catModeId"] != "" || payload["independent"] != false || payload["catModel"] != "" || payload["catThinking"] != "" {
 		t.Fatalf("清除后应为跟随态：%+v", payload)
 	}
@@ -181,7 +181,7 @@ func TestResolveActiveModeCatAdjust(t *testing.T) {
 	if !ok || got.ModeID != backupID || got.Model != "m-backup" || got.Thinking != "max" {
 		t.Fatalf("本猫独立选定未生效：%+v ok=%v", got, ok)
 	}
-	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil))
+	payload = decodePayload(t, BuildAPIRoleJSON(sess, modeStore, nil, false))
 	if payload["catModeId"] != backupID || payload["independent"] != true || payload["catModel"] != "" || payload["catThinking"] != "" {
 		t.Fatalf("本猫独立选定 payload 不符：%+v", payload)
 	}
@@ -348,6 +348,55 @@ func writeCatCfg(t *testing.T, dataRoot, catKey, effort string) {
 	cfg := &config.CatCfg{ID: catKey, DisplayName: catKey, ReasoningEffort: effort}
 	if err := config.SaveCatCfg(path, cfg); err != nil {
 		t.Fatalf("cat.cfg 写入失败：%v", err)
+	}
+}
+
+// TestInjectDirtyFor 生效注入面落后判定——视图注入报告快照 vs 生效模式解析值（前文挂载类四字段）。
+func TestInjectDirtyFor(t *testing.T) {
+	dir := t.TempDir()
+	writeCatCfg(t, dir, "majordomo", "high")
+	modeStore, defaultID, _ := newChatFaceModeStore(t)
+	sess := session.NewSession("majordomo", session.NewContext(), nil, session.NewViewStore(filepath.Join(dir, "view.jsonl")))
+	deps := &Deps{DataRoot: dir, LlmModeStore: modeStore}
+
+	// 无注入报告 → 不 dirty
+	if deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("无注入报告时不应判 dirty")
+	}
+	// 报告与生效模式一致 → 不 dirty
+	sess.SetInjectReport(`{"mountLevel":0,"baseMountId":"","projectMount":"","toolPack":"mau"}`)
+	if deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("注入报告与生效模式一致时不应判 dirty")
+	}
+	// 模式改 L3挂载（0→2）→ dirty
+	cfg, ok := modeStore.TryGet(defaultID)
+	if !ok {
+		t.Fatal("默认模式缺失")
+	}
+	cfg.MountLevel = 2
+	if err := modeStore.Save(cfg); err != nil {
+		t.Fatalf("保存模式失败：%v", err)
+	}
+	if !deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("mountLevel 已改未生效 → 应判 dirty")
+	}
+	// 报告更新（就地生效后）→ 回不 dirty
+	sess.SetInjectReport(`{"mountLevel":2,"baseMountId":"","projectMount":"","toolPack":"mau"}`)
+	if deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("注入报告更新后应回不 dirty")
+	}
+	// 模式改 toolPack → dirty（报告 toolPack=mau）
+	cfg.ToolPack = "codex-app"
+	if err := modeStore.Save(cfg); err != nil {
+		t.Fatalf("保存模式失败：%v", err)
+	}
+	if !deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("toolPack 已改未生效 → 应判 dirty")
+	}
+	// 旧报告缺字段（无 projectMount 等键）→ 不误报
+	sess.SetInjectReport(`{"mountLevel":2}`)
+	if deps.InjectDirtyFor("majordomo", sess) {
+		t.Fatal("旧报告缺字段不应误报 dirty")
 	}
 }
 

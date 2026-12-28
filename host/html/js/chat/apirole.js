@@ -23,7 +23,7 @@ var apiRoleState = {
     active: false, modeId: '', modeLabel: '', endpointName: '', model: '', thinking: '',
     mountLevel: 0, baseMountId: '', projectMount: '', toolPack: '',
     override: '', catModeId: '', independent: false, catModel: '', catThinking: '',
-    role: '主要', modes: [], endpoints: [], toolPacks: []
+    role: '主要', modes: [], endpoints: [], toolPacks: [], injectDirty: false
 };
 
 /// 前文方案池（运行模式「基础挂载」下拉数据源——GET /api/v1/inject-profiles）
@@ -159,6 +159,8 @@ function apiRoleText(d) {
 function apiRoleRender(d) {
     // 注入报告紫区「还原默认」按钮可见性——本猫有修改（独立态）才显示（本文件是独立态刷新面）
     if (typeof irRestoreDefaultSync === 'function') { irRestoreDefaultSync(); }
+    // 注入报告紫区「已修改，新会话生效」提示 + 「立刻生效」按钮可见性（injectDirty = 注入面落后于生效模式）
+    if (typeof irDirtySync === 'function') { irDirtySync(); }
     var node = document.getElementById('chatApiRole');
     if (!node) {
         return;
@@ -198,7 +200,8 @@ function apiRoleRefresh() {
                 role: (d && typeof d.role === 'string') ? d.role : '主要',
                 modes: (d && Array.isArray(d.modes)) ? d.modes : [],
                 endpoints: (d && Array.isArray(d.endpoints)) ? d.endpoints : [],
-                toolPacks: (d && Array.isArray(d.toolPacks)) ? d.toolPacks : []
+                toolPacks: (d && Array.isArray(d.toolPacks)) ? d.toolPacks : [],
+                injectDirty: !!(d && d.injectDirty)
             };
             apiRoleRender(d);
             var pop = document.getElementById('apiModePop');

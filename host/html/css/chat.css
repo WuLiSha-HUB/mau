@@ -455,6 +455,14 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .inject-report .ir-restore-btn { margin-left: auto; flex: none; background: var(--ch-bg-raised); color: var(--ch-fg);
     border: 1px solid var(--ch-line-strong); border-radius: 5px; padding: 1px 10px; font: inherit; font-size: 11px; cursor: pointer; }
 .inject-report .ir-restore-btn:hover { border-color: var(--ch-info); color: var(--ch-info); }
+/* 「已修改，新会话生效」+「立刻生效」（2026-12-28）——运行模式内区头 · 还原默认左边（显隐归 JS）
+   dirty 态（.ir-dirty-on）：提示拿 margin-left:auto 占位把右侧簇推到最右，还原默认不再 auto */
+.inject-report .ir-dirty-note { color: var(--ch-warn); font-size: 11px; white-space: nowrap; flex: none; }
+.inject-report .ir-apply-btn { flex: none; background: var(--ch-bg-raised); color: var(--ch-fg);
+    border: 1px solid var(--ch-line-strong); border-radius: 5px; padding: 1px 10px; font: inherit; font-size: 11px; cursor: pointer; }
+.inject-report .ir-apply-btn:hover { border-color: var(--ch-info); color: var(--ch-info); }
+.inject-report .ir-zone-head.ir-dirty-on .ir-dirty-note { margin-left: auto; }
+.inject-report .ir-zone-head.ir-dirty-on .ir-restore-btn { margin-left: 0; }
 .inject-report .ir-restore-hint { color: var(--ch-fg-weak); font-size: 11px; }
 .inject-report .ir-restore-hint:empty { display: none; }
 .inject-report .ir-zone-mode .ir-mode-item > .ir-pack-sel { flex: 1 1 auto; min-width: 0; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; }

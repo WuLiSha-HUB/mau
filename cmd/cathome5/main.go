@@ -444,6 +444,18 @@ func main() {
 			logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)
 		},
 	}
+	// 工具包原生执行面构造（原会话就地换注入面时同步执行器——与 Apply 同源：makePackToolExecFor）
+	router.PackExecFactory = func(catID string, cfg *config.CatCfg, active *config.LlmModeConfig) func(name, argsJSON string) (string, bool) {
+		inst := cats.findAny(catID)
+		if inst == nil || inst.session == nil || inst.wiring == nil || inst.wiring.Client == nil {
+			return nil
+		}
+		return makePackToolExecFor(config.ResolveToolPackForMode(cfg, active), workspace, cfg, store, schema, llmStore, catID, inst.wiring.Client, func(text string) {
+			if inst.session.Pending != nil {
+				inst.session.Pending.PostSystem(session.SysKindSystemAuto, text, "")
+			}
+		}, rootsLive)
+	}
 	// 注入面实时刷新——ccbp:Base / Base_e 加载文件变动 → 下一请求立即生效（不点新会话）。
 	// 判据只认「确实进了前文」的受监视文件；未变零动作（不破前缀缓存）。
 	session.InjectRefresher = router.refreshInjectFor
@@ -546,10 +558,10 @@ func main() {
 			// 库白名单实时——dbLibs 落盘即改本猫可访问库集合
 			db.RegisterCat(inst.id, strings.EqualFold(inst.id, "majordomo"), cfg.DBLibs)
 			cats.refreshCfg(inst.id, cfg)
-			// 空会话自动新会话——配置改动落盘后，空会话（用户没有发言 + 空闲）直接重建注入面
-			// （非空会话保持「新会话生效」不动）
-			if inst.session != nil && inst.session.CanAutoNewSession() {
-				router.HandleFor(inst.id, inst.session, "session.new")
+			// 空会话就地换注入面——配置改动落盘后，空会话（用户没有发言 + 空闲）直接原会话切换
+			// （不新建会话）；非空会话保持「新会话生效」不动（前端「已修改，新会话生效」+ 立刻生效）
+			if inst.session != nil && inst.session.CanAutoReapply() {
+				router.reapplyInjectFor(inst.id, inst.session)
 			}
 		},
 		Restart: restartState,
@@ -665,7 +677,7 @@ func main() {
 			func(value string) string { return adminDeps.SetEffortJSON(wiring.CatID, value) },
 		)
 		server.BindAPIRole(func() string {
-			return admin.BuildAPIRoleJSON(wiring.Session, modeStore, wiring.LLMStore)
+			return admin.BuildAPIRoleJSON(wiring.Session, modeStore, wiring.LLMStore, adminDeps.InjectDirtyFor(wiring.CatID, wiring.Session))
 		})
 		server.BindAPIRoleToggle(func() string {
 			// 角色状态只有一份（Session 与 Client 共享 EndpointRole）——切换即全链生效
@@ -698,6 +710,16 @@ func main() {
 			adminDeps.InjectAutoJSON,
 			adminDeps.InjectAutoSetJSON,
 		)
+		// 「立刻生效」——原会话就地换注入面（不新建会话）：「已修改，新会话生效」的立刻生效按钮走这里
+		server.BindSessionReapply(func() string {
+			if !wiring.Session.IsIdle() {
+				return `{"ok":false,"error":"会话运行中——稍后重试"}`
+			}
+			if router.reapplyInjectFor(wiring.CatID, wiring.Session) {
+				return `{"ok":true}`
+			}
+			return `{"ok":false,"error":"注入面刷新失败"}`
+		})
 	}
 	// [段12e] mountAuto 消费面——消息里「上工/开工 <项目>」即时挂载（复用管理面挂载执行体，
 	// 清单装配仍是 buildInjectListWithMount 单点；禁第二份规则）

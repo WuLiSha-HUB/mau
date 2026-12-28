@@ -519,22 +519,22 @@ func (d *Deps) applyInjectProjectCat(catID, displayName string, sess *session.Se
 	}
 	// 自报身份同步——项目 / 模式 / Job 清单进请求附加头容器（未挂载 = 空，适配层整组不发）
 	sess.SetSelfTagMount(project, MountModeText(project, useLevel), BuildJobList(next))
-	// 会话未开始对话 → 立即重建（等同新会话重注入）；已有对话 → 只落盘，下个新会话生效
+	// 会话未开始对话 → 就地换注入面（原会话切换，不新建会话）；已有对话 → 只落盘，下个新会话生效
 	fresh := msgCount <= 1
 	rebuilt := fresh && rebuild
 	if rebuilt && d.DispatchForCat != nil {
-		d.DispatchForCat(catID, "session.new")
+		d.DispatchForCat(catID, "session.reapply")
 	}
 	msg := ""
 	if project == "" {
 		if rebuilt {
-			msg = "已取消 Project 挂载——会话重建中"
+			msg = "已取消 Project 挂载——已就地生效（原会话）"
 		} else {
 			msg = "已取消 Project 挂载——新会话生效"
 		}
 	} else {
 		if rebuilt {
-			msg = "已挂载 " + project + "——会话重建中"
+			msg = "已挂载 " + project + "——已就地生效（原会话）"
 		} else {
 			msg = "已挂载 " + project + "——新会话生效"
 		}
@@ -590,22 +590,22 @@ func (d *Deps) applyInjectProjectDefault(project string, level int, levelSet boo
 	if sess != nil {
 		sess.SetSelfTagMount(project, MountModeText(project, useLevel), BuildJobList(next))
 	}
-	// 会话未开始对话 → 立即重建（等同新会话重注入）；已有对话 → 只落盘，下个新会话生效
+	// 会话未开始对话 → 就地换注入面（原会话切换，不新建会话）；已有对话 → 只落盘，下个新会话生效
 	fresh := msgCount <= 1
 	rebuilt := fresh && rebuild && d.Dispatch != nil
 	if rebuilt {
-		d.Dispatch("session.new")
+		d.Dispatch("session.reapply")
 	}
 	msg := ""
 	if project == "" {
 		if rebuilt {
-			msg = "已取消 Project 挂载——会话重建中"
+			msg = "已取消 Project 挂载——已就地生效（原会话）"
 		} else {
 			msg = "已取消 Project 挂载——新会话生效"
 		}
 	} else {
 		if rebuilt {
-			msg = "已挂载 " + project + "——会话重建中"
+			msg = "已挂载 " + project + "——已就地生效（原会话）"
 		} else {
 			msg = "已挂载 " + project + "——新会话生效"
 		}

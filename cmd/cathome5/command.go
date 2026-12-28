@@ -94,6 +94,9 @@ type commandRouter struct {
 	ValidateEnabledRoots func(ids []string) (kept, removed []string, poolUnavailable bool)
 	// FilterInjectPaths 注入路径过滤（nil = 按 config.IsValidInjectPath 过滤）
 	FilterInjectPaths func(items []string) []string
+	// PackExecFactory 工具包原生执行面构造（main 接线）——原会话就地换注入面时按生效 toolPack 同步执行器
+	// （mau → nil；厂商包 → 新执行器）。nil = 不刷新（测试 / 未接线）。
+	PackExecFactory func(catID string, cfg *config.CatCfg, active *config.LlmModeConfig) func(name, argsJSON string) (string, bool)
 	// pendingMu 保护 pendingRebuild
 	pendingMu sync.Mutex
 	// pendingRebuild 挂起的会话重建请求（cat key → 请求；Idle 时消费，轮内不重建）
@@ -165,6 +168,9 @@ func (r *commandRouter) handleResult(text string) (bool, string) {
 		return r.sessionNew(""), ""
 	case strings.HasPrefix(text, sessionNewPrefix):
 		return r.sessionNew(strings.TrimSpace(strings.TrimPrefix(text, sessionNewPrefix))), ""
+	case text == "session.reapply":
+		// 原会话就地换注入面（不新建会话）——空会话配置改动 / 「立刻生效」共用
+		return r.reapplyInjectFor(r.CatID, r.Session), ""
 	case strings.HasPrefix(text, sessionRollbackPrefix):
 		return r.sessionRollbackOn(r.Session, strings.TrimSpace(strings.TrimPrefix(text, sessionRollbackPrefix))), ""
 	case strings.HasPrefix(text, sessionRollbackAtPrefix):
@@ -243,6 +249,8 @@ func (r *commandRouter) HandleFor(catID string, sess *session.Session, text stri
 		return r.sessionNewFor(catID, sess, "", "")
 	case strings.HasPrefix(text, sessionNewPrefix):
 		return r.sessionNewFor(catID, sess, strings.TrimSpace(strings.TrimPrefix(text, sessionNewPrefix)), "")
+	case text == "session.reapply":
+		return r.reapplyInjectFor(catID, sess)
 	case strings.HasPrefix(text, sessionRollbackPrefix):
 		return r.sessionRollbackOn(sess, strings.TrimSpace(strings.TrimPrefix(text, sessionRollbackPrefix)))
 	case strings.HasPrefix(text, sessionRollbackAtPrefix):
@@ -302,6 +310,36 @@ func (r *commandRouter) sessionNewFor(catID string, sess *session.Session, first
 			summary += " · 初始消息未受理"
 			r.log(2, "会话重建后初始消息未受理: cat="+catID, "CHAT")
 		}
+	}
+	r.log(1, summary, "CHAT")
+	return true
+}
+
+// reapplyInjectFor 原会话就地换注入面——不新建会话（空会话配置改动 / 「立刻生效」共用）。
+//
+// 重算声明面 + 注入面 → 就地整处替换 system 提示词 / 工具声明面 / 注入报告视图块；
+// 与 sessionNewFor 的差别：不清前文 / 不归档 / 不清视图 / 不重置统计 / 不清会话级覆盖
+// （模型 / 运行模式选定）——原会话直接切到新设置。视图推送置全量待发（前端重放新注入报告块）。
+func (r *commandRouter) reapplyInjectFor(catID string, sess *session.Session) bool {
+	if sess == nil {
+		return false
+	}
+	cfg := r.loadCfgFor(catID)
+	specs := r.rebuildSpecsFor(catID, sess, cfg)
+	res := r.buildInjectSurfaceEx(cfg, sess, specs)
+	summary := sess.ReapplyInjection(session.ReapplyOptions{
+		DisplayName:      cfg.DisplayName,
+		ToolSpecs:        specs,
+		SystemPrompt:     res.Prompt,
+		InjectReportJSON: res.Report,
+		InjectCount:      res.Count,
+	})
+	// 自报头同步（挂载模式文本 / Job 清单）——挂载档位随模式改后与注入面同源
+	level := config.ResolveMountLevelForMode(cfg, activeModePtr(sess, r.ModeStore))
+	sess.SetSelfTagMount(cfg.ProjectMount, admin.MountModeText(cfg.ProjectMount, level), admin.BuildJobList(cfg.InjectList))
+	// 工具包原生执行面同步（mau → nil；厂商包 → 新执行器）——生效 toolPack 变了要换执行器
+	if r.PackExecFactory != nil {
+		sess.SetPackToolExec(r.PackExecFactory(catID, cfg, activeModePtr(sess, r.ModeStore)))
 	}
 	r.log(1, summary, "CHAT")
 	return true
