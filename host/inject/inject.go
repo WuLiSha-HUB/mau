@@ -244,10 +244,12 @@ func BuildToolGroups(specs []session.ToolSpec, ownerFlow map[string]string) []To
 }
 
 // ReportModeInfo 注入报告的模式级摘要（「运行模式内」选项显示用，2026-12-27）——
-// 报告落盘时的生效运行模式：模式标签 / 基础挂载 / 项目挂载。
+// 报告落盘时的生效运行模式：模式标签 / 思考 / 基础挂载 / 项目挂载。
 type ReportModeInfo struct {
 	// Label 模式标签（端点：模型：思考；空 = 无运行模式）
 	Label string
+	// Thinking 思考强度（low / high / max；空 = 无运行模式）——模式级思考下拉初始值（2026-12-28）
+	Thinking string
 	// BaseMountId 基础挂载方案身份（空 = 未设——沿用猫自身前文）
 	BaseMountId string
 	// BaseMountName 基础挂载方案显示名（空 = 未设 / 未知）
@@ -257,12 +259,12 @@ type ReportModeInfo struct {
 }
 
 // BuildReportJSON 构建注入报告 JSON——键序对齐 C# BuildInjectReportJson：
-// files[] → total → ok → missing → failed → injectCount → mount → mountExpert → mountLevel → mountAuto → mountDesc → toolGroups[] → toolPack → modeLabel → baseMountId → baseMountName → projectMount。
+// files[] → total → ok → missing → failed → injectCount → mount → mountExpert → mountLevel → mountAuto → mountDesc → toolGroups[] → toolPack → modeLabel → thinking → baseMountId → baseMountName → projectMount。
 //
 // mountExpert 是兼容位（level>=2 即 true）；mountLevel 是三档真相源（1=普通 2=专家 3=精通），前端按钮态读它。
 // files 项五键：file / status / message / chars / bytes；toolGroups 项：group / tools[{name,desc}]。
 // toolPack = 本会话生效工具包 id（"mau" = 当前默认工具面；其余 = 厂商包 id——前端「已启用 N 个工具」旁的包选择器读数）。
-// modeLabel / baseMountId / baseMountName / projectMount = 生效运行模式摘要（模式内选项显示用；无模式时空串）。
+// modeLabel / thinking / baseMountId / baseMountName / projectMount = 生效运行模式摘要（模式内选项显示用；无模式时空串）。
 func BuildReportJSON(files []FileResult, injectList []string, specs []session.ToolSpec, ownerFlow map[string]string, mount string, mountLevel int, mountAuto bool, mountDesc string, toolPack string, mode ReportModeInfo) string {
 	var b strings.Builder
 	total := 0
@@ -343,6 +345,8 @@ func BuildReportJSON(files []FileResult, injectList []string, specs []session.To
 	b.WriteString(session.JSONString(toolPack))
 	b.WriteString(`,"modeLabel":`)
 	b.WriteString(session.JSONString(mode.Label))
+	b.WriteString(`,"thinking":`)
+	b.WriteString(session.JSONString(mode.Thinking))
 	b.WriteString(`,"baseMountId":`)
 	b.WriteString(session.JSONString(mode.BaseMountId))
 	b.WriteString(`,"baseMountName":`)

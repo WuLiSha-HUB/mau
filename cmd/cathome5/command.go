@@ -530,8 +530,10 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 		}
 	}
 	modeLabel := ""
+	modeThinking := ""
 	if activeMode != nil {
 		modeLabel = activeMode.Label()
+		modeThinking = activeMode.Thinking
 	}
 	baseMountName := ""
 	if baseMountId != "" {
@@ -541,7 +543,7 @@ func (r *commandRouter) buildInjectSurfaceEx(cfg *config.CatCfg, sess *session.S
 	}
 	report := inject.BuildReportJSON(result.Files, injectList, specs, ownerFlow,
 		cfg.ProjectMount, level, cfg.MountAuto, mountDesc, toolPackID,
-		inject.ReportModeInfo{Label: modeLabel, BaseMountId: baseMountId, BaseMountName: baseMountName, ProjectMount: projectMount})
+		inject.ReportModeInfo{Label: modeLabel, Thinking: modeThinking, BaseMountId: baseMountId, BaseMountName: baseMountName, ProjectMount: projectMount})
 	return injectSurfaceResult{Prompt: result.Prompt, Report: report, Count: len(injectList), Files: result.Files}
 }
 

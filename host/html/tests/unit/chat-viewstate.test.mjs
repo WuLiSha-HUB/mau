@@ -1535,10 +1535,11 @@ describe('Think 折叠——默认展开与全局开关（2026-11-15）', () => 
 });
 
 // ═══════════════════════════════════════════
-// 运行模式内下拉——基础挂载 / 项目挂载可点击切换（2026-12-28）
-// 紫区（.ir-zone-mode）：基础挂载（前文方案池 · 选项带方案大小 · 未设置底）/ 项目挂载（四档 ·
-// 挂载项目时选项带档位大小）——同工具包一条写面（GET /api/v1/api-role → POST /api/v1/llm-modes/edit 整行）；
-// 五项一行按比例分宽（.ir-mi-* 类）。
+// 运行模式内下拉——思考 / 基础挂载 / 项目挂载（2026-12-28）
+// 紫区（.ir-zone-mode）：区头 = 运行模式（标签 + 模式名，原行内第一项上移，接在「改的是当前生效运行模式）」右边）·
+// 行内 = 思考（low / high / max）/ 基础挂载（前文方案池 · 选项带方案大小 · 未设置底）/ 项目挂载（四档 ·
+// 挂载项目时选项带档位大小）/ L3挂载 / 工具包——同一条写面（GET /api/v1/api-role → POST /api/v1/llm-modes/edit 整行）；
+// 行内五项按比例分宽（.ir-mi-* 类）。
 // ═══════════════════════════════════════════
 
 describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）', () => {
@@ -1603,11 +1604,52 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(projSel).not.toBeNull();
         expect(projSel.value).toBe('full');
         expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
-        // 五项一行按比例分配（.ir-mi-* 类齐）
-        expect(zone.querySelectorAll('.ir-mode-item').length).toBe(5);
-        for (const cls of ['ir-mi-mode', 'ir-mi-base', 'ir-mi-proj', 'ir-mi-level', 'ir-mi-pack']) {
-            expect(zone.querySelector('.' + cls)).not.toBeNull();
+        // 区头：运行模式（标签 + 模式名）在「模式级选项（改的是当前生效运行模式）」右边
+        expect(zone.querySelector('.ir-zone-head .ir-mi-mode')).not.toBeNull();
+        expect(zone.querySelector('.ir-zone-head .ir-mi-mode').textContent).toContain('E：M：high');
+        // 行内五项按比例分配（思考 / 基础挂载 / 项目挂载 / L3挂载 / 工具包）
+        expect(zone.querySelectorAll('.ir-zone-body .ir-mode-item').length).toBe(5);
+        expect(zone.querySelectorAll('.ir-zone-body .ir-mi-mode').length).toBe(0);
+        for (const cls of ['ir-mi-think', 'ir-mi-base', 'ir-mi-proj', 'ir-mi-level', 'ir-mi-pack']) {
+            expect(zone.querySelector('.ir-zone-body .' + cls)).not.toBeNull();
         }
+        // 思考下拉——三档 low / high / max，初始 = 当前生效思考（缺 payload.thinking 时从 modeLabel 解析）
+        const thinkSel = zone.querySelector('select[data-ir-thinking]');
+        expect(thinkSel).not.toBeNull();
+        expect(thinkSel.value).toBe('high');
+        expect(Array.from(thinkSel.options).map((o) => o.value)).toEqual(['low', 'high', 'max']);
+    });
+
+    it('思考下拉——payload.thinking 优先；缺键从 modeLabel 末段解析；change → llm-modes/edit {thinking}', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload({ thinking: 'low' }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const sel = row.querySelector('select[data-ir-thinking]');
+        expect(sel.value).toBe('low');
+        sel.value = 'max';
+        sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await flushMicro();
+        const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit.length).toBe(1);
+        const body = JSON.parse(edit[0].opt.body);
+        expect(body.modeId).toBe('m1');
+        expect(body.thinking).toBe('max');
+        expect(body.mountLevel).toBe(2);
+        expect(body.baseMountId).toBe('mau-default');
+        expect(body.projectMount).toBe('full');
+        expect(body.toolPack).toBe('mau');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+    });
+
+    it('思考下拉——缺 payload.thinking 时从 modeLabel（端点：模型：思考）末段解析', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload({ modeLabel: 'E：M：max' }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        expect(row.querySelector('select[data-ir-thinking]').value).toBe('max');
     });
 
     it('基础挂载 change → POST llm-modes/edit（整行带平字段，baseMountId 覆盖）', async () => {

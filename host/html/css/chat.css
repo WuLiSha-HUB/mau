@@ -443,12 +443,14 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .inject-report .ir-mode-item { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; min-width: 0; flex: 1 1 0%; }
 .inject-report .ir-mode-key { color: var(--ch-fg-weak); flex: none; white-space: nowrap; }
 .inject-report .ir-mode-val { color: var(--ch-fg-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 运行模式内一行五列（2026-12-28）——按比例分宽：运行模式 / 基础挂载 / 项目挂载 / L3挂载 / 工具包 */
-.inject-report .ir-mi-mode { flex-grow: 1.35; }
+/* 运行模式内一行五列（2026-12-28）——按比例分宽：思考 / 基础挂载 / 项目挂载 / L3挂载 / 工具包
+   （运行模式标签 + 模式名 2026-12-28 上移区头——接在「模式级选项（改的是当前生效运行模式）」右边） */
+.inject-report .ir-mi-think { flex-grow: 0.8; }
 .inject-report .ir-mi-base { flex-grow: 1.2; }
 .inject-report .ir-mi-proj { flex-grow: 1.65; }
 .inject-report .ir-mi-level { flex-grow: 1.6; }
 .inject-report .ir-mi-pack { flex-grow: 0.85; }
+.inject-report .ir-zone-head .ir-mi-mode { flex: 0 1 auto; margin-left: 4px; }
 .inject-report .ir-zone-mode .ir-mode-item > .ir-pack-sel { flex: 1 1 auto; min-width: 0; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .inject-report .ir-zone-mode .ir-mode-item > .ir-pack-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inject-report .ir-zone-out .ir-actions { margin-top: 2px; padding-top: 2px; border-top: 0; }

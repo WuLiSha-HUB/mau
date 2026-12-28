@@ -127,7 +127,7 @@ func TestBuildReportJSON(t *testing.T) {
 		{Name: "gamma", Description: "C"},
 	}
 	owner := map[string]string{"alpha": "G1", "beta": "G2"}
-	got := BuildReportJSON(files, []string{"a.md", "b.md", "c.md"}, specs, owner, "CH4", 2, false, "一句话", "mau", ReportModeInfo{})
+	got := BuildReportJSON(files, []string{"a.md", "b.md", "c.md"}, specs, owner, "CH4", 2, false, "一句话", "mau", ReportModeInfo{Label: "E：M：max", Thinking: "max"})
 	want := `{"files":[` +
 		`{"file":"a.md","status":"ok","message":"","chars":3,"bytes":9},` +
 		`{"file":"b.md","status":"missing","message":"文件不存在（可选，已跳过）","chars":0,"bytes":0},` +
@@ -137,7 +137,7 @@ func TestBuildReportJSON(t *testing.T) {
 		`"toolGroups":[{"group":"G1","tools":[{"name":"alpha","desc":"A"}]},` +
 		`{"group":"G2","tools":[{"name":"beta","desc":"B"}]},` +
 		`{"group":"","tools":[{"name":"gamma","desc":"C"}]}],"toolPack":"mau",` +
-		`"modeLabel":"","baseMountId":"","baseMountName":"","projectMount":""}`
+		`"modeLabel":"E：M：max","thinking":"max","baseMountId":"","baseMountName":"","projectMount":""}`
 	if got != want {
 		t.Fatalf("注入报告 JSON 不符\n got=%s\nwant=%s", got, want)
 	}
@@ -149,7 +149,7 @@ func TestBuildReportJSONEmpty(t *testing.T) {
 	got := BuildReportJSON(nil, nil, nil, nil, "", 1, true, "", "mau", ReportModeInfo{})
 	want := `{"files":[],"total":0,"ok":0,"missing":0,"failed":0,"injectCount":0,` +
 		`"mount":"","mountExpert":false,"mountLevel":1,"mountAuto":true,"mountDesc":"","toolPack":"mau",` +
-		`"modeLabel":"","baseMountId":"","baseMountName":"","projectMount":""}`
+		`"modeLabel":"","thinking":"","baseMountId":"","baseMountName":"","projectMount":""}`
 	if got != want {
 		t.Fatalf("空报告不符\n got=%s\nwant=%s", got, want)
 	}

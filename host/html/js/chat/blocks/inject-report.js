@@ -679,6 +679,53 @@ function irBindLevelSelect(bubble) {
     });
 }
 
+/// 思考强度读数——payload.thinking 优先；缺键从 modeLabel（端点：模型：思考）末段解析；都没有 → 缺省 high
+function irThinkingResolve(thinking, modeLabel) {
+    var t = (typeof thinking === 'string') ? thinking.trim().toLowerCase() : '';
+    if (t === 'low' || t === 'high' || t === 'max') { return t; }
+    if (typeof modeLabel === 'string') {
+        var parts = modeLabel.split('：');
+        if (parts.length >= 3) {
+            var last = parts[parts.length - 1].trim().toLowerCase();
+            if (last === 'low' || last === 'high' || last === 'max') { return last; }
+        }
+    }
+    return 'high';
+}
+
+/// 思考强度下拉（运行模式内 · 模式级）——三档：low / high / max（改当前生效运行模式的 thinking）
+function irThinkingPickerHtml(thinking, modeLabel) {
+    var cur = irThinkingResolve(thinking, modeLabel);
+    var values = ['low', 'high', 'max'];
+    var out = '<select class="ir-pack-sel" data-ir-thinking="1"'
+        + ' title="思考强度（运行模式内 · 模式级）——low / high / max；切换后新会话生效">';
+    for (var i = 0; i < values.length; i++) {
+        out += '<option value="' + values[i] + '"' + (values[i] === cur ? ' selected' : '') + '>'
+            + values[i] + '</option>';
+    }
+    return out + '</select>';
+}
+
+/// 绑定思考强度下拉（运行模式内 · 模式级）——change → llm-modes/edit {thinking}
+function irBindThinking(bubble) {
+    var sel = bubble.querySelector('[data-ir-thinking]');
+    if (!sel) { return; }
+    sel.addEventListener('change', function () {
+        var val = sel.value;
+        var hint = (sel.parentNode && sel.parentNode.querySelector)
+            ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
+        irModeEditSubmit({ thinking: val }).then(function (res) {
+            if (!res || !res.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = '已设为 ' + val + ' —— 新会话生效'; }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
+}
+
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
 function irProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
@@ -695,9 +742,9 @@ function irLevelShortLabel(level) {
     return '精通：L3全目录+skill';
 }
 
-/// 注入报告块（2026-12-27 重排）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
+/// 注入报告块（2026-12-27 重排 · 2026-12-28 运行模式上移区头）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
 /// 全部视图与只看回复视图（core）同一结构——core 只隐藏文件明细（.ir-cols）与工具组（.ir-tools）。
-/// 运行模式内：运行模式标签 / 基础挂载（下拉 · 选项带方案大小）/ 项目挂载（下拉 · 已挂项目时选项带档位大小）/ L3挂载（下拉 · 已挂项目时选项带档位大小）/ 工具包（下拉）。
+/// 运行模式内：区头 = 运行模式标签（副题「当前生效运行模式」右边）；行内 = 思考（下拉 low/high/max）/ 基础挂载（下拉 · 选项带方案大小）/ 项目挂载（下拉 · 已挂项目时选项带档位大小）/ L3挂载（下拉 · 已挂项目时选项带档位大小）/ 工具包（下拉）。
 /// 运行模式外：挂载项目按钮 + 自动识别 + 已挂载提示。
 function injectReportHtml(p) {
     var d = p || {};
@@ -725,10 +772,13 @@ function injectReportHtml(p) {
     // ── 运行模式内（模式级选项）——本次注入时的生效运行模式快照 ──
     html += '<div class="ir-zone ir-zone-mode">'
         + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式内</span>'
-        + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span></div>'
-        + '<div class="ir-zone-body">'
+        + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span>'
         + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
-        + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
+        + mdEscapeHtml(d.modeLabel || '—') + '</span></span></div>'
+        + '<div class="ir-zone-body">'
+        + '<span class="ir-mode-item ir-mi-think"><span class="ir-mode-key">思考</span>'
+        + irThinkingPickerHtml(d.thinking, d.modeLabel)
+        + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
         + '<span class="ir-mode-item ir-mi-base"><span class="ir-mode-key">基础挂载</span>'
         + irBaseMountPickerHtml(d.baseMountId, d.baseMountName)
         + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
@@ -904,8 +954,9 @@ function buildInjectReportBlock(payload) {
     var d = payload || {};
     var mount = irMount(irRows(d.files || []), d);
     irBindMount(bubble, mount);
-    // 模式级下拉（运行模式内）——工具包 / 基础挂载 / 项目挂载 / L3挂载
+    // 模式级下拉（运行模式内）——思考 / 工具包 / 基础挂载 / 项目挂载 / L3挂载
     irBindPack(bubble);
+    irBindThinking(bubble);
     irBindBaseMount(bubble);
     irBindProjectMount(bubble);
     irBindLevelSelect(bubble);
