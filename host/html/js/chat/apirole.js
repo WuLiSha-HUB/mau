@@ -157,6 +157,8 @@ function apiRoleText(d) {
 
 /// 投影——文本 + 备用态类（role=备用）；元素缺失零动作
 function apiRoleRender(d) {
+    // 注入报告紫区「还原默认」按钮可见性——本猫有修改（独立态）才显示（本文件是独立态刷新面）
+    if (typeof irRestoreDefaultSync === 'function') { irRestoreDefaultSync(); }
     var node = document.getElementById('chatApiRole');
     if (!node) {
         return;

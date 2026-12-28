@@ -722,6 +722,122 @@ function irBindThinking(bubble) {
     });
 }
 
+// ── 还原默认（运行模式内区头最右 · 2026-12-28）────────────────────────
+// 本猫有修改（独立态 independent = 本猫选定 / 调整 或 会话级选定）才显示；
+// 点击 = 清本猫独立 + 会话级选定（api-mode/cat 三字段全空）→ 生效模式回默认 / 备用角色解析
+// （跟随）→ 紫区控件重画为还原后的生效值。
+
+/// 还原默认按钮可见性同步——本猫有修改（独立态）才显示；apirole.js 每次刷新后也调（document 级）
+function irRestoreDefaultSync(root) {
+    var scope = root || document;
+    var show = (typeof apiRoleState !== 'undefined' && apiRoleState && apiRoleState.independent === true);
+    var btns = scope.querySelectorAll('[data-ir-restore-default]');
+    for (var i = 0; i < btns.length; i++) {
+        btns[i].style.display = show ? '' : 'none';
+    }
+}
+
+/// 下拉置值——目标值不在选项集里时补一项（还原默认后目标值可能不在旧快照的选项集里）
+function irSelectForce(sel, value, label) {
+    if (!sel) { return; }
+    var want = (typeof value === 'string') ? value : String(value);
+    var found = false;
+    for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === want) { found = true; break; }
+    }
+    if (!found) {
+        var opt = document.createElement('option');
+        opt.value = want;
+        opt.textContent = label || want;
+        sel.appendChild(opt);
+    }
+    sel.value = want;
+}
+
+/// 基础挂载方案显示名——方案池缓存优先；未设回落「（未设——用猫自身前文）」
+function irBaseMountLabel(id) {
+    if (!id) { return '（未设——用猫自身前文）'; }
+    var list = irProfilesCache || [];
+    for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id === id) { return irProfileOptionLabel(list[i]); }
+    }
+    return id;
+}
+
+/// 还原默认后的紫区重画——运行模式标签 + 五个下拉回到还原后的生效值（apiRoleState = /api/v1/api-role 读数）
+function irRestoreDefaultPaint(bubble) {
+    if (!bubble || typeof apiRoleState === 'undefined' || !apiRoleState || !apiRoleState.active) { return; }
+    var labelEl = bubble.querySelector('.ir-zone-head .ir-mi-mode .ir-mode-val');
+    if (labelEl) { labelEl.textContent = apiRoleState.modeLabel || '—'; }
+    var thinkSel = bubble.querySelector('[data-ir-thinking]');
+    if (thinkSel) { thinkSel.value = irThinkingResolve(apiRoleState.thinking, apiRoleState.modeLabel); }
+    var baseSel = bubble.querySelector('[data-ir-basemount]');
+    if (baseSel) {
+        var baseId = apiRoleState.baseMountId || '';
+        irSelectForce(baseSel, baseId, irBaseMountLabel(baseId));
+    }
+    var projSel = bubble.querySelector('[data-ir-projmount]');
+    if (projSel) { projSel.value = apiRoleState.projectMount || 'full'; }
+    var lvSel = bubble.querySelector('[data-ir-level]');
+    if (lvSel) { lvSel.value = String(apiRoleState.mountLevel || 0); }
+    var packSel = bubble.querySelector('[data-ir-pack]');
+    if (packSel) {
+        var packId = apiRoleState.toolPack || '';
+        irSelectForce(packSel, packId, packId ? irPackName(packId) : '跟随本猫');
+    }
+}
+
+/// 还原默认——清本猫独立修改 + 会话级选定（api-mode/cat 三字段全空 = 回到跟随）
+/// 成功后 apiRoleRefresh（右上角运行模式框回跟随 + 按钮隐去）→ 紫区重画为还原后的生效值
+function irRestoreDefault(bubble) {
+    var btn = bubble ? bubble.querySelector('[data-ir-restore-default]') : null;
+    var hint = bubble ? bubble.querySelector('[data-ir-restore-hint]') : null;
+    if (btn) { btn.disabled = true; }
+    var chain = Promise.resolve();
+    if (typeof apiRoleState !== 'undefined' && apiRoleState && apiRoleState.override !== '') {
+        chain = chain.then(function () {
+            return fetch('/api/v1/api-mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modeId: '' })
+            });
+        });
+    }
+    return chain
+        .then(function () {
+            return fetch('/api/v1/api-mode/cat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modeId: '', model: '', thinking: '' })
+            });
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+            if (btn) { btn.disabled = false; }
+            if (res && res.ok === false) {
+                if (hint) { hint.textContent = '还原失败：' + (res.error || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = ''; }
+            var refresh = (typeof apiRoleRefresh === 'function') ? apiRoleRefresh() : null;
+            return Promise.resolve(refresh).then(function () {
+                irRestoreDefaultPaint(bubble);
+                irRestoreDefaultSync();
+            });
+        })
+        .catch(function (e) {
+            if (btn) { btn.disabled = false; }
+            if (hint) { hint.textContent = '还原失败：' + e; }
+        });
+}
+
+/// 绑定还原默认按钮（运行模式内区头最右）——点击 → irRestoreDefault
+function irBindRestoreDefault(bubble) {
+    var btn = bubble.querySelector('[data-ir-restore-default]');
+    if (!btn) { return; }
+    btn.addEventListener('click', function () { irRestoreDefault(bubble); });
+}
+
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
 function irProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
@@ -770,7 +886,11 @@ function injectReportHtml(p) {
         + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式内</span>'
         + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span>'
         + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
-        + mdEscapeHtml(d.modeLabel || '—') + '</span></span></div>'
+        + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
+        + '<span class="ir-pack-hint ir-restore-hint" data-ir-restore-hint="1"></span>'
+        + '<button class="ir-restore-btn" data-ir-restore-default="1" style="display:none"'
+        + ' title="还原默认设置并切回跟随——清本猫独立修改（本猫选定 / 调整）与会话级选定，生效运行模式按默认 / 备用角色重新解析">还原默认</button>'
+        + '</div>'
         + '<div class="ir-zone-body">'
         + '<span class="ir-mode-item ir-mi-think"><span class="ir-mode-key">思考</span>'
         + irThinkingPickerHtml(d.thinking, d.modeLabel)
@@ -956,6 +1076,9 @@ function buildInjectReportBlock(payload) {
     irBindBaseMount(bubble);
     irBindProjectMount(bubble);
     irBindLevelSelect(bubble);
+    // 还原默认（运行模式内区头最右）——本猫有修改（独立态）才显示；点击清本猫独立 + 切回跟随
+    irRestoreDefaultSync(bubble);
+    irBindRestoreDefault(bubble);
     // 挂载预填——会话首开 / 新会话重建 / 重连重放同路（同会话已填过则不重复回填）
     if (typeof mountPrefillApply === 'function') {
         mountPrefillApply(mount);

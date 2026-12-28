@@ -1720,4 +1720,104 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
             '无：不携带', '普通：仅readme', '专家：L3主目录', '精通：L3全目录+skill'
         ]);
     });
+
+    it('还原默认按钮——在运行模式内区头（第一行最右）；未修改（跟随）不显示 · 独立态才显示', async () => {
+        const calls = [];
+        mockFetch(calls);
+        window.apiRoleState = { active: true, modeId: 'm1', override: '', independent: false, modes: [] };
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const btn = row.querySelector('.ir-zone-mode .ir-zone-head [data-ir-restore-default]');
+        expect(btn).not.toBeNull();
+        expect(btn.textContent).toBe('还原默认');
+        expect(btn.parentNode.classList.contains('ir-zone-head')).toBe(true);
+        // 未修改（跟随）→ 隐
+        expect(btn.style.display).toBe('none');
+        // 本猫有修改（独立态）→ 显（apiRoleRender 刷新面同步）
+        window.apiRoleState.independent = true;
+        window.irRestoreDefaultSync();
+        expect(btn.style.display).not.toBe('none');
+    });
+
+    it('还原默认——点击 → 清本猫独立（api-mode/cat 三字段全空）→ 回跟随 + 按钮隐去 + 紫区重画为还原后生效值', async () => {
+        const calls = [];
+        let independent = true;
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            const u = String(url);
+            if (u.indexOf('/api/v1/inject-profiles') >= 0) {
+                return { json: async () => ({ ok: true, items: [
+                    { id: 'mau-default', name: 'Mau默认', sizeBytes: 3144 },
+                    { id: 'p-2', name: '小方案', sizeBytes: 6288 }
+                ] }) };
+            }
+            if (u.indexOf('/api/v1/api-mode/cat') >= 0) {
+                independent = false;
+                return { json: async () => ({ ok: true }) };
+            }
+            if (u.indexOf('/api/v1/api-role') >= 0) {
+                return { json: async () => ({
+                    ok: true, active: true, modeId: 'm1', modeLabel: 'E：M：max',
+                    endpointName: 'E', model: 'M', thinking: 'max', mountLevel: 2,
+                    baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau',
+                    independent: independent, override: '', role: '主要',
+                    modes: [{ modeId: 'm1', endpointName: 'E', model: 'M', thinking: 'max',
+                        mountLevel: 2, baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau',
+                        label: 'E：M：max', isDefault: true, isBackup: false }],
+                    endpoints: [], toolPacks: []
+                }) };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+        window.apiRoleState = { active: true, modeId: 'm1', override: '', independent: true, modes: [] };
+        const row = window.buildInjectReportBlock(mkPayload({ thinking: 'low', modeLabel: 'E：M：low', projectMount: 'none' }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const btn = row.querySelector('[data-ir-restore-default]');
+        expect(btn.style.display).not.toBe('none');
+        btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await flushMicro();
+        // 写面：清本猫独立 + 会话级选定（三字段全空）——override 空时不打 api-mode
+        const cat = calls.filter((c) => c.url.indexOf('/api/v1/api-mode/cat') >= 0);
+        expect(cat.length).toBe(1);
+        expect(JSON.parse(cat[0].opt.body)).toEqual({ modeId: '', model: '', thinking: '' });
+        expect(calls.filter((c) => c.url.indexOf('/api/v1/api-mode') >= 0 && c.url.indexOf('/api/v1/api-mode/cat') < 0).length).toBe(0);
+        // 还原后：按钮隐去（跟随）+ 紫区重画为还原后的生效值（api-role 读数）
+        expect(btn.style.display).toBe('none');
+        expect(row.querySelector('.ir-zone-head .ir-mi-mode .ir-mode-val').textContent).toBe('E：M：max');
+        expect(row.querySelector('select[data-ir-thinking]').value).toBe('max');
+        expect(row.querySelector('select[data-ir-basemount]').value).toBe('mau-default');
+        expect(row.querySelector('select[data-ir-projmount]').value).toBe('full');
+        expect(row.querySelector('select[data-ir-level]').value).toBe('2');
+        expect(row.querySelector('select[data-ir-pack]').value).toBe('mau');
+        expect(row.querySelector('[data-ir-restore-hint]').textContent).toBe('');
+    });
+
+    it('还原默认——会话级选定（override 非空）时先清 api-mode 再清本猫独立', async () => {
+        const calls = [];
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            const u = String(url);
+            if (u.indexOf('/api/v1/api-role') >= 0) {
+                return { json: async () => ({ ok: true, active: false, modes: [], independent: false }) };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+        window.apiRoleState = { active: false, modeId: '', override: 'm9', independent: true, modes: [] };
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const btn = row.querySelector('[data-ir-restore-default]');
+        expect(btn.style.display).not.toBe('none');
+        btn.dispatchEvent(new window.Event('click', { bubbles: true }));
+        await flushMicro();
+        const modeIdx = calls.findIndex((c) => c.url.indexOf('/api/v1/api-mode') >= 0 && c.url.indexOf('/api/v1/api-mode/cat') < 0);
+        const catIdx = calls.findIndex((c) => c.url.indexOf('/api/v1/api-mode/cat') >= 0);
+        expect(modeIdx).toBeGreaterThanOrEqual(0);
+        expect(catIdx).toBeGreaterThan(modeIdx);
+        expect(JSON.parse(calls[modeIdx].opt.body)).toEqual({ modeId: '' });
+        expect(JSON.parse(calls[catIdx].opt.body)).toEqual({ modeId: '', model: '', thinking: '' });
+        expect(btn.style.display).toBe('none');
+    });
 });

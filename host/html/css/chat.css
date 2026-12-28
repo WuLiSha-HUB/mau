@@ -451,6 +451,12 @@ body { font-family: var(--ch-font-ui); background: var(--ch-bg-page); color: var
 .inject-report .ir-mi-level { flex-grow: 1.6; }
 .inject-report .ir-mi-pack { flex-grow: 0.85; }
 .inject-report .ir-zone-head .ir-mi-mode { flex: 0 1 auto; margin-left: 4px; }
+/* 还原默认按钮（2026-12-28）——运行模式内区头最右（第一行最右）；本猫有修改（独立态）才出现（显隐归 JS） */
+.inject-report .ir-restore-btn { margin-left: auto; flex: none; background: var(--ch-bg-raised); color: var(--ch-fg);
+    border: 1px solid var(--ch-line-strong); border-radius: 5px; padding: 1px 10px; font: inherit; font-size: 11px; cursor: pointer; }
+.inject-report .ir-restore-btn:hover { border-color: var(--ch-info); color: var(--ch-info); }
+.inject-report .ir-restore-hint { color: var(--ch-fg-weak); font-size: 11px; }
+.inject-report .ir-restore-hint:empty { display: none; }
 .inject-report .ir-zone-mode .ir-mode-item > .ir-pack-sel { flex: 1 1 auto; min-width: 0; width: auto; max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .inject-report .ir-zone-mode .ir-mode-item > .ir-pack-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inject-report .ir-zone-out .ir-actions { margin-top: 2px; padding-top: 2px; border-top: 0; }
