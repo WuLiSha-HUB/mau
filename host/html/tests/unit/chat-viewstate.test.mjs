@@ -1533,3 +1533,121 @@ describe('Think 折叠——默认展开与全局开关（2026-11-15）', () => 
         expect(altBox().querySelector('.chat-think').classList.contains('full')).toBe(false);
     });
 });
+
+// ═══════════════════════════════════════════
+// 运行模式内下拉——基础挂载 / 项目挂载可点击切换（2026-12-28）
+// 紫区（.ir-zone-mode）：基础挂载（前文方案池）/ 项目挂载（四档）——同工具包一条写面
+// （GET /api/v1/api-role → POST /api/v1/llm-modes/edit 整行）；挂载项目时项目挂载显示大小。
+// ═══════════════════════════════════════════
+
+describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）', () => {
+    function mkPayload(extra) {
+        const base = {
+            files: [
+                { file: 'ccbp:L3/Mau/readme.md', status: 'ok', bytes: 100, chars: 100 },
+                { file: 'ccbp:Project/Mau/project.md', status: 'ok', bytes: 3144, chars: 3144 },
+                { file: 'ccbp:L2/Job/Mau/exp.md', status: 'ok', bytes: 3144, chars: 3144 }
+            ],
+            total: 3, ok: 3, missing: 0, failed: 0, toolGroups: [],
+            toolPack: 'mau', modeLabel: 'E：M：high', mount: '',
+            baseMountId: 'mau-default', baseMountName: 'Mau默认', projectMount: 'full'
+        };
+        return Object.assign(base, extra || {});
+    }
+
+    function mockFetch(calls) {
+        globalThis.fetch = async (url, opt) => {
+            calls.push({ url: String(url), opt: opt });
+            if (String(url).indexOf('/api/v1/inject-profiles') >= 0) {
+                return { json: async () => ({ ok: true, items: [
+                    { id: 'mau-default', name: 'Mau默认' }, { id: 'p-2', name: '小方案' }
+                ] }) };
+            }
+            if (String(url).indexOf('/api/v1/api-role') >= 0) {
+                return { json: async () => ({
+                    ok: true, active: true, modeId: 'm1',
+                    endpointName: 'E', model: 'M', thinking: 'high', mountLevel: 2,
+                    baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau',
+                    modes: [{ modeId: 'm1', endpointName: 'E', model: 'M', thinking: 'high',
+                        mountLevel: 2, baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau' }]
+                }) };
+            }
+            return { json: async () => ({ ok: true }) };
+        };
+    }
+
+    beforeEach(() => {
+        window.irProfilesCache = null;
+        window.irProfilesPending = false;
+        window.irProfilesWaiters = [];
+    });
+
+    it('紫区：基础挂载 / 项目挂载是下拉——方案池填充 + 当前值选中', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const zone = row.querySelector('.ir-zone-mode');
+        const baseSel = zone.querySelector('select[data-ir-basemount]');
+        expect(baseSel).not.toBeNull();
+        expect(baseSel.value).toBe('mau-default');
+        expect(Array.from(baseSel.options).map((o) => o.value)).toEqual(['', 'mau-default', 'p-2']);
+        const projSel = zone.querySelector('select[data-ir-projmount]');
+        expect(projSel).not.toBeNull();
+        expect(projSel.value).toBe('full');
+        expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+    });
+
+    it('基础挂载 change → POST llm-modes/edit（整行带平字段，baseMountId 覆盖）', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload());
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const sel = row.querySelector('select[data-ir-basemount]');
+        sel.value = 'p-2';
+        sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await flushMicro();
+        const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit.length).toBe(1);
+        const body = JSON.parse(edit[0].opt.body);
+        expect(body.modeId).toBe('m1');
+        expect(body.baseMountId).toBe('p-2');
+        expect(body.projectMount).toBe('full');
+        expect(body.toolPack).toBe('mau');
+        expect(body.mountLevel).toBe(2);
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
+    });
+
+    it('项目挂载 change → llm-modes/edit {projectMount}；挂载中大小按档重算', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload({ mount: 'Mau', mountLevel: 2 }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const zone = row.querySelector('.ir-zone-mode');
+        const sel = zone.querySelector('select[data-ir-projmount]');
+        const size = zone.querySelector('[data-ir-projmount-size]');
+        expect(size.textContent).toBe('+2.0k');   // project 1.0k + job 1.0k
+        sel.value = 'none';
+        sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await flushMicro();
+        const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit.length).toBe(1);
+        expect(JSON.parse(edit[0].opt.body).projectMount).toBe('none');
+        expect(size.textContent).toBe('+0k');
+    });
+
+    it('未挂项目——项目挂载 / L3挂载显示文字（无大小）', async () => {
+        const calls = [];
+        mockFetch(calls);
+        const row = window.buildInjectReportBlock(mkPayload({ mount: '', mountLevel: 2 }));
+        document.getElementById('chatMsgs').appendChild(row);
+        await flushMicro();
+        const zone = row.querySelector('.ir-zone-mode');
+        expect(zone.querySelector('[data-ir-projmount-size]').textContent).toBe('');
+        expect(zone.querySelector('[data-ir-expert]')).toBeNull();
+        expect(zone.textContent).toContain('专家：L3主目录');
+    });
+});

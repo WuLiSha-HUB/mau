@@ -418,8 +418,9 @@ function irBindPackSelect(bubble, sel) {
     });
 }
 
-/// 模式级工具包提交——取当前生效运行模式（/api/v1/api-role）→ 整行送 /api/v1/llm-modes/edit
-function irModeToolPackSubmit(packId) {
+/// 模式级字段提交——取当前生效运行模式（/api/v1/api-role）→ patch 覆盖字段 → 整行送 /api/v1/llm-modes/edit
+/// patch 例：{ toolPack: 'mau' } / { baseMountId: 'mau-default' } / { projectMount: 'full' }
+function irModeEditSubmit(patch) {
     return fetch('/api/v1/api-role')
         .then(function (r) { return r.json(); })
         .then(function (d) {
@@ -446,14 +447,190 @@ function irModeToolPackSubmit(packId) {
                 mountLevel: (typeof m.mountLevel === 'number') ? m.mountLevel : 0,
                 baseMountId: m.baseMountId || '',
                 projectMount: m.projectMount || 'full',
-                toolPack: (typeof packId === 'string') ? packId : ''
+                toolPack: (typeof m.toolPack === 'string') ? m.toolPack : ''
             };
+            for (var k in patch) {
+                if (Object.prototype.hasOwnProperty.call(patch, k)) { payload[k] = patch[k]; }
+            }
             return fetch('/api/v1/llm-modes/edit', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             }).then(function (r) { return r.json(); });
         });
+}
+
+/// 模式级工具包提交——委托 irModeEditSubmit（toolPack 覆盖）
+function irModeToolPackSubmit(packId) {
+    return irModeEditSubmit({ toolPack: (typeof packId === 'string') ? packId : '' });
+}
+
+// ── 运行模式内选择器（基础挂载 / 项目挂载 · 2026-12-28）──────────────
+// 紫区（运行模式内）的模式级选项：基础挂载（前文方案池）/ 项目挂载（四档 scope）——
+// 与工具包同一条写面（irModeEditSubmit → /api/v1/llm-modes/edit），切换后新会话生效。
+
+/// 前文方案池缓存（GET /api/v1/inject-profiles 的 items）——null=未取；同块多个下拉共享一次在途拉取
+var irProfilesCache = null;
+var irProfilesPending = false;
+var irProfilesWaiters = [];
+
+/// 基础挂载下拉——首项「未设」，其余前文方案池；初始只带当前项，填充后重建全量
+function irBaseMountPickerHtml(baseId, baseName) {
+    var id = (typeof baseId === 'string') ? baseId : '';
+    var label = baseName || id || '未设';
+    return '<select class="ir-pack-sel" data-ir-basemount="1"'
+        + ' title="基础挂载（运行模式内 · 模式级）——点击切换前文方案（未设 = 用猫自身前文）；切换后新会话生效">'
+        + '<option value="' + mdEscapeHtml(id) + '" selected>' + mdEscapeHtml(label) + '</option></select>';
+}
+
+/// 重建基础挂载下拉选项——（未设——用猫自身前文）+ 方案池；当前值不在池中并入并标「不在方案池」
+function irRenderProfileOptions(sel, items) {
+    if (!sel) { return; }
+    var cur = sel.value;
+    sel.textContent = '';
+    var noneOpt = document.createElement('option');
+    noneOpt.value = '';
+    noneOpt.textContent = '（未设——用猫自身前文）';
+    if (cur === '') { noneOpt.selected = true; }
+    sel.appendChild(noneOpt);
+    var matched = (cur === '');
+    for (var i = 0; i < items.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = items[i].id;
+        opt.textContent = items[i].name || items[i].id;
+        if (items[i].id === cur) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+    }
+    if (!matched) {
+        var extra = document.createElement('option');
+        extra.value = cur;
+        extra.textContent = cur + '（不在方案池）';
+        extra.selected = true;
+        sel.appendChild(extra);
+    }
+}
+
+/// 填充基础挂载下拉（第一次拉池；失败保持当前单项可读，不静默清空）
+function irFillBaseMountSelect(sel) {
+    if (!sel) { return; }
+    if (irProfilesCache) { irRenderProfileOptions(sel, irProfilesCache); return; }
+    irProfilesWaiters.push(sel);
+    if (irProfilesPending) { return; }
+    irProfilesPending = true;
+    fetch('/api/v1/inject-profiles')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            irProfilesPending = false;
+            var waiters = irProfilesWaiters;
+            irProfilesWaiters = [];
+            if (!d || d.ok === false || !Array.isArray(d.items)) { return; }
+            irProfilesCache = d.items;
+            for (var i = 0; i < waiters.length; i++) { irRenderProfileOptions(waiters[i], d.items); }
+        })
+        .catch(function () {
+            irProfilesPending = false;
+            irProfilesWaiters = [];
+            /* 兜底：保持当前单项可读 */
+        });
+}
+
+/// 项目挂载范围下拉——四档：none / project / l2job / full（空 = 完整缺省）
+function irProjectMountPickerHtml(cur) {
+    var value = (typeof cur === 'string' && cur.length > 0) ? cur : 'full';
+    var values = ['none', 'project', 'l2job', 'full'];
+    var out = '<select class="ir-pack-sel" data-ir-projmount="1"'
+        + ' title="项目挂载（运行模式内 · 模式级）——点击切换项目档案 / Job 三件的挂载范围；切换后新会话生效">';
+    for (var i = 0; i < values.length; i++) {
+        out += '<option value="' + values[i] + '"' + (values[i] === value ? ' selected' : '') + '>'
+            + mdEscapeHtml(irProjectMountLabel(values[i])) + '</option>';
+    }
+    return out + '</select>';
+}
+
+/// 项目档案文件判定——ccbp:Project/<项目>/... 或 workspace 独立立项四件（workspace:<项目>/<四件名>）
+function irIsProjectDocFile(fn, mount) {
+    if (fn.indexOf('ccbp:Project/' + mount + '/') === 0) { return true; }
+    var ws = 'workspace:' + mount + '/';
+    if (fn.indexOf(ws) === 0) {
+        var rest = fn.slice(ws.length);
+        if (rest.indexOf('/') >= 0) { return false; }
+        return /^(design-status|glossary|project|todo)\.md$/i.test(rest);
+    }
+    return false;
+}
+
+/// 项目挂载贡献的语料 k 值（与 irExtraK 同口径：3.07 KB/k token）——
+/// 按档位统计：project = 项目档案四件；l2job = Job 三件；full = 两者；none = 0。未挂项目返回 null。
+function irProjectExtraK(mount, files, projectMount) {
+    if (!mount || !files || !files.length) { return null; }
+    var mode = projectMount || 'full';
+    if (mode === 'none') { return 0; }
+    var wantProject = (mode === 'project' || mode === 'full');
+    var wantJob = (mode === 'l2job' || mode === 'full');
+    var acc = 0;
+    for (var i = 0; i < files.length; i++) {
+        var fn = files[i].file || '';
+        var bytes = files[i].bytes || 0;
+        if (wantJob && fn.indexOf('ccbp:L2/Job/' + mount + '/') === 0) { acc = acc + bytes; continue; }
+        if (wantProject && irIsProjectDocFile(fn, mount)) { acc = acc + bytes; }
+    }
+    return acc > 0 ? Math.round(acc / 1024 / 3.07 * 10) / 10 : 0;
+}
+
+/// 项目挂载大小文案——k=null = 未挂项目不显示；0 = +0k；正数 = +X.Xk
+function irProjectSizeLabel(k) {
+    if (k === null) { return ''; }
+    return k > 0 ? ('+' + k.toFixed(1) + 'k') : '+0k';
+}
+
+/// 绑定基础挂载下拉（运行模式内 · 模式级）——change → llm-modes/edit {baseMountId}
+function irBindBaseMount(bubble) {
+    var sel = bubble.querySelector('[data-ir-basemount]');
+    if (!sel) { return; }
+    irFillBaseMountSelect(sel);
+    sel.addEventListener('change', function () {
+        var id = sel.value;
+        var hint = (sel.parentNode && sel.parentNode.querySelector)
+            ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
+        var label = (sel.selectedIndex >= 0 && sel.options[sel.selectedIndex])
+            ? sel.options[sel.selectedIndex].textContent : (id || '未设');
+        irModeEditSubmit({ baseMountId: id }).then(function (d) {
+            if (!d || !d.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((d && (d.error || d.reason)) || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = '已设为 ' + label + ' —— 新会话生效'; }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
+}
+
+/// 绑定项目挂载下拉（运行模式内 · 模式级）——change → llm-modes/edit {projectMount}；挂载中按新档重算大小
+function irBindProjectMount(bubble, d) {
+    var sel = bubble.querySelector('[data-ir-projmount]');
+    if (!sel) { return; }
+    var files = (d && d.files) || [];
+    var mount = irMount(irRows(files), d);
+    sel.addEventListener('change', function () {
+        var val = sel.value;
+        var hint = (sel.parentNode && sel.parentNode.querySelector)
+            ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
+        var sizeEl = (sel.parentNode && sel.parentNode.querySelector)
+            ? sel.parentNode.querySelector('[data-ir-projmount-size]') : null;
+        irModeEditSubmit({ projectMount: val }).then(function (res) {
+            if (!res || !res.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
+                return;
+            }
+            if (sizeEl) {
+                sizeEl.textContent = mount ? irProjectSizeLabel(irProjectExtraK(mount, files, val)) : '';
+            }
+            if (hint) { hint.textContent = '已设为 ' + irProjectMountLabel(val) + ' —— 新会话生效'; }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
 }
 
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
@@ -474,7 +651,7 @@ function irLevelShortLabel(level) {
 
 /// 注入报告块（2026-12-27 重排）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
 /// 全部视图与只看回复视图（core）同一结构——core 只隐藏文件明细（.ir-cols）与工具组（.ir-tools）。
-/// 运行模式内：运行模式标签 / 基础挂载 / 项目挂载 / L3挂载（档位按钮，未挂载时纯文本）/ 工具包（模式级下拉）。
+/// 运行模式内：运行模式标签 / 基础挂载（下拉）/ 项目挂载（下拉 · 挂载中显大小）/ L3挂载（档位按钮，未挂载时纯文本）/ 工具包（下拉）。
 /// 运行模式外：挂载项目按钮 + 自动识别 + 已挂载提示。
 function injectReportHtml(p) {
     var d = p || {};
@@ -493,6 +670,8 @@ function injectReportHtml(p) {
     tokK = Math.round(tokK / 1000);
     // 档位额外语料 k 值——专家=L3 除 readme；精通=L3 除 readme + skill package 本目录除 _index（3.07 KB/k token）
     var extraK = irExtraK(mount, files, level);
+    // 项目挂载额外语料 k 值——挂载中按档统计（未挂载 null 不显示大小）
+    var projK = irProjectExtraK(mount, files, d.projectMount);
     var hasToolPack = (typeof d.toolPack === 'string');
 
     var html = '<div class="inject-report">'
@@ -508,10 +687,14 @@ function injectReportHtml(p) {
         + '<div class="ir-zone-body">'
         + '<span class="ir-mode-item"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
         + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">基础挂载</span><span class="ir-mode-val">'
-        + mdEscapeHtml(d.baseMountName || d.baseMountId || '未设') + '</span></span>'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">项目挂载</span><span class="ir-mode-val">'
-        + mdEscapeHtml(irProjectMountLabel(d.projectMount)) + '</span></span>'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">基础挂载</span>'
+        + irBaseMountPickerHtml(d.baseMountId, d.baseMountName)
+        + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
+        + '<span class="ir-mode-item"><span class="ir-mode-key">项目挂载</span>'
+        + irProjectMountPickerHtml(d.projectMount)
+        + '<span class="ir-pack-hint" data-ir-projmount-size="1">'
+        + mdEscapeHtml(mount ? irProjectSizeLabel(projK) : '') + '</span>'
+        + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
         + '<span class="ir-mode-item"><span class="ir-mode-key">L3挂载</span><span class="ir-mode-level-holder">'
         + (mount ? irExpertBtnHtml(level, extraK) : '<span class="ir-mode-val">' + mdEscapeHtml(irLevelShortLabel(level)) + '</span>')
         + '</span></span>'
@@ -736,8 +919,10 @@ function buildInjectReportBlock(payload) {
     var d = payload || {};
     var mount = irMount(irRows(d.files || []), d);
     irBindMount(bubble, mount, irLevelFromPayload(d));
-    // 工具包下拉（「已启用 N 个工具」右侧——mau 模式 / 各家）
+    // 模式级下拉（运行模式内）——工具包 / 基础挂载 / 项目挂载
     irBindPack(bubble);
+    irBindBaseMount(bubble);
+    irBindProjectMount(bubble, d);
     // 挂载预填——会话首开 / 新会话重建 / 重连重放同路（同会话已填过则不重复回填）
     if (typeof mountPrefillApply === 'function') {
         mountPrefillApply(mount);

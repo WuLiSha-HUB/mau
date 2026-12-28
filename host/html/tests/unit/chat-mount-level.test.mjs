@@ -124,12 +124,13 @@ describe('档位按钮——渲染态', () => {
 
 describe('档位按钮——点击循环落盘', () => {
     async function clickAndInspect(startLevel) {
+        const row = renderMount('Mau', startLevel, null);
+        // fetch 捕获在渲染之后设——渲染时会拉一次前文方案池（/api/v1/inject-profiles），不计入点击断言
         const calls = [];
         globalThis.fetch = async (url, opt) => {
             calls.push({ url: String(url), opt: opt });
             return { json: async () => ({ ok: true, msg: '已生效' }) };
         };
-        const row = renderMount('Mau', startLevel, null);
         const btn = levelBtn(row);
         btn.onclick();
         await new Promise((r) => setTimeout(r, 0));
