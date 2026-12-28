@@ -1536,8 +1536,9 @@ describe('Think 折叠——默认展开与全局开关（2026-11-15）', () => 
 
 // ═══════════════════════════════════════════
 // 运行模式内下拉——基础挂载 / 项目挂载可点击切换（2026-12-28）
-// 紫区（.ir-zone-mode）：基础挂载（前文方案池）/ 项目挂载（四档）——同工具包一条写面
-// （GET /api/v1/api-role → POST /api/v1/llm-modes/edit 整行）；挂载项目时项目挂载显示大小。
+// 紫区（.ir-zone-mode）：基础挂载（前文方案池 · 选项带方案大小 · 未设置底）/ 项目挂载（四档 ·
+// 挂载项目时选项带档位大小）——同工具包一条写面（GET /api/v1/api-role → POST /api/v1/llm-modes/edit 整行）；
+// 五项一行按比例分宽（.ir-mi-* 类）。
 // ═══════════════════════════════════════════
 
 describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）', () => {
@@ -1560,7 +1561,8 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
             calls.push({ url: String(url), opt: opt });
             if (String(url).indexOf('/api/v1/inject-profiles') >= 0) {
                 return { json: async () => ({ ok: true, items: [
-                    { id: 'mau-default', name: 'Mau默认' }, { id: 'p-2', name: '小方案' }
+                    { id: 'mau-default', name: 'Mau默认', sizeBytes: 3144 },
+                    { id: 'p-2', name: '小方案', sizeBytes: 6288 }
                 ] }) };
             }
             if (String(url).indexOf('/api/v1/api-role') >= 0) {
@@ -1582,7 +1584,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         window.irProfilesWaiters = [];
     });
 
-    it('紫区：基础挂载 / 项目挂载是下拉——方案池填充 + 当前值选中', async () => {
+    it('紫区：基础挂载 / 项目挂载是下拉——方案选项带大小 + 未设置底，当前值选中', async () => {
         const calls = [];
         mockFetch(calls);
         const row = window.buildInjectReportBlock(mkPayload());
@@ -1592,11 +1594,20 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const baseSel = zone.querySelector('select[data-ir-basemount]');
         expect(baseSel).not.toBeNull();
         expect(baseSel.value).toBe('mau-default');
-        expect(Array.from(baseSel.options).map((o) => o.value)).toEqual(['', 'mau-default', 'p-2']);
+        // 方案在前（带大小），「未设——用猫自身前文」在最后
+        expect(Array.from(baseSel.options).map((o) => o.value)).toEqual(['mau-default', 'p-2', '']);
+        expect(baseSel.options[0].textContent).toBe('Mau默认 +1.0k');
+        expect(baseSel.options[1].textContent).toBe('小方案 +2.0k');
+        expect(baseSel.options[2].textContent).toContain('用猫自身前文');
         const projSel = zone.querySelector('select[data-ir-projmount]');
         expect(projSel).not.toBeNull();
         expect(projSel.value).toBe('full');
         expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+        // 五项一行按比例分配（.ir-mi-* 类齐）
+        expect(zone.querySelectorAll('.ir-mode-item').length).toBe(5);
+        for (const cls of ['ir-mi-mode', 'ir-mi-base', 'ir-mi-proj', 'ir-mi-level', 'ir-mi-pack']) {
+            expect(zone.querySelector('.' + cls)).not.toBeNull();
+        }
     });
 
     it('基础挂载 change → POST llm-modes/edit（整行带平字段，baseMountId 覆盖）', async () => {
@@ -1620,7 +1631,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
     });
 
-    it('项目挂载 change → llm-modes/edit {projectMount}；挂载中大小按档重算', async () => {
+    it('项目挂载：已挂项目 → 各档选项直接带对应大小；change → llm-modes/edit {projectMount}', async () => {
         const calls = [];
         mockFetch(calls);
         const row = window.buildInjectReportBlock(mkPayload({ mount: 'Mau', mountLevel: 2 }));
@@ -1628,25 +1639,31 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         await flushMicro();
         const zone = row.querySelector('.ir-zone-mode');
         const sel = zone.querySelector('select[data-ir-projmount]');
-        const size = zone.querySelector('[data-ir-projmount-size]');
-        expect(size.textContent).toBe('+2.0k');   // project 1.0k + job 1.0k
+        const opts = Array.from(sel.options);
+        expect(opts[0].textContent).toBe('无：不带档案与Job');
+        expect(opts[1].textContent).toBe('project：仅Project档案 +1.0k');
+        expect(opts[2].textContent).toBe('L2Job：仅Job三件 +1.0k');
+        expect(opts[3].textContent).toBe('完整：档案+Job +2.0k');
         sel.value = 'none';
         sel.dispatchEvent(new window.Event('change', { bubbles: true }));
         await flushMicro();
         const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
         expect(edit.length).toBe(1);
         expect(JSON.parse(edit[0].opt.body).projectMount).toBe('none');
-        expect(size.textContent).toBe('+0k');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
     });
 
-    it('未挂项目——项目挂载 / L3挂载显示文字（无大小）', async () => {
+    it('未挂项目——项目挂载 / L3挂载显示文字（选项不带大小、无档位按钮）', async () => {
         const calls = [];
         mockFetch(calls);
         const row = window.buildInjectReportBlock(mkPayload({ mount: '', mountLevel: 2 }));
         document.getElementById('chatMsgs').appendChild(row);
         await flushMicro();
         const zone = row.querySelector('.ir-zone-mode');
-        expect(zone.querySelector('[data-ir-projmount-size]').textContent).toBe('');
+        const sel = zone.querySelector('select[data-ir-projmount]');
+        expect(Array.from(sel.options).map((o) => o.textContent)).toEqual([
+            '无：不带档案与Job', 'project：仅Project档案', 'L2Job：仅Job三件', '完整：档案+Job'
+        ]);
         expect(zone.querySelector('[data-ir-expert]')).toBeNull();
         expect(zone.textContent).toContain('专家：L3主目录');
     });

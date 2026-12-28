@@ -2,6 +2,8 @@ package admin
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"cathome5/host/config"
@@ -13,12 +15,19 @@ import (
 // 第一项恒为内置「Mau默认」（内容 = cat-default.cfg 的默认加载包 / 前文 List——单一真相源，
 // 不落 inject-profiles.json）。自建方案 CRUD 走本三端点。
 
+// injectProfileListItem 前文方案列表项——方案本体 + 语料大小（sizeBytes：方案启用集按注入展开的字节数）。
+type injectProfileListItem struct {
+	config.InjectProfile
+	// SizeBytes 估算语料字节数（GET /api/v1/inject-profiles 附加——前端「基础挂载」下拉的大小显示）
+	SizeBytes int64 `json:"sizeBytes"`
+}
+
 // injectProfileListResponse 是 GET /api/v1/inject-profiles 的响应体。
 type injectProfileListResponse struct {
 	// OK 读面恒 true
 	OK bool `json:"ok"`
 	// Items 方案池（第一项恒为内置「Mau默认」）
-	Items []config.InjectProfile `json:"items"`
+	Items []injectProfileListItem `json:"items"`
 }
 
 // injectProfileWriteResponse 是 POST /api/v1/inject-profiles 的回执。
@@ -29,9 +38,47 @@ type injectProfileWriteResponse struct {
 	ID string `json:"id"`
 }
 
-// handleInjectProfilesGet 服务 GET /api/v1/inject-profiles——前文方案池（内置 Mau默认 + 自建）。
+// handleInjectProfilesGet 服务 GET /api/v1/inject-profiles——前文方案池（内置 Mau默认 + 自建 + 语料大小）。
 func (d *Deps) handleInjectProfilesGet(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, injectProfileListResponse{OK: true, Items: config.LoadInjectProfiles(d.DataRoot)})
+	profiles := config.LoadInjectProfiles(d.DataRoot)
+	items := make([]injectProfileListItem, 0, len(profiles))
+	for _, p := range profiles {
+		items = append(items, injectProfileListItem{InjectProfile: p, SizeBytes: d.injectProfileSizeBytes(p)})
+	}
+	writeJSON(w, injectProfileListResponse{OK: true, Items: items})
+}
+
+// injectProfileSizeBytes 前文方案注入语料字节数——按方案启用集（EnabledProfileInject）展开并只 stat 文件：
+// 目录条目取一级 *.md（同 inject.BuildPrompt 展开口径）；寻址失败 / 缺失按 0 计，不阻断。
+func (d *Deps) injectProfileSizeBytes(p config.InjectProfile) int64 {
+	var total int64
+	for _, spec := range config.EnabledProfileInject(p) {
+		path := d.resolveSpec(spec)
+		if path == "" {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			entries, readErr := os.ReadDir(path)
+			if readErr != nil {
+				continue
+			}
+			for _, e := range entries {
+				if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+					continue
+				}
+				if fi, err := e.Info(); err == nil {
+					total += fi.Size()
+				}
+			}
+			continue
+		}
+		total += info.Size()
+	}
+	return total
 }
 
 // handleInjectProfilesPost 服务 POST /api/v1/inject-profiles——新建 / 更新自建前文方案。

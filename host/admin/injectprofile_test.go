@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -314,5 +315,45 @@ func TestInjectPreviewAndCatConfigFollowActiveMode(t *testing.T) {
 		if !contains(list, want) {
 			t.Fatalf("会话级默认模式完整档缺 %s：%v", want, list)
 		}
+	}
+}
+
+// TestInjectProfilesSizeBytes GET /api/v1/inject-profiles 每项带 sizeBytes——方案启用集按注入展开
+// （目录条目取一级 *.md，非 .md 不计）。
+func TestInjectProfilesSizeBytes(t *testing.T) {
+	deps, root := newTestDeps(t)
+	docs := filepath.Join(root, "docs")
+	if err := os.MkdirAll(docs, 0o755); err != nil {
+		t.Fatalf("建目录失败：%v", err)
+	}
+	if err := os.WriteFile(filepath.Join(docs, "a.md"), []byte(strings.Repeat("x", 100)), 0o644); err != nil {
+		t.Fatalf("写文件失败：%v", err)
+	}
+	if err := os.WriteFile(filepath.Join(docs, "b.txt"), []byte(strings.Repeat("y", 50)), 0o644); err != nil {
+		t.Fatalf("写文件失败：%v", err)
+	}
+	if err := config.SaveCustomInjectProfiles(root, []config.InjectProfile{
+		{ID: "p-size", Name: "大小方案", InjectList: []string{"ccbp:docs/a.md"}},
+		{ID: "p-dir", Name: "目录方案", InjectList: []string{"ccbp:docs"}},
+	}); err != nil {
+		t.Fatalf("写方案池失败：%v", err)
+	}
+	rec := do(t, deps, http.MethodGet, "/api/v1/inject-profiles", "")
+	var listed struct {
+		OK    bool                    `json:"ok"`
+		Items []injectProfileListItem `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("列表解析失败：%v (%s)", err, rec.Body.String())
+	}
+	byID := map[string]int64{}
+	for _, item := range listed.Items {
+		byID[item.ID] = item.SizeBytes
+	}
+	if byID["p-size"] != 100 {
+		t.Fatalf("p-size sizeBytes 应为 100，实际 %d", byID["p-size"])
+	}
+	if byID["p-dir"] != 100 {
+		t.Fatalf("p-dir sizeBytes 应为 100（目录一级 *.md；.txt 不计），实际 %d", byID["p-dir"])
 	}
 }

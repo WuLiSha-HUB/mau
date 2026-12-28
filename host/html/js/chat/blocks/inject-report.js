@@ -474,7 +474,7 @@ var irProfilesCache = null;
 var irProfilesPending = false;
 var irProfilesWaiters = [];
 
-/// 基础挂载下拉——首项「未设」，其余前文方案池；初始只带当前项，填充后重建全量
+/// 基础挂载下拉——初始只带当前项；填充后重建全量（方案在前带大小，「未设——用猫自身前文」置底）
 function irBaseMountPickerHtml(baseId, baseName) {
     var id = (typeof baseId === 'string') ? baseId : '';
     var label = baseName || id || '未设';
@@ -483,31 +483,46 @@ function irBaseMountPickerHtml(baseId, baseName) {
         + '<option value="' + mdEscapeHtml(id) + '" selected>' + mdEscapeHtml(label) + '</option></select>';
 }
 
-/// 重建基础挂载下拉选项——（未设——用猫自身前文）+ 方案池；当前值不在池中并入并标「不在方案池」
+/// 字节 → k token（3.07 KB/k，与 irExtraK / 宿主 mountLevelText 同口径）
+function irBytesK(bytes) {
+    return Math.round(bytes / 1024 / 3.07 * 10) / 10;
+}
+
+/// 前文方案选项文案——名称 + 语料大小（sizeBytes：宿主 /api/v1/inject-profiles 估算）
+function irProfileOptionLabel(item) {
+    var name = item.name || item.id || '';
+    if (typeof item.sizeBytes === 'number' && item.sizeBytes > 0) {
+        return name + ' +' + irBytesK(item.sizeBytes).toFixed(1) + 'k';
+    }
+    return name;
+}
+
+/// 重建基础挂载下拉选项——方案池在前（带大小），「（未设——用猫自身前文）」置底；
+/// 当前值不在池中并入并标「不在方案池」
 function irRenderProfileOptions(sel, items) {
     if (!sel) { return; }
     var cur = sel.value;
     sel.textContent = '';
-    var noneOpt = document.createElement('option');
-    noneOpt.value = '';
-    noneOpt.textContent = '（未设——用猫自身前文）';
-    if (cur === '') { noneOpt.selected = true; }
-    sel.appendChild(noneOpt);
     var matched = (cur === '');
     for (var i = 0; i < items.length; i++) {
         var opt = document.createElement('option');
         opt.value = items[i].id;
-        opt.textContent = items[i].name || items[i].id;
+        opt.textContent = irProfileOptionLabel(items[i]);
         if (items[i].id === cur) { opt.selected = true; matched = true; }
         sel.appendChild(opt);
     }
-    if (!matched) {
+    if (!matched && cur !== '') {
         var extra = document.createElement('option');
         extra.value = cur;
         extra.textContent = cur + '（不在方案池）';
         extra.selected = true;
         sel.appendChild(extra);
     }
+    var noneOpt = document.createElement('option');
+    noneOpt.value = '';
+    noneOpt.textContent = '（未设——用猫自身前文）';
+    if (cur === '') { noneOpt.selected = true; }
+    sel.appendChild(noneOpt);
 }
 
 /// 填充基础挂载下拉（第一次拉池；失败保持当前单项可读，不静默清空）
@@ -534,15 +549,20 @@ function irFillBaseMountSelect(sel) {
         });
 }
 
-/// 项目挂载范围下拉——四档：none / project / l2job / full（空 = 完整缺省）
-function irProjectMountPickerHtml(cur) {
+/// 项目挂载范围下拉——四档：none / project / l2job / full（空 = 完整缺省）。
+/// 已挂项目（mount 非空）时每档选项文字直接带该档语料大小（+X.Xk）；未挂项目只显示档名文字。
+function irProjectMountPickerHtml(cur, mount, files) {
     var value = (typeof cur === 'string' && cur.length > 0) ? cur : 'full';
     var values = ['none', 'project', 'l2job', 'full'];
     var out = '<select class="ir-pack-sel" data-ir-projmount="1"'
         + ' title="项目挂载（运行模式内 · 模式级）——点击切换项目档案 / Job 三件的挂载范围；切换后新会话生效">';
     for (var i = 0; i < values.length; i++) {
+        var label = irProjectMountLabel(values[i]);
+        if (mount && values[i] !== 'none') {
+            label += ' ' + irProjectSizeLabel(irProjectExtraK(mount, files, values[i]));
+        }
         out += '<option value="' + values[i] + '"' + (values[i] === value ? ' selected' : '') + '>'
-            + mdEscapeHtml(irProjectMountLabel(values[i])) + '</option>';
+            + mdEscapeHtml(label) + '</option>';
     }
     return out + '</select>';
 }
@@ -606,25 +626,18 @@ function irBindBaseMount(bubble) {
     });
 }
 
-/// 绑定项目挂载下拉（运行模式内 · 模式级）——change → llm-modes/edit {projectMount}；挂载中按新档重算大小
-function irBindProjectMount(bubble, d) {
+/// 绑定项目挂载下拉（运行模式内 · 模式级）——change → llm-modes/edit {projectMount}
+function irBindProjectMount(bubble) {
     var sel = bubble.querySelector('[data-ir-projmount]');
     if (!sel) { return; }
-    var files = (d && d.files) || [];
-    var mount = irMount(irRows(files), d);
     sel.addEventListener('change', function () {
         var val = sel.value;
         var hint = (sel.parentNode && sel.parentNode.querySelector)
             ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
-        var sizeEl = (sel.parentNode && sel.parentNode.querySelector)
-            ? sel.parentNode.querySelector('[data-ir-projmount-size]') : null;
         irModeEditSubmit({ projectMount: val }).then(function (res) {
             if (!res || !res.ok) {
                 if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
                 return;
-            }
-            if (sizeEl) {
-                sizeEl.textContent = mount ? irProjectSizeLabel(irProjectExtraK(mount, files, val)) : '';
             }
             if (hint) { hint.textContent = '已设为 ' + irProjectMountLabel(val) + ' —— 新会话生效'; }
         }).catch(function (e) {
@@ -651,7 +664,7 @@ function irLevelShortLabel(level) {
 
 /// 注入报告块（2026-12-27 重排）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
 /// 全部视图与只看回复视图（core）同一结构——core 只隐藏文件明细（.ir-cols）与工具组（.ir-tools）。
-/// 运行模式内：运行模式标签 / 基础挂载（下拉）/ 项目挂载（下拉 · 挂载中显大小）/ L3挂载（档位按钮，未挂载时纯文本）/ 工具包（下拉）。
+/// 运行模式内：运行模式标签 / 基础挂载（下拉 · 选项带方案大小）/ 项目挂载（下拉 · 已挂项目时选项带档位大小）/ L3挂载（档位按钮，未挂载时纯文本）/ 工具包（下拉）。
 /// 运行模式外：挂载项目按钮 + 自动识别 + 已挂载提示。
 function injectReportHtml(p) {
     var d = p || {};
@@ -670,8 +683,6 @@ function injectReportHtml(p) {
     tokK = Math.round(tokK / 1000);
     // 档位额外语料 k 值——专家=L3 除 readme；精通=L3 除 readme + skill package 本目录除 _index（3.07 KB/k token）
     var extraK = irExtraK(mount, files, level);
-    // 项目挂载额外语料 k 值——挂载中按档统计（未挂载 null 不显示大小）
-    var projK = irProjectExtraK(mount, files, d.projectMount);
     var hasToolPack = (typeof d.toolPack === 'string');
 
     var html = '<div class="inject-report">'
@@ -685,20 +696,18 @@ function injectReportHtml(p) {
         + '<div class="ir-zone-head"><span class="ir-zone-title">运行模式内</span>'
         + '<span class="ir-zone-sub">模式级选项（改的是当前生效运行模式）</span></div>'
         + '<div class="ir-zone-body">'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
+        + '<span class="ir-mode-item ir-mi-mode"><span class="ir-mode-key">运行模式</span><span class="ir-mode-val">'
         + mdEscapeHtml(d.modeLabel || '—') + '</span></span>'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">基础挂载</span>'
+        + '<span class="ir-mode-item ir-mi-base"><span class="ir-mode-key">基础挂载</span>'
         + irBaseMountPickerHtml(d.baseMountId, d.baseMountName)
         + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">项目挂载</span>'
-        + irProjectMountPickerHtml(d.projectMount)
-        + '<span class="ir-pack-hint" data-ir-projmount-size="1">'
-        + mdEscapeHtml(mount ? irProjectSizeLabel(projK) : '') + '</span>'
+        + '<span class="ir-mode-item ir-mi-proj"><span class="ir-mode-key">项目挂载</span>'
+        + irProjectMountPickerHtml(d.projectMount, mount, files)
         + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
-        + '<span class="ir-mode-item"><span class="ir-mode-key">L3挂载</span><span class="ir-mode-level-holder">'
+        + '<span class="ir-mode-item ir-mi-level"><span class="ir-mode-key">L3挂载</span><span class="ir-mode-level-holder">'
         + (mount ? irExpertBtnHtml(level, extraK) : '<span class="ir-mode-val">' + mdEscapeHtml(irLevelShortLabel(level)) + '</span>')
         + '</span></span>'
-        + '<span class="ir-mode-item ir-toolpack-line"><span class="ir-mode-key">工具包</span>'
+        + '<span class="ir-mode-item ir-mi-pack ir-toolpack-line"><span class="ir-mode-key">工具包</span>'
         + (hasToolPack ? irPackPickerHtml(d.toolPack) : '<span class="ir-mode-val">—</span>')
         + '</span>'
         + '</div></div>';
@@ -922,7 +931,7 @@ function buildInjectReportBlock(payload) {
     // 模式级下拉（运行模式内）——工具包 / 基础挂载 / 项目挂载
     irBindPack(bubble);
     irBindBaseMount(bubble);
-    irBindProjectMount(bubble, d);
+    irBindProjectMount(bubble);
     // 挂载预填——会话首开 / 新会话重建 / 重连重放同路（同会话已填过则不重复回填）
     if (typeof mountPrefillApply === 'function') {
         mountPrefillApply(mount);
