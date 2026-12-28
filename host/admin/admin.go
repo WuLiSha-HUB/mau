@@ -328,6 +328,24 @@ func (d *Deps) catCfgPath(catKey string) string {
 	return filepath.Join(d.DataRoot, "sessions", catKey, "cat.cfg")
 }
 
+// ReapplyCatCfg 重读 cat.cfg 并走 Apply 回调——「生效运行模式改变」后的重算入口
+// （端点角色 主要⇄备用 / 会话级运行模式选定 · 清除）。
+//
+// 为什么不能省：Apply 链里含授权面重算（applySessionAuth）与工具包执行面刷新——生效运行模式的
+// toolPack 一变，authorizer 必须跟着变；不重算 → 停留在上一模式（如 codex-app 包）的名单 → 全拒。
+// 返回 false = 配置读不到 / 回调未接（调用方不当作成功）。
+func (d *Deps) ReapplyCatCfg(catKey string) bool {
+	if d == nil || d.Apply == nil || !config.IsSafeCatKey(catKey) {
+		return false
+	}
+	cfg, err := config.LoadCatCfg(d.catCfgPath(catKey))
+	if err != nil || cfg == nil {
+		return false
+	}
+	d.Apply(catKey, cfg)
+	return true
+}
+
 // catDefaultPath 新猫默认模板路径。
 func (d *Deps) catDefaultPath() string {
 	return filepath.Join(d.DataRoot, "config", "cat-default.cfg")

@@ -451,15 +451,17 @@ func activeModePtr(sess *session.Session, modeStore *config.LlmModeStore) *confi
 
 func (r *commandRouter) rebuildSpecsFor(catID string, sess *session.Session, cfg *config.CatCfg) []session.ToolSpec {
 	active := activeModePtr(sess, r.ModeStore)
-	// 工具包优先：生效工具包（模式级 → 本猫 cat.cfg.toolPack）指厂商包 → 声明面直接取包内 tools（不含 system）
-	if specs, _, pack := packToolSpecsFor(cfg, active); pack != nil {
-		return specs
-	}
 	registry := r.Registry
 	if current := toolpool.CurrentRegistry(); current != nil && len(current.GetAllNames()) > 0 {
 		registry = current
 	}
+	// 授权面每次重建都按生效模式重算（含工具包模式——包内名）——不得在包分支提前 return 跳过：
+	// 生效运行模式（toolPack）一变，authorizer 必须跟着变（否则停留在旧名单 → 整会话 TOOL_FORBIDDEN）
 	authorized := applySessionAuth(registry, sess, catID, cfg, active)
+	// 工具包优先：生效工具包（模式级 → 本猫 cat.cfg.toolPack）指厂商包 → 声明面直接取包内 tools（不含 system）
+	if specs, _, pack := packToolSpecsFor(cfg, active); pack != nil {
+		return specs
+	}
 	defs := registry.FilterToolSpecsExplicit(authorized, toolpool.IsDefaultCatKey(catID), cfg.ToolsEmpty)
 	specs := make([]session.ToolSpec, 0, len(defs))
 	for _, def := range defs {

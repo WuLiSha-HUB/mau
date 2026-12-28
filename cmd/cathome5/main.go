@@ -669,25 +669,15 @@ func main() {
 		})
 		server.BindAPIRoleToggle(func() string {
 			// 角色状态只有一份（Session 与 Client 共享 EndpointRole）——切换即全链生效
-			role := wiring.Session.ToggleAPIRole()
-			// 切角色 = 回到「默认 ⇄ 备用」跟随态——清本猫独立设置（已是未调整时空操作）
-			adminDeps.SetCatRunModeAdjust(wiring.CatID, "", "", "")
-			// 空会话自动新会话——切备用 / 主要后注入面立即按新生效模式重建
-			adminDeps.AutoNewSessionIfEmpty(wiring.CatID, wiring.Session)
-			return `{"ok":true,"role":` + session.JSONString(role) + `}`
+			return toggleAPIRoleFor(adminDeps, wiring.CatID, wiring.Session)
 		})
 		server.BindAPIMode(func(modeID string) string {
 			// 会话级运行模式选定（空 = 清除选定，跟随默认 / 备用角色）
-			value := wiring.Session.SetRunModeOverride(modeID)
-			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
+			return setRunModeOverrideFor(adminDeps, wiring.CatID, wiring.Session, modeID)
 		})
 		server.BindAPIModeCat(func(modeID, model, thinking string) string {
 			// 本猫运行模式调整 / 独立选定（落 cat.cfg，新会话保持）——生效即清会话级临时选定
-			reply := adminDeps.SetCatRunModeAdjust(wiring.CatID, modeID, model, thinking)
-			if catRunModeReplyOK(reply) {
-				wiring.Session.SetRunModeOverride("")
-			}
-			return reply
+			return setCatRunModeAdjustFor(adminDeps, wiring.CatID, wiring.Session, modeID, model, thinking)
 		})
 		server.BindAPIModels(func() string {
 			return admin.BuildAPIModelsJSON(wiring.LLMStore, wiring.CatCfg.APIConfigID, wiring.Session.APIRoleBackup(), wiring.Session.ModelOverride())

@@ -192,27 +192,15 @@ func startCatHost(inst *catInstance, deps *hostInstanceDeps, port int) (*hostIns
 			return admin.BuildAPIRoleJSON(sess, modeStore, llmStore)
 		})
 		srv.BindAPIRoleToggle(func() string {
-			role := sess.ToggleAPIRole()
-			// 切角色 = 回到「默认 ⇄ 备用」跟随态——清本猫独立设置（已是未调整时空操作）
-			if deps.Admin != nil {
-				deps.Admin.SetCatRunModeAdjust(inst.id, "", "", "")
-				// 空会话自动新会话——切备用 / 主要后注入面立即按新生效模式重建
-				deps.Admin.AutoNewSessionIfEmpty(inst.id, sess)
-			}
-			return `{"ok":true,"role":` + session.JSONString(role) + `}`
+			return toggleAPIRoleFor(deps.Admin, inst.id, sess)
 		})
 		srv.BindAPIMode(func(modeID string) string {
-			value := sess.SetRunModeOverride(modeID)
-			return `{"ok":true,"modeId":` + session.JSONString(value) + `}`
+			return setRunModeOverrideFor(deps.Admin, inst.id, sess, modeID)
 		})
 		if deps.Admin != nil {
 			srv.BindAPIModeCat(func(modeID, model, thinking string) string {
 				// 本猫运行模式调整 / 独立选定（落 cat.cfg，新会话保持）——生效即清会话级临时选定
-				reply := deps.Admin.SetCatRunModeAdjust(inst.id, modeID, model, thinking)
-				if catRunModeReplyOK(reply) {
-					sess.SetRunModeOverride("")
-				}
-				return reply
+				return setCatRunModeAdjustFor(deps.Admin, inst.id, sess, modeID, model, thinking)
 			})
 		}
 		if wiring != nil && wiring.LLMStore != nil {

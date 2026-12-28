@@ -562,6 +562,9 @@ func (s *Session) isToolAllowed(name string) bool {
 	return s.ToolAllowed(name)
 }
 
+// ToolAuthorized 授权面判定只读投影——装配层诊断 / 测试用（isToolAllowed 的同源入口，不另造判据）。
+func (s *Session) ToolAuthorized(name string) bool { return s.isToolAllowed(name) }
+
 // builtinTool 内置工具判定。
 func (s *Session) builtinTool(name string) bool {
 	r := s.roundState()
