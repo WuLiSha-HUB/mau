@@ -416,7 +416,9 @@ function irBindPackSelect(bubble, sel) {
 }
 
 /// 模式级字段提交——取当前生效运行模式（/api/v1/api-role）→ patch 覆盖字段 → 整行送 /api/v1/llm-modes/edit
-/// patch 例：{ toolPack: 'mau' } / { baseMountId: 'mau-default' } / { projectMount: 'full' }
+/// 成功后把本猫转「本猫用此方案」：POST /api/v1/api-mode/cat {modeId}（本猫独立选定该模式）→
+/// 右上角运行模式框切换为独立态（apiRoleRefresh）。
+/// patch 例：{ toolPack: 'mau' } / { baseMountId: 'mau-default' } / { projectMount: 'full' } / { mountLevel: 2 }
 function irModeEditSubmit(patch) {
     return fetch('/api/v1/api-role')
         .then(function (r) { return r.json(); })
@@ -453,7 +455,21 @@ function irModeEditSubmit(patch) {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
-            }).then(function (r) { return r.json(); });
+            }).then(function (r) { return r.json(); }).then(function (res) {
+                if (!res || !res.ok) { return res; }
+                // 运行模式内的改动一律适用于「本猫用此方案」——本猫独立选定该模式（右上角运行模式框转独立）
+                return fetch('/api/v1/api-mode/cat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ modeId: d.modeId, model: '', thinking: '' })
+                }).then(function (r2) { return r2.json(); }).then(function (r2res) {
+                    if (typeof apiRoleRefresh === 'function') { apiRoleRefresh(); }
+                    if (r2res && r2res.ok === false) {
+                        return { ok: true, warn: '本猫用此方案切换失败：' + (r2res.error || '未知') };
+                    }
+                    return res;
+                });
+            });
         });
 }
 

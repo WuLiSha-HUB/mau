@@ -1628,6 +1628,13 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(body.projectMount).toBe('full');
         expect(body.toolPack).toBe('mau');
         expect(body.mountLevel).toBe(2);
+        // 改动适用于本猫用此方案——本猫独立选定当前模式（右上角运行模式框转独立）
+        const catCall = calls.filter((c) => c.url.indexOf('/api/v1/api-mode/cat') >= 0);
+        expect(catCall.length).toBe(1);
+        const catBody = JSON.parse(catCall[0].opt.body);
+        expect(catBody.modeId).toBe('m1');
+        expect(catBody.model).toBe('');
+        expect(catBody.thinking).toBe('');
         expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
     });
 
