@@ -1,16 +1,15 @@
 // ═══════════════════════════════════════════
-// tests/unit/chat-mount-level.test.mjs —— 项目挂载档位切换（普通 1 / 专家 2 / 精通 3）
+// tests/unit/chat-mount-level.test.mjs —— L3挂载档位下拉（无 0 / 普通 1 / 专家 2 / 精通 3）
 //
-// 覆盖（2026-11-18 Rushiera 定）：
-//   ① 三档文案：普通 / 专家（含 token 估值）/ 精通；精通带 master 高亮类
-//   ② payload.mountLevel 优先；缺 mountLevel 时回落 mountExpert（兼容旧注入报告）
-//   ③ 未挂载 → 不渲染档位按钮
-//   ④ 挂载中点一下 → 进下一档（普通→专家→精通→普通），POST body 带 level 数字
-//   ⑤ 从未挂载选项目 → 挂载成功后档位按钮补进操作条，默认专家(2)
-//   ⑥ 切档后 data-level 属性同步
+// 2026-12-28 改「项目挂载」同款下拉（原档位按钮循环退役）：
+//   ① 四档选项：无：不携带 / 普通：仅readme / 专家：L3主目录 / 精通：L3全目录+skill
+//   ② 已挂项目时档位选项带对应大小（+X.Xk，irExtraK 口径）；未挂项目只显示档名文字
+//   ③ payload.mountLevel 优先；缺 mountLevel 时回落 mountExpert（兼容旧注入报告）
+//   ④ change → GET /api/v1/api-role + POST /api/v1/llm-modes/edit 整行（mountLevel 覆盖）
+//   ⑤ 未挂载选项目挂载的请求不带 level（不改写模式档位）
 //
 // 边界：清单重算（L3 递归 / skill package 展开）在宿主侧 buildInjectListWithMount；
-//       本文件只验前端按钮态与请求载荷。
+//       本文件只验前端下拉态与请求载荷。
 // ═══════════════════════════════════════════
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -44,8 +43,32 @@ function renderMount(mount, level, expert, extraBytes) {
     return row;
 }
 
-function levelBtn(row) {
-    return row.querySelector('[data-ir-expert]');
+function levelSel(row) {
+    return row.querySelector('select[data-ir-level]');
+}
+
+function optTexts(sel) {
+    return Array.from(sel.options).map((o) => o.textContent);
+}
+
+/// 模式级编辑 fetch mock——GET api-role 回生效模式（m1）+ POST llm-modes/edit 回 ok
+function mockModeEdit(calls) {
+    const m = {
+        modeId: 'm1', endpointName: 'E', model: 'M', thinking: 'high',
+        mountLevel: 2, baseMountId: 'mau-default', projectMount: 'full', toolPack: 'mau'
+    };
+    globalThis.fetch = async (url, opt) => {
+        calls.push({ url: String(url), opt: opt });
+        if (String(url).indexOf('/api/v1/api-role') >= 0) {
+            return { json: async () => ({
+                ok: true, active: true, modeId: m.modeId,
+                endpointName: m.endpointName, model: m.model, thinking: m.thinking,
+                mountLevel: m.mountLevel, baseMountId: m.baseMountId,
+                projectMount: m.projectMount, toolPack: m.toolPack, modes: [m]
+            }) };
+        }
+        return { json: async () => ({ ok: true }) };
+    };
 }
 
 beforeEach(() => {
@@ -63,29 +86,31 @@ afterEach(() => {
     window.mountPageFresh = false;
 });
 
-describe('档位按钮——渲染态', () => {
-    it('level=1 普通——文案与 data-level', () => {
-        const btn = levelBtn(renderMount('Mau', 1, null));
-        expect(btn).not.toBeNull();
-        expect(btn.textContent).toBe('📄 普通：仅 readme');
-        expect(btn.getAttribute('data-level')).toBe('1');
-        expect(btn.classList.contains('on')).toBe(false);
-        expect(btn.classList.contains('master')).toBe(false);
+describe('L3挂载档位下拉——渲染态', () => {
+    it('四档选项齐——未挂项目只显示档名文字（不带大小），当前值选中', () => {
+        const sel = levelSel(renderMount('', null, null));
+        expect(sel).not.toBeNull();
+        expect(sel.value).toBe('2');
+        expect(optTexts(sel)).toEqual(['无：不携带', '普通：仅readme', '专家：L3主目录', '精通：L3全目录+skill']);
     });
 
-    it('level=2 专家——带 token 估值', () => {
-        const btn = levelBtn(renderMount('Mau', 2, null, 6288));
-        expect(btn.textContent).toBe('🧠 专家 +2.0k');
-        expect(btn.getAttribute('data-level')).toBe('2');
-        expect(btn.classList.contains('on')).toBe(true);
+    it('level=1 普通——选中 1', () => {
+        const sel = levelSel(renderMount('', 1, null));
+        expect(sel.value).toBe('1');
     });
 
-    it('level=3 精通——k 值文案 + master 高亮（缺额外件显示 +0k）', () => {
-        const btn = levelBtn(renderMount('Mau', 3, null));
-        expect(btn.textContent).toBe('🎓 精通 +0k(缺位)');
-        expect(btn.getAttribute('data-level')).toBe('3');
-        expect(btn.classList.contains('on')).toBe(true);
-        expect(btn.classList.contains('master')).toBe(true);
+    it('已挂项目 level=2 专家——专家 / 精通选项带 token 估值（+2.0k）', () => {
+        const sel = levelSel(renderMount('Mau', 2, null, 6288));
+        expect(sel.value).toBe('2');
+        const txt = optTexts(sel);
+        expect(txt[2]).toBe('专家：L3主目录 +2.0k');
+        expect(txt[3]).toBe('精通：L3全目录+skill +2.0k');
+    });
+
+    it('已挂项目 level=3 精通——缺额外件显示 +0k', () => {
+        const sel = levelSel(renderMount('Mau', 3, null));
+        expect(sel.value).toBe('3');
+        expect(sel.options[3].textContent).toBe('精通：L3全目录+skill +0k');
     });
 
     it('精通档 k 值含 skill package 本目录件（除 _index）+ L3 件', () => {
@@ -102,70 +127,66 @@ describe('档位按钮——渲染态', () => {
         };
         const row = window.buildInjectReportBlock(p);
         document.getElementById('chatMsgs').appendChild(row);
-        const btn = levelBtn(row);
+        const sel = levelSel(row);
         // L3 A-域 1k + skill ACS 1k = 2k；_index 与子目录 sub/X 不计
-        expect(btn.textContent).toBe('🎓 精通 +2.0k');
+        expect(sel.options[3].textContent).toBe('精通：L3全目录+skill +2.0k');
     });
 
     it('缺 mountLevel 回落 mountExpert=true→专家 / false→普通', () => {
-        const expert = levelBtn(renderMount('Mau', null, true));
-        expect(expert.getAttribute('data-level')).toBe('2');
-        const normal = levelBtn(renderMount('Mau', null, false));
-        expect(normal.getAttribute('data-level')).toBe('1');
+        expect(levelSel(renderMount('Mau', null, true)).value).toBe('2');
+        expect(levelSel(renderMount('Mau', null, false)).value).toBe('1');
         // 两者都没有 → 缺省专家
-        const def = levelBtn(renderMount('Mau', null, null));
-        expect(def.getAttribute('data-level')).toBe('2');
+        expect(levelSel(renderMount('Mau', null, null)).value).toBe('2');
     });
 
-    it('未挂载——不渲染档位按钮', () => {
-        expect(levelBtn(renderMount('', null, null))).toBeNull();
+    it('未挂载——下拉仍渲染（同项目挂载下拉样子）', () => {
+        const row = renderMount('', null, null);
+        expect(levelSel(row)).not.toBeNull();
+        expect(levelSel(row).value).toBe('2');
     });
 });
 
-describe('档位按钮——点击循环落盘', () => {
-    async function clickAndInspect(startLevel) {
-        const row = renderMount('Mau', startLevel, null);
-        // fetch 捕获在渲染之后设——渲染时会拉一次前文方案池（/api/v1/inject-profiles），不计入点击断言
+describe('L3挂载档位下拉——change 走模式级编辑', () => {
+    async function changeAndInspect(fromLevel, toLevel) {
+        const row = renderMount('Mau', fromLevel, null);
         const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            return { json: async () => ({ ok: true, msg: '已生效' }) };
-        };
-        const btn = levelBtn(row);
-        btn.onclick();
+        mockModeEdit(calls);
+        const sel = levelSel(row);
+        sel.value = String(toLevel);
+        sel.dispatchEvent(new window.Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 0));
-        expect(calls.length).toBe(1);
-        expect(String(calls[0].url)).toContain('/api/v1/inject/project');
-        const body = JSON.parse(calls[0].opt.body);
-        expect(body.cat).toBe('majordomo');
-        expect(body.project).toBe('Mau');
-        return { btn, body };
+        const edit = calls.filter((c) => c.url.indexOf('/api/v1/llm-modes/edit') >= 0);
+        expect(edit.length).toBe(1);
+        const body = JSON.parse(edit[0].opt.body);
+        return { sel, body };
     }
 
-    it('普通 1 → 专家 2', async () => {
-        const { btn, body } = await clickAndInspect(1);
-        expect(body.level).toBe(2);
-        expect(body.expert).toBeUndefined();
-        expect(btn.getAttribute('data-level')).toBe('2');
+    it('普通 1 → 专家 2（整行带平字段，mountLevel 覆盖）', async () => {
+        const { sel, body } = await changeAndInspect(1, 2);
+        expect(body.modeId).toBe('m1');
+        expect(body.mountLevel).toBe(2);
+        expect(body.endpointName).toBe('E');
+        expect(body.model).toBe('M');
+        expect(body.thinking).toBe('high');
+        expect(body.projectMount).toBe('full');
+        expect(body.baseMountId).toBe('mau-default');
+        expect(body.toolPack).toBe('mau');
+        expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
     });
 
-    it('专家 2 → 精通 3（master 高亮）', async () => {
-        const { btn, body } = await clickAndInspect(2);
-        expect(body.level).toBe(3);
-        expect(btn.getAttribute('data-level')).toBe('3');
-        expect(btn.classList.contains('master')).toBe(true);
+    it('专家 2 → 精通 3', async () => {
+        const { body } = await changeAndInspect(2, 3);
+        expect(body.mountLevel).toBe(3);
     });
 
-    it('精通 3 → 普通 1（循环回卷）', async () => {
-        const { btn, body } = await clickAndInspect(3);
-        expect(body.level).toBe(1);
-        expect(btn.getAttribute('data-level')).toBe('1');
-        expect(btn.textContent).toBe('📄 普通：仅 readme');
+    it('精通 3 → 无 0', async () => {
+        const { body } = await changeAndInspect(3, 0);
+        expect(body.mountLevel).toBe(0);
     });
 });
 
-describe('档位按钮——未挂载起手', () => {
-    it('选项目挂载成功后——档位按钮补进操作条，默认专家(2)；挂载请求不带 level（不改写模式档位）', async () => {
+describe('未挂载起手——选项目挂载不带 level', () => {
+    it('选项目挂载成功后——档位下拉仍在；挂载请求不带 level（不改写模式档位）', async () => {
         const calls = [];
         globalThis.fetch = async (url, opt) => {
             calls.push({ url: String(url), opt: opt });
@@ -176,45 +197,15 @@ describe('档位按钮——未挂载起手', () => {
             };
         };
         const row = renderMount('', null, null);
-        expect(levelBtn(row)).toBeNull();
+        expect(levelSel(row)).not.toBeNull();
         row.querySelector('[data-ir-mount]').onclick();
         await new Promise((r) => setTimeout(r, 0));
         row.querySelector('.ir-pick').onclick();
         await new Promise((r) => setTimeout(r, 0));
-        const btn = levelBtn(row);
-        expect(btn).not.toBeNull();
-        expect(btn.getAttribute('data-level')).toBe('2');
         const mountCall = calls.find((c) => String(c.url).endsWith('/api/v1/inject/project'));
         expect(mountCall).toBeTruthy();
         const body = JSON.parse(mountCall.opt.body);
         expect(body.project).toBe('Mau');
         expect(body.level).toBeUndefined();
-    });
-});
-
-describe('挂载回执 level——按宿主实际档位落（不拿旧报告 levelNow）', () => {
-    it('旧报告 普通(1) → 选择项目挂载 → 宿主回 level:2 → 补出的档位按钮画专家', async () => {
-        const calls = [];
-        globalThis.fetch = async (url, opt) => {
-            calls.push({ url: String(url), opt: opt });
-            if (String(url).indexOf('/projects') >= 0) {
-                return { json: async () => ({ ok: true, projects: [{ name: 'Mau', lastWrite: Date.now() }] }) };
-            }
-            return {
-                json: async () => ({
-                    ok: true, msg: '已挂载 Mau——会话重建中 · 专家 +11.3k', rebuilt: true, level: 2
-                })
-            };
-        };
-        // 未挂载 + 旧注入报告档位 1（模式已在别处改成专家、旧报告还没刷新）
-        const row = renderMount('', 1, null);
-        row.querySelector('[data-ir-mount]').onclick();
-        await new Promise((r) => setTimeout(r, 0));
-        row.querySelector('.ir-pick').onclick();
-        await new Promise((r) => setTimeout(r, 0));
-        const btn = levelBtn(row);
-        expect(btn).not.toBeNull();
-        expect(btn.getAttribute('data-level')).toBe('2');
-        expect(btn.classList.contains('on')).toBe(true);
     });
 });

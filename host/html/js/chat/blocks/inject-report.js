@@ -184,11 +184,7 @@ function irToolLineHtml(g) {
     return line + '</div>';
 }
 
-/// 项目挂载档位按钮——三档循环：普通(1)→专家(2)→精通(3)→普通；点一下进下一档。
-/// 普通 = L3 仅 readme；专家 = L3 整目录（extraK 为额外语料 token 估值）；
-/// 精通 = 专家 + skill package 整目录 + L3/<项目> 递归全部文件。
-/// 缺 mountLevel 的旧注入报告按 mountExpert 回落（true→专家 / false→普通）。
-/// data-ir-expert 保留作稳定选择器（兼容既有引用），data-level 承载当前档位数字。
+/// 挂载档位读数——优先 mountLevel（0/1/2/3），缺键回落 mountExpert（旧注入报告兼容：true→专家 2 / false→普通 1）。
 function irLevelFromPayload(d) {
     if (d && typeof d.mountLevel === 'number' && d.mountLevel >= 0 && d.mountLevel <= 3) {
         return d.mountLevel;
@@ -219,25 +215,26 @@ function irExtraK(mount, files, level) {
     return acc > 0 ? Math.round(acc / 1024 / 3.07 * 10) / 10 : 0;
 }
 
-function irLevelLabel(level, extraK) {
-    var k = (typeof extraK === 'number') ? extraK : null;
-    if (level === 0) { return '🚫 无：不携带'; }
-    if (level === 1) { return '📄 普通：仅 readme'; }
-    if (level === 3) {
-        if (k === null) { return '🎓 精通 +…k'; }
-        return k > 0 ? ('🎓 精通 +' + k.toFixed(1) + 'k') : '🎓 精通 +0k(缺位)';
+/// L3挂载档位下拉（2026-12-28 改「项目挂载」同款下拉）——四档：0 无 / 1 普通 / 2 专家 / 3 精通。
+/// 已挂项目（mount 非空）时档位选项带该档额外语料大小（同 irExtraK 口径）；未挂项目只显示档名文字。
+function irLevelPickerHtml(level, mount, files) {
+    var cur = (typeof level === 'number' && level >= 0 && level <= 3) ? level : 2;
+    var values = [0, 1, 2, 3];
+    var out = '<select class="ir-pack-sel" data-ir-level="1"'
+        + ' title="L3挂载（运行模式内 · 模式级）——点击切换档位（无 / 普通 / 专家 / 精通）：无=不携带 L3；普通=L3 仅 readme；专家=L3 主目录；精通=专家 + skill package 整目录（放开仅 _index）+ L3 递归全部文件；切换后新会话生效">';
+    for (var i = 0; i < values.length; i++) {
+        var lv = values[i];
+        var label = irLevelShortLabel(lv);
+        if (mount && lv >= 2) {
+            label += ' ' + irProjectSizeLabel(irExtraK(mount, files, lv));
+        }
+        out += '<option value="' + lv + '"' + (lv === cur ? ' selected' : '') + '>'
+            + mdEscapeHtml(label) + '</option>';
     }
-    if (k === null) { return '🧠 专家 +…k'; }
-    return k > 0 ? ('🧠 专家 +' + k.toFixed(1) + 'k') : '🧠 专家 +0k(缺位)';
+    return out + '</select>';
 }
 
-function irExpertBtnHtml(level, extraK) {
-    var on = level >= 2;
-    var cls = 'ir-btn ir-expert' + (on ? ' on' : '') + (level === 3 ? ' master' : '');
-    return '<button class="' + cls + '" data-ir-expert="1" data-level="' + level + '"'
-        + ' title="点击切换档位（无→普通→专家→精通→无）：无=不携带 L3；普通=L3 仅 readme；专家=L3 主目录；精通=专家 + skill package 整目录（放开仅 _index）+ L3/&lt;项目&gt; 递归全部文件">'
-        + irLevelLabel(level, extraK) + '</button>';
-}
+// (irExpertBtnHtml 已退役——L3挂载改下拉 irLevelPickerHtml，2026-12-28)
 
 // ── 自动识别开关（2026-11-09）──────────────────────────────
 // 语义：开 = 消息里出现「上工/开工 X」自动挂载（兼容器解析，含别名）+ 空闲自动取消；
@@ -646,6 +643,26 @@ function irBindProjectMount(bubble) {
     });
 }
 
+/// 绑定 L3挂载档位下拉（运行模式内 · 模式级）——change → llm-modes/edit {mountLevel}
+function irBindLevelSelect(bubble) {
+    var sel = bubble.querySelector('[data-ir-level]');
+    if (!sel) { return; }
+    sel.addEventListener('change', function () {
+        var lv = parseInt(sel.value, 10) || 0;
+        var hint = (sel.parentNode && sel.parentNode.querySelector)
+            ? sel.parentNode.querySelector('[data-ir-mode-hint]') : null;
+        irModeEditSubmit({ mountLevel: lv }).then(function (res) {
+            if (!res || !res.ok) {
+                if (hint) { hint.textContent = '切换失败：' + ((res && (res.error || res.reason)) || '未知错误'); }
+                return;
+            }
+            if (hint) { hint.textContent = '已设为 ' + irLevelShortLabel(lv) + ' —— 新会话生效'; }
+        }).catch(function (e) {
+            if (hint) { hint.textContent = '切换失败：' + e; }
+        });
+    });
+}
+
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
 function irProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
@@ -654,7 +671,7 @@ function irProjectMountLabel(value) {
     return '完整：档案+Job';
 }
 
-/// L3挂载档位短文案（未挂载项目时纯文本显示——不渲染档位按钮）
+/// L3挂载档位短文案（下拉选项文字；未挂载项目时只显示此文字不带大小）
 function irLevelShortLabel(level) {
     if (level === 0) { return '无：不携带'; }
     if (level === 1) { return '普通：仅readme'; }
@@ -664,7 +681,7 @@ function irLevelShortLabel(level) {
 
 /// 注入报告块（2026-12-27 重排）——两区：运行模式内（模式级选项）/ 运行模式外（猫 · 会话级选项）。
 /// 全部视图与只看回复视图（core）同一结构——core 只隐藏文件明细（.ir-cols）与工具组（.ir-tools）。
-/// 运行模式内：运行模式标签 / 基础挂载（下拉 · 选项带方案大小）/ 项目挂载（下拉 · 已挂项目时选项带档位大小）/ L3挂载（档位按钮，未挂载时纯文本）/ 工具包（下拉）。
+/// 运行模式内：运行模式标签 / 基础挂载（下拉 · 选项带方案大小）/ 项目挂载（下拉 · 已挂项目时选项带档位大小）/ L3挂载（下拉 · 已挂项目时选项带档位大小）/ 工具包（下拉）。
 /// 运行模式外：挂载项目按钮 + 自动识别 + 已挂载提示。
 function injectReportHtml(p) {
     var d = p || {};
@@ -681,8 +698,6 @@ function injectReportHtml(p) {
     var tokK = 0;
     for (var i = 0; i < rows.length; i++) { tokK = tokK + irTok(rows[i]); }
     tokK = Math.round(tokK / 1000);
-    // 档位额外语料 k 值——专家=L3 除 readme；精通=L3 除 readme + skill package 本目录除 _index（3.07 KB/k token）
-    var extraK = irExtraK(mount, files, level);
     var hasToolPack = (typeof d.toolPack === 'string');
 
     var html = '<div class="inject-report">'
@@ -704,9 +719,9 @@ function injectReportHtml(p) {
         + '<span class="ir-mode-item ir-mi-proj"><span class="ir-mode-key">项目挂载</span>'
         + irProjectMountPickerHtml(d.projectMount, mount, files)
         + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
-        + '<span class="ir-mode-item ir-mi-level"><span class="ir-mode-key">L3挂载</span><span class="ir-mode-level-holder">'
-        + (mount ? irExpertBtnHtml(level, extraK) : '<span class="ir-mode-val">' + mdEscapeHtml(irLevelShortLabel(level)) + '</span>')
-        + '</span></span>'
+        + '<span class="ir-mode-item ir-mi-level"><span class="ir-mode-key">L3挂载</span>'
+        + irLevelPickerHtml(level, mount, files)
+        + '<span class="ir-pack-hint" data-ir-mode-hint="1"></span></span>'
         + '<span class="ir-mode-item ir-mi-pack ir-toolpack-line"><span class="ir-mode-key">工具包</span>'
         + (hasToolPack ? irPackPickerHtml(d.toolPack) : '<span class="ir-mode-val">—</span>')
         + '</span>'
@@ -762,15 +777,12 @@ function irMountCancel() {
 }
 
 // 项目挂载交互——点击时才向宿主取清单（宿主侧执行 project-mtime.ps1）
-// levelNow：当前档位（1 普通 / 2 专家 / 3 精通），三档循环点击。
-function irBindMount(bubble, mountNow, levelNow) {
+function irBindMount(bubble, mountNow) {
     var btn = bubble.querySelector('[data-ir-mount]');
     if (!btn) { return; }
     var picker = bubble.querySelector('.ir-picker');
     var hint = bubble.querySelector('.ir-hint');
-    var expBtn = bubble.querySelector('[data-ir-expert]');
     var autoBtn = bubble.querySelector('[data-ir-auto]');
-    levelNow = (typeof levelNow === 'number' && levelNow >= 0 && levelNow <= 3) ? levelNow : 2;
 
     // 自动识别开关——按钮常驻操作条（未挂载也显示）；状态向宿主取，点击切换
     if (autoBtn) {
@@ -793,64 +805,25 @@ function irBindMount(bubble, mountNow, levelNow) {
             btn.classList.remove('on');
             btn.textContent = '＋ 选择项目';
         }
-        ensureExpertBtn();
     }
 
-    // 档位按钮补件——渲染时未挂载（页面上没有该按钮）→ 首次挂载后动态补进「运行模式内 · L3挂载」位
-    // （无 holder 的旧结构回落插在「取消挂载」右边）
-    function ensureExpertBtn() {
-        if (expBtn || !mountNow) { return; }
-        var wrap = document.createElement('div');
-        wrap.innerHTML = irExpertBtnHtml(levelNow);
-        expBtn = wrap.firstChild;
-        var holder = bubble.querySelector('.ir-mode-level-holder');
-        if (holder) {
-            holder.textContent = '';
-            holder.appendChild(expBtn);
-        } else {
-            btn.insertAdjacentElement('afterend', expBtn);
-        }
-        bindLevelClick();
-    }
-
-    // 档位按钮态——文案与高亮同源（切完立即跟手；重建重放时以宿主注入报告为准）
-    function paintLevel(level, extraK) {
-        levelNow = level;
-        if (!expBtn) { return; }
-        expBtn.setAttribute('data-level', String(level));
-        expBtn.classList.toggle('on', level >= 2);
-        expBtn.classList.toggle('master', level === 3);
-        expBtn.textContent = irLevelLabel(level, extraK);
-    }
-
-    function post(project, level) {
+    function post(project) {
         // 挂载语义在宿主侧：会话未开对话 → 立即重建生效；已有对话 → 只落盘，下个新会话生效（不弹确认）
-        // level 只在「显式切档」（档位按钮点击）时随包；选择项目 / 取消挂载不带——宿主按生效运行模式的
-        // L3挂载 走（2026-12-26：挂载动作不得把旧注入报告的档位写回模式档位）
-        var useLevel = levelNow;
+        // 档位（L3挂载）走运行模式内下拉（llm-modes/edit mountLevel）——挂载动作不带 level（不改写模式档位）
         var payload = { cat: catId(), project: project || '' };
-        if (typeof level === 'number') {
-            useLevel = level;
-            payload.level = level;
-        }
         btn.disabled = true;
-        if (expBtn) { expBtn.disabled = true; }
         fetch('/api/v1/inject/project', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         }).then(function (r) { return r.json(); }).then(function (res) {
             btn.disabled = false;
-            if (expBtn) { expBtn.disabled = false; }
             if (!res || !res.ok) {
                 if (hint) { hint.textContent = '挂载失败：' + ((res && res.reason) || '未知'); }
                 return;
             }
             // 落盘即认——按钮态与输入框预填跟手（重建重放时以宿主注入报告为准重绘，两者一致）
             syncState(project);
-            // 档位以宿主回执的实际档位为准（没带 level 的挂载按生效运行模式走——不能拿旧注入报告的
-            // levelNow 当结果，否则模式已改专家时挂载后仍画「普通」）
-            paintLevel((typeof res.level === 'number') ? res.level : useLevel);
             if (typeof mountPrefillApply === 'function') {
                 mountPrefillApply(project || '', true);
             }
@@ -858,7 +831,6 @@ function irBindMount(bubble, mountNow, levelNow) {
             if (hint) { hint.textContent = res.msg || '已受理——会话重建中'; }
         }).catch(function (e) {
             btn.disabled = false;
-            if (expBtn) { expBtn.disabled = false; }
             if (hint) { hint.textContent = '挂载失败：' + e; }
         });
     }
@@ -901,18 +873,6 @@ function irBindMount(bubble, mountNow, levelNow) {
             });
     };
 
-    // 档位按钮——挂载中点击 = 进下一档（普通 1 → 专家 2 → 精通 3 → 普通 1；无 0 → 普通 1）；未挂载时不渲染
-    // 猫级显式档不写 0（0 在挂载写面 = 清除显式、回落生效模式档位）
-    function bindLevelClick() {
-        if (!expBtn) { return; }
-        expBtn.onclick = function () {
-            if (!mountNow) { return; }
-            var next = (levelNow >= 1 && levelNow < 3) ? levelNow + 1 : 1;
-            post(mountNow, next);
-        };
-    }
-    bindLevelClick();
-
     // 出口登记——本块是页面上最近渲染的挂载操作条（渲染序 = 历史顺序，故最新的在最后）
     // 取消动作复用按钮同一条通道（post('')）：落盘 → 宿主移除项目 → 重建会话
     irMountActions.cancel = function () {
@@ -927,11 +887,12 @@ function buildInjectReportBlock(payload) {
     bubble.innerHTML = injectReportHtml(payload);
     var d = payload || {};
     var mount = irMount(irRows(d.files || []), d);
-    irBindMount(bubble, mount, irLevelFromPayload(d));
-    // 模式级下拉（运行模式内）——工具包 / 基础挂载 / 项目挂载
+    irBindMount(bubble, mount);
+    // 模式级下拉（运行模式内）——工具包 / 基础挂载 / 项目挂载 / L3挂载
     irBindPack(bubble);
     irBindBaseMount(bubble);
     irBindProjectMount(bubble);
+    irBindLevelSelect(bubble);
     // 挂载预填——会话首开 / 新会话重建 / 重连重放同路（同会话已填过则不重复回填）
     if (typeof mountPrefillApply === 'function') {
         mountPrefillApply(mount);

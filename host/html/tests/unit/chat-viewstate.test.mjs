@@ -328,8 +328,8 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         expect(out.textContent).toContain('运行模式外');
         expect(out.querySelector('[data-ir-mount]')).not.toBeNull();
         expect(out.querySelector('[data-ir-auto]')).not.toBeNull();
-        // 档位按钮在运行模式内区
-        expect(zone.querySelector('[data-ir-expert]')).not.toBeNull();
+        // 档位下拉在运行模式内区
+        expect(zone.querySelector('select[data-ir-level]')).not.toBeNull();
         // 工具包选择器在运行模式内区（工具组头不再重复）
         expect(zone.querySelector('select[data-ir-pack]')).not.toBeNull();
         expect(row.querySelectorAll('.ir-tools-head [data-ir-pack]').length).toBe(0);
@@ -1653,7 +1653,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(sel.parentNode.querySelector('[data-ir-mode-hint]').textContent).toContain('新会话生效');
     });
 
-    it('未挂项目——项目挂载 / L3挂载显示文字（选项不带大小、无档位按钮）', async () => {
+    it('未挂项目——项目挂载 / L3挂载下拉显示档名文字（选项不带大小）', async () => {
         const calls = [];
         mockFetch(calls);
         const row = window.buildInjectReportBlock(mkPayload({ mount: '', mountLevel: 2 }));
@@ -1664,7 +1664,11 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         expect(Array.from(sel.options).map((o) => o.textContent)).toEqual([
             '无：不带档案与Job', 'project：仅Project档案', 'L2Job：仅Job三件', '完整：档案+Job'
         ]);
-        expect(zone.querySelector('[data-ir-expert]')).toBeNull();
-        expect(zone.textContent).toContain('专家：L3主目录');
+        const lvSel = zone.querySelector('select[data-ir-level]');
+        expect(lvSel).not.toBeNull();
+        expect(lvSel.value).toBe('2');
+        expect(Array.from(lvSel.options).map((o) => o.textContent)).toEqual([
+            '无：不携带', '普通：仅readme', '专家：L3主目录', '精通：L3全目录+skill'
+        ]);
     });
 });
