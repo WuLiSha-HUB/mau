@@ -90,6 +90,11 @@ func wireCatSession(dataRoot string, workspace *config.WorkspaceConfig, toolsRes
 	reconcileViewOnLoad(views, messages)
 	sess := session.NewSession(catID, ctx, sessionStore, views)
 	sess.SetDisplayName(wiring.DisplayName)
+	// timeback 归档（A104 · data:runtime/timeback）——全局编号 + 一次回收一档；不接 = 回收不落档（WARN 归档落档失败）
+	sess.Timeback.Archive = session.NewTimebackArchive(filepath.Join(dataRoot, "runtime", "timeback"))
+	sess.Timeback.InfoSnapshot = func() string {
+		return buildInfoJSON(sess, workspace, catID, wiring.DisplayName, wiring.DBSvc)
+	}
 	// 本猫运行模式调整（cat.cfg runModeAdjust）——模型 / 思考 本猫级覆盖（新会话保持）
 	if cfg.RunModeAdjust != nil {
 		sess.SetCatRunModeAdjust(cfg.RunModeAdjust.ModeID, cfg.RunModeAdjust.Model, cfg.RunModeAdjust.Thinking)
