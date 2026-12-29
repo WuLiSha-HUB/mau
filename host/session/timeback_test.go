@@ -353,7 +353,7 @@ func TestTimebackProfile(t *testing.T) {
 		t.Fatal("code_review 不含跑测面")
 	}
 	if TimebackAllows(TimebackTextSearch, "image-inject") || TimebackAllows(TimebackBrowserVision, "image-inject") {
-		t.Fatal("识图两件只属 image_vision")
+		t.Fatal("image-inject 只属 image_vision")
 	}
 	if TimebackAllows("bogus", "text-read") {
 		t.Fatal("未知名应全拒（fail-closed）")
@@ -373,8 +373,8 @@ func TestTimebackCheckTool(t *testing.T) {
 	if got := h.tb.CheckTool("browser-open"); got != "ERR|TIMEBACK_REQUIRED|browser-open 仅在 timeback 作用域内可用（非主干信息——用完回收）——先 start 开锚" {
 		t.Fatalf("域外专属回执不符: %s", got)
 	}
-	if got := h.tb.CheckTool("image-inject"); !strings.HasPrefix(got, "ERR|TIMEBACK_REQUIRED|") {
-		t.Fatalf("image-inject 域外应拒: %s", got)
+	if got := h.tb.CheckTool("image-inject"); got != "" {
+		t.Fatalf("image-inject 已放开域外（看图=主模型自带视觉），应放行: %s", got)
 	}
 	if got := h.tb.CheckTool("browser-headful"); got != "" {
 		t.Fatalf("browser-headful 是域外工具，应放行: %s", got)

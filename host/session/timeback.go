@@ -672,10 +672,10 @@ func IsTimebackBodyLocked(name string) bool {
 }
 
 // IsTimebackScopedTool 域限定工具判定——仅作用域内可用（域外拒绝）。
+//
+// image-inject 不再域限：看图=主模型自带视觉（原图进前文直接看），域外也可用（图像常驻前文，
+// 由 session.rollback / session.new 清理）；域内调用仍受域类型白名单管辖（image_vision 域内可用）。
 func IsTimebackScopedTool(name string) bool {
-	if name == "image-inject" {
-		return true
-	}
 	// 例外——browser-headful 是主干登录工具（域外专属），与其余 browser-* 方向相反
 	if name == "browser-headful" {
 		return false

@@ -59,7 +59,7 @@ func TestBuildChatRequestBodyBudget_ShrinkInsteadOfDrop(t *testing.T) {
 		t.Fatalf("两张图都应保留，实际 %d 张", count)
 	}
 	if !strings.Contains(body, imageShrinkNoticePrefix) {
-		t.Fatalf("应有降分辨率提示（模型可见）: %s", truncateVisionText(body, 400))
+		t.Fatalf("应有降分辨率提示（模型可见）: %s", truncateUTF16(body, 400))
 	}
 }
 
@@ -79,7 +79,7 @@ func TestBuildChatRequestBodyBudget_KeepAllInSameMessage(t *testing.T) {
 		t.Fatalf("三张图都应保留，实际 %d 张", count)
 	}
 	if !strings.Contains(body, imageShrinkNoticePrefix) {
-		t.Fatalf("应有降分辨率提示: %s", truncateVisionText(body, 300))
+		t.Fatalf("应有降分辨率提示: %s", truncateUTF16(body, 300))
 	}
 }
 
@@ -110,7 +110,7 @@ func TestBuildChatRequestBodyBudget_ChannelDown(t *testing.T) {
 		t.Fatalf("降级期应全摘：omitted=%d", omitted)
 	}
 	if !strings.Contains(body, imageDropNoticePrefix) {
-		t.Fatalf("应留占位说明: %s", truncateVisionText(body, 300))
+		t.Fatalf("应留占位说明: %s", truncateUTF16(body, 300))
 	}
 }
 
@@ -157,7 +157,7 @@ func TestResolveImagePayloadForBudget(t *testing.T) {
 		t.Fatalf("应降级成功：err=%s changed=%v", errText, changed)
 	}
 	if !strings.HasPrefix(url, "data:image/jpeg;base64,") {
-		t.Fatalf("应为 JPEG data URL：%s", truncateVisionText(url, 60))
+		t.Fatalf("应为 JPEG data URL：%s", truncateUTF16(url, 60))
 	}
 	if !strings.Contains(note, "shot.png") || !strings.Contains(note, "→") {
 		t.Fatalf("说明应含文件名与尺寸变化: %s", note)
@@ -171,63 +171,5 @@ func TestResolveImagePayloadForBudget(t *testing.T) {
 	direct, errText3, _, changed3 := resolveImagePayloadForBudget("https://example.com/a.png", 0.1)
 	if errText3 != "" || changed3 || direct != "https://example.com/a.png" {
 		t.Fatalf("公网 URL 应直传：%s / %s", direct, errText3)
-	}
-}
-
-// TestShrinkVisionImage 降分辨率——大图缩到软上限内，返回 JPEG。
-func TestShrinkVisionImage(t *testing.T) {
-	dir := t.TempDir()
-	path := writeSizedPNG(t, dir, "big.png", 1000, 800)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(raw) <= visionSoftImageBytes {
-		t.Fatalf("测试图未超软上限（%d 字节）——用例失效", len(raw))
-	}
-	shrunk, mime, note := shrinkVisionImage(raw, "image/png")
-	if mime != "image/jpeg" {
-		t.Fatalf("应重编码为 JPEG: %s", mime)
-	}
-	if len(shrunk) > visionSoftImageBytes {
-		t.Fatalf("缩放后仍超软上限：%d", len(shrunk))
-	}
-	if note == "" || !strings.Contains(note, "降分辨率") {
-		t.Fatalf("说明缺失: %s", note)
-	}
-	// 小图原样返回（零回归）
-	small := writeSizedPNG(t, dir, "small.png", 64, 64)
-	smallRaw, _ := os.ReadFile(small)
-	kept, keptMIME, keptNote := shrinkVisionImage(smallRaw, "image/png")
-	if len(kept) != len(smallRaw) || keptMIME != "image/png" || keptNote != "" {
-		t.Fatalf("小图不应改动：%d/%s/%s", len(kept), keptMIME, keptNote)
-	}
-}
-
-// TestVisionCooldownBlocked 熔断——不可用期直接绕行回执；配置变更即复位。
-func TestVisionCooldownBlocked(t *testing.T) {
-	svc, logs := newTestVisionService(t, "http://127.0.0.1:1/v1", "m", "k", nil)
-	svc.markDown("ERR|API_NOT_CONFIGURED|视觉 API 未配置（用例）")
-	blocked := svc.Analyze("D:/x.png", "")
-	if !strings.HasPrefix(blocked, "ERR|VISION_UNAVAILABLE|") || !strings.Contains(blocked, "请绕行") {
-		t.Fatalf("熔断期应返回绕行回执: %s", blocked)
-	}
-	if len(*logs) == 0 || !strings.Contains((*logs)[0], "熔断") {
-		t.Fatalf("熔断应出声: %v", *logs)
-	}
-	// 配置指纹变化 → 复位放行（返回真实配置错误，而不是熔断回执）
-	svc.store.Set("vision.api_config_id", "not-a-guid")
-	afterConfigChange := svc.Analyze("D:/x.png", "")
-	if !strings.HasPrefix(afterConfigChange, "ERR|API_NOT_CONFIGURED|") {
-		t.Fatalf("配置变更后应复位放行: %s", afterConfigChange)
-	}
-	// 本地图片类错误不熔断（先把配置恢复为有效值）
-	svc.store.Set("vision.api_config_id", visionTestID)
-	svc.clearDown()
-	if got := svc.Analyze("D:/no/such.png", ""); !strings.HasPrefix(got, "ERR|IMAGE_NOT_FOUND|") {
-		t.Fatalf("本地图片错误: %s", got)
-	}
-	if blocked, _ := svc.cooldownBlocked(); blocked {
-		t.Fatalf("IMAGE_* 类错误不应熔断")
 	}
 }

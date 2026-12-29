@@ -460,7 +460,7 @@ function skelLines(tool) {
 // ── file / text：正文渲染（共用一支）──
 function skelPlain(tool) {
     var segs = [];
-    // 被处理的图片先行（声明层 inputImages——如 image-analyze / image-inject）
+    // 被处理的图片先行（声明层 inputImages——如 image-inject）
     var imgSeg = segImages(tool);
     if (imgSeg) { segs.push(imgSeg); }
     segs.push(segInput(tool, ''));

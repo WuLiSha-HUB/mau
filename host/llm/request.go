@@ -275,7 +275,7 @@ const imageDropNotice = "[图片已省略：请求体超过 3 MB 安全上限或
 // 中间夹降级张数，其后逐张列出尺寸变化。
 const (
 	imageShrinkNoticePrefix = "[图片已降分辨率 "
-	imageShrinkNoticeSuffix = " 张：请求体超过 3 MB 预算，已等比缩小像素尺寸（为保住图片内容，避免整张摘掉）——画面细节可能模糊；需要看清细节请单独用 image-analyze 看原图，或发送裁切后的局部图]"
+	imageShrinkNoticeSuffix = " 张：请求体超过 3 MB 预算，已等比缩小像素尺寸（为保住图片内容，避免整张摘掉）——画面细节可能模糊；需要看清细节请发送裁切后的局部图或减少同轮图片数]"
 )
 
 // BuildChatRequestBodyBudget 带预算的请求体构造——**超预算先降分辨率保住图片内容，摘图是最后手段**。

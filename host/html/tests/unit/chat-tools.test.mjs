@@ -19,7 +19,7 @@ beforeAll(async () => {
     await bootChatPage();
 });
 
-// 工具池基准——113 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表；A421 删 ww-events）
+// 工具池基准——112 件（按工具组；新增工具须同批登记落位表 + 落件 + 本表；A421 删 ww-events；2026-12-29 删 image-analyze）
 const POOL = [
     // TextCat 7
     'text-read', 'text-read_lines', 'text-read_between', 'text-write', 'text-append', 'text-replace', 'text-grep',
@@ -39,9 +39,9 @@ const POOL = [
     'powershell', 'powershell7', 'temp-info', 'temp-exec',
     // Majordomo 5
     'restart-full', 'restart-incr', 'restart-host', 'majordomo-cmd', 'majordomo-catinfo',
-    // WebCat 7 · VisionCat 2
+    // WebCat 7 · VisionCat 1
     'web-search', 'web-ds-search', 'web-fetch', 'web-fetch-jobs', 'http-get', 'http-post', 'http-probe',
-    'image-analyze', 'image-inject',
+    'image-inject',
     // PyCat 3
     'py-run', 'py-list', 'py-service',
     // DbCat 3（A274 · v2 A496——新增 / 检索 / 读全文）
@@ -84,9 +84,9 @@ function summaryOf(payload) {
 }
 
 describe('声明层——覆盖与注册', () => {
-    it('落位表 = 工具池 113 件', () => {
+    it('落位表 = 工具池 112 件', () => {
         expect(Object.keys(window.TOOL_SKELETONS).sort()).toEqual(POOL);
-        expect(POOL.length).toBe(113);
+        expect(POOL.length).toBe(112);
     });
 
     it('声明件与落位表键集一致（有落位必有件，防「有壳无肉」）', () => {
@@ -267,9 +267,9 @@ describe('声明层覆盖——段内容生效', () => {
     });
 
     it('输入图片段——声明 inputImages 的工具渲染缩略图组（路径交 images 单一出口）', () => {
-        const node = window.buildToolBlock(card('image-analyze', { path: 'mau:shot.png', question: '看什么' }, '描述文本'), 'toolcard');
-        expect(node.textContent).toContain('识别图片 mau:shot.png');
-        expect(node.textContent).toContain('提示词 看什么');
+        const node = window.buildToolBlock(card('image-inject', { path: 'mau:shot.png' }, 'ok'), 'toolcard');
+        expect(node.textContent).toContain('插入主干 mau:shot.png');
+        expect(node.querySelector('.chat-imgs')).toBeTruthy();
     });
 
     it('输出图片段——声明 outputImages 的工具有缩略图组（如 browser-shot 截图）', () => {

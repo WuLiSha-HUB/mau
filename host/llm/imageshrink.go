@@ -1,15 +1,14 @@
 package llm
 
-// 视觉请求的图片降分辨率保护——两条链路共用本文件：
-//  ① image-analyze 单图载荷超过软上限时先缩再发（shrinkVisionImage）；
-//  ② 主模型请求体超 3 MB 预算时按像素面积档位降分辨率（budgetShrinkAreaRatios /
-//     resolveImagePayloadForBudget）——先降级保住图片内容，摘图只作最后手段。
+// 主模型请求体的图片降分辨率保护——请求体超 3 MB 预算时按像素面积档位降分辨率
+// （budgetShrinkAreaRatios / resolveImagePayloadForBudget）——先降级保住图片内容，
+// 摘图只作最后手段。
 //
 // 为什么：本地网关 WorkBuddyShell（127.0.0.1:18100）对请求体有硬上限（实测 3 MB 通过 /
-// 4 MB 直接断连）。识图请求常常是「截图 2000×1300 / 插画原图」这类 1 MB+ 的 PNG，
+// 4 MB 直接断连）。前文里的图片常常是「截图 2000×1300 / 插画原图」这类 1 MB+ 的 PNG，
 // 直接内联很容易顶线；与其让整条请求失败或把图摘掉，不如按预算自动缩图重编码。
 //
-// 边界：②只作用于主模型请求的本地图片（含本机回环 / 私网 URL 抓取）；公网 URL 保持直传。
+// 边界：只作用于主模型请求的本地图片（含本机回环 / 私网 URL 抓取）；公网 URL 保持直传。
 
 import (
 	"bytes"
@@ -27,21 +26,6 @@ import (
 	"strings"
 	"sync"
 )
-
-// 视觉图片软上限——单图超过即降分辨率重编码（本地网关 3 MB 通过 / 4 MB 断连，留足余量）。
-const visionSoftImageBytes = 1 * 1024 * 1024
-
-// 视觉图片长边软上限——即使字节不大，超大画布也先缩（上游视觉模型通常 2048 内）。
-const visionMaxImageEdge = 4096
-
-// 视觉图片长边目标——缩放后的最长边（2048 是主流视觉模型的有效输入档）。
-const visionTargetImageEdge = 2048
-
-// visionJPEGQualities 降级质量序列——从高到低试，命中软上限即停。
-var visionJPEGQualities = []int{85, 70, 55, 40}
-
-// visionShrinkEdges 降级长边序列——质量降到底仍超上限时继续缩。
-var visionShrinkEdges = []int{visionTargetImageEdge, 1600, 1280, 1024}
 
 // decodeImageAny 按 MIME / 魔数解码图片——jpeg / png / gif（标准库三件）。
 func decodeImageAny(raw []byte, mime string) (image.Image, bool) {
@@ -80,23 +64,6 @@ func decodeImageConfig(raw []byte) image.Rectangle {
 		return image.Rectangle{}
 	}
 	return image.Rect(0, 0, config.Width, config.Height)
-}
-
-// scaleImageNearest 等比缩放到长边 ≤ maxEdge（最近邻——识图/OCR 场景够用，零外部依赖）。
-func scaleImageNearest(src image.Image, maxEdge int) image.Image {
-	bounds := src.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= 0 || height <= 0 || maxEdge <= 0 {
-		return src
-	}
-	longest := width
-	if height > longest {
-		longest = height
-	}
-	if longest <= maxEdge {
-		return src
-	}
-	return scaleImageByFactor(src, float64(maxEdge)/float64(longest))
 }
 
 // scaleImageByFactor 等比缩放（最近邻）——factor 为线性比例（0 < factor < 1）。
@@ -144,87 +111,6 @@ func encodeJPEG(src image.Image, quality int) []byte {
 		return nil
 	}
 	return buffer.Bytes()
-}
-
-// shrinkVisionImage 视觉图片降分辨率——返回（新字节, 新 MIME, 说明；说明空 = 未改动）。
-//
-// 判定顺序：字节 ≤ 软上限且长边 ≤ 长边上限 → 原样；否则解码 → 逐档缩放/质量重编码，
-// 命中软上限即停。解码失败 → 原样发送并出声（失败可见，不静默）。
-func shrinkVisionImage(raw []byte, mime string) ([]byte, string, string) {
-	if len(raw) == 0 {
-		return raw, mime, ""
-	}
-	rect := decodeImageConfig(raw)
-	longEdge := rect.Dx()
-	if rect.Dy() > longEdge {
-		longEdge = rect.Dy()
-	}
-	if len(raw) <= visionSoftImageBytes && longEdge <= visionMaxImageEdge {
-		return raw, mime, ""
-	}
-	source, ok := decodeImageAny(raw, mime)
-	if !ok {
-		return raw, mime, "图片解码失败（格式不受支持：标准库仅 jpeg/png/gif）——按原字节发送"
-	}
-	var latest []byte
-	for _, edge := range visionShrinkEdges {
-		scaled := scaleImageNearest(source, edge)
-		for _, quality := range visionJPEGQualities {
-			encoded := encodeJPEG(scaled, quality)
-			if len(encoded) == 0 {
-				continue
-			}
-			latest = encoded
-			if len(encoded) <= visionSoftImageBytes {
-				bounds := scaled.Bounds()
-				note := "视觉图片已降分辨率：" + itoa(rect.Dx()) + "x" + itoa(rect.Dy()) + " / " + itoa(len(raw)) +
-					" 字节 → " + itoa(bounds.Dx()) + "x" + itoa(bounds.Dy()) + " / " + itoa(len(encoded)) +
-					" 字节（JPEG q" + itoa(quality) + "）"
-				return encoded, "image/jpeg", note
-			}
-		}
-	}
-	if len(latest) == 0 {
-		return raw, mime, "图片重编码失败——按原字节发送"
-	}
-	note := "视觉图片已降到最小档仍超软上限：" + itoa(len(raw)) + " 字节 → " + itoa(len(latest)) + " 字节（按最小档发送）"
-	return latest, "image/jpeg", note
-}
-
-// ResolveImagePayloadForVision 视觉请求图片载荷——与 ResolveImagePayload 同口径，
-// 本地图片先过降分辨率保护；外部 URL 保持直传（由上游自行抓取）。
-//
-// 返回（image_url 串, 错误文本, 说明——说明空 = 未降级）。
-func ResolveImagePayloadForVision(imagePath string) (string, string, string) {
-	trimmed := strings.TrimSpace(imagePath)
-	lower := strings.ToLower(trimmed)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		url, errText := ResolveImagePayload(trimmed)
-		return url, errText, ""
-	}
-	info, err := os.Stat(trimmed)
-	if err != nil || info.IsDir() {
-		return "", "ERR|IMAGE_NOT_FOUND|图片文件不存在: " + trimmed, ""
-	}
-	if info.Size() > maxInlineImageBytes {
-		return "", "ERR|IMAGE_TOO_LARGE|图片超过 32MiB 内联上限（" + itoa(int(info.Size())) + " 字节——请压缩或改用 Files API）", ""
-	}
-	raw, err := os.ReadFile(trimmed)
-	if err != nil {
-		return "", "ERR|IMAGE_READ|图片读取失败: " + err.Error(), ""
-	}
-	mime := SniffImageMIME(raw)
-	if mime == "" {
-		mime = GuessImageMIME(trimmed)
-	}
-	shrunk, shrunkMIME, note := shrinkVisionImage(raw, mime)
-	if shrunkMIME != "" {
-		mime = shrunkMIME
-	}
-	if mime == "" {
-		mime = "image/jpeg"
-	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(shrunk), "", note
 }
 
 // ── 请求体预算的图片降分辨率（主模型请求——超预算先降级，摘图兜底）──────────────
@@ -390,4 +276,38 @@ func resolveImagePayloadForBudget(imagePath string, areaRatio float64) (string, 
 	}
 	budgetShrinkCachePut(cacheKey, entry)
 	return entry.url, "", entry.note, entry.changed
+}
+
+// truncateUTF16 按 UTF-16 码元截断——不切断代理对（C# Substring 会切；Go 字符串不能存孤立代理）。
+func truncateUTF16(text string, limit int) string {
+	if utf16Units(text) <= limit {
+		return text
+	}
+	units := 0
+	var b strings.Builder
+	for _, r := range text {
+		width := 1
+		if r > 0xFFFF {
+			width = 2
+		}
+		if units+width > limit {
+			break
+		}
+		b.WriteRune(r)
+		units += width
+	}
+	return b.String()
+}
+
+// utf16Units 字符串的 UTF-16 码元数（对齐 C# string.Length）。
+func utf16Units(text string) int {
+	units := 0
+	for _, r := range text {
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	return units
 }

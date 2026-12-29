@@ -344,7 +344,6 @@ func (p *DepProbe) collect() ([]*DepResult, []depJob) {
 
 	// [段4] 可选功能——配置完整性（未配置属正常态）
 	direct = append(direct, configPresence(cfg, "search.api_config_id", DepLevelOptional, "搜索 API", now))
-	direct = append(direct, configPresence(cfg, "vision.api_config_id", DepLevelOptional, "视觉 API", now))
 
 	// [段5] 开发辅助——外部命令版本 + 自举链文件
 	jobs = append(jobs, depJob{level: DepLevelDev, name: "dotnet SDK", kind: "command", command: "dotnet", args: []string{"--version"}, probedAt: now})

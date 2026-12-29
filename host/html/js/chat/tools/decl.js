@@ -113,7 +113,6 @@ var TOOL_SKELETONS = {
     'config-cat-set': 'text',
     'web-search': 'text',
     'web-ds-search': 'text',
-    'image-analyze': 'text',
     'image-inject': 'text',
     'browser-open': 'text',
     'browser-eval': 'text',

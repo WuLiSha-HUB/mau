@@ -22,7 +22,6 @@ import (
 	"cathome5/host/config"
 	"cathome5/host/group"
 	cathomehttp "cathome5/host/http"
-	"cathome5/host/llm"
 	"cathome5/host/observe"
 	"cathome5/host/session"
 	"cathome5/host/toolpool"
@@ -265,9 +264,6 @@ func main() {
 	logs.Add("CatHome5", observe.LevelInfo, "session.boot | cat="+wiring.CatID+" | 前文 "+itoa(wiring.Session.Context.Count())+" 条 | 工具面 "+itoa(len(wiring.Authorized))+" 件 | 视图 "+itoa(len(wiring.Session.Views.Blocks()))+" 块", "CHAT", "", "", 0, frame.Current(), false)
 
 	// [段9d] 机制面装配——DataBox / OA / 帧序 Runner / 积木表 / 工具组注册（P4 c-1）
-	visionSvc := llm.NewVisionService(store, schema, wiring.LLMStore, func(level int, message string) {
-		logs.Add("VISION", level, message, "TOOL", "", "", 0, frame.Current(), false)
-	})
 	// 宿主指令服务（catcfg.bridge 的执行底座）——router 在 [段12a] 构造，用晚绑定闭包占位
 	var commandRouterRef *commandRouter
 	hostCommand := func(line string) string {
@@ -288,7 +284,7 @@ func main() {
 	catFS := newCatFSRegistry(workspace, func(level int, message, category string) {
 		logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)
 	})
-	toolRT := buildToolRuntime(workspace, bricksIndex, resolveCorpusDir(*corpusFlag, workspace), dataRoot, &webConfigAdapter{store: store, schema: schema, llm: wiring.LLMStore}, visionSvc, func(key string) string {
+	toolRT := buildToolRuntime(workspace, bricksIndex, resolveCorpusDir(*corpusFlag, workspace), dataRoot, &webConfigAdapter{store: store, schema: schema, llm: wiring.LLMStore}, func(key string) string {
 		return store.Resolve(schema, key).Value
 	}, configSvc, hostCommand, func(level int, message, category string) {
 		logs.Add("CatHome5", level, message, category, "", "", 0, frame.Current(), false)

@@ -5,7 +5,7 @@ import "strings"
 // timeback 域类型——`type` → 域内可用工具白名单（fail-closed）。
 //
 // 语义：域开着时只有本 type 名单内的工具可用；名单外一律拒（ERR|TIMEBACK_PROFILE，不静默）。
-// 与「域外专属集」（image-inject / browser-* 域外不可用）是两个正交维度：
+// 与「域外专属集」（browser-* 域外不可用）是两个正交维度：
 // 本表只决定「域内给不给」；域外专属集决定「域外给不给」——两者不可合并。
 const (
 	// TimebackBrowserVision 域类型·浏览器——浏览网页取证（页面原文 / 截图 / 取 DOM / 页签）
@@ -44,8 +44,8 @@ var browserVisionNames = concatNames([]string{
 	"browser-open", "browser-read", "browser-eval", "browser-shot", "browser-tabs",
 }, readBaseNames)
 
-// imageVisionNames image_vision 名单——识图两件 + 基础读面。
-var imageVisionNames = concatNames([]string{"image-inject", "image-analyze"}, readBaseNames)
+// imageVisionNames image_vision 名单——看图一件（image-inject）+ 基础读面。
+var imageVisionNames = concatNames([]string{"image-inject"}, readBaseNames)
 
 // textSearchNames text_search 名单——基础读面。
 var textSearchNames = readBaseNames

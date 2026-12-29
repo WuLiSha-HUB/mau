@@ -93,9 +93,8 @@ var TOOL_GROUP_DECL = {
     },
     'VisionCat': {
         name: '视觉',
-        desc: '能把图里的内容识成文字交回来，也能把原图直接塞进前文让自己看',
+        desc: '把原图直接塞进前文——模型自带视觉，自己看',
         tools: {
-            'image-analyze': '识图转文字',
             'image-inject': '直读原图'
         }
     },

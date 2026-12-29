@@ -7,11 +7,11 @@ import (
 
 // ChatImageItem 是对话图片包裹条目——编号（前文条数-批内序号）与图片绝对路径。
 //
-// 编号供渲染角标与模型指代（「图片92-1」）；路径供 Agent 侧 image-analyze 直读。
+// 编号供渲染角标与模型指代（「图片92-1」）；路径供 Agent 侧 image-inject 直读。
 type ChatImageItem struct {
 	// Ref 编号文本（如 92-1）——前文条数-批内序号
 	Ref string
-	// Path 图片绝对路径（视觉服务直读——不解析受控根寻址）
+	// Path 图片绝对路径（看图直读——不解析受控根寻址）
 	Path string
 }
 

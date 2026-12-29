@@ -33,7 +33,7 @@ var readOnlyNames = []string{
 	"cs-check", "cs-list", "cs-read", "cs-find_ref", "cs-find", "cs-dead", "cs-comment_check",
 	"mau-verify",
 	"config-list", "config-get", "config-cat-get",
-	"web-search", "web-ds-search", "image-analyze",
+	"web-search", "web-ds-search",
 	"temp-info",
 	"browser-open", "browser-read", "browser-shot",
 	"majordomo-catinfo",

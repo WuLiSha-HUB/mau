@@ -25,7 +25,7 @@ const timebackBrowserGuideText = "⑥ 浏览器操作（本域专属）：\n" +
 
 // timebackImageGuideText 看图操作指引——仅 image_vision 域追加。
 const timebackImageGuideText = "⑦ 看图操作（本域专属）：\n" +
-	"  · 分流：要「亲眼看」用 image-inject（原图进前文，随域回收）；只要文字（OCR / 逐字转录）用 image-analyze\n" +
+	"  · 看图：image-inject（原图进前文，模型直接看）——本域内注入随域回收\n" +
 	"  · 图证：findings 的 `图证` 用 ASCII 画判定所需区域——≤24 行 × ≤80 列，字符 + - | / \\ . # @\n" +
 	"  · 只画结构：布局 / 位置 / 状态用 ASCII；颜色 / 字号 / 纹理写一行文字，别拿字符硬凑\n" +
 	"  · 多图：一域内可连插多图对比，findings 每条对应一张，`证据位置` 写清是哪张的哪个区域\n" +

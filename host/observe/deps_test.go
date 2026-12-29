@@ -34,7 +34,7 @@ func TestDepsUnconfigured(t *testing.T) {
 	for _, r := range p.Snapshot() {
 		byName[r.Name] = r
 	}
-	for _, name := range []string{"PowerShell 7", "Python", "Node.js", "浏览器内核", "搜索 API", "视觉 API"} {
+	for _, name := range []string{"PowerShell 7", "Python", "Node.js", "浏览器内核", "搜索 API"} {
 		if got, ok := byName[name]; !ok || got.State != DepStateUnconfigured {
 			t.Fatalf("%s 状态 = %+v", name, got)
 		}

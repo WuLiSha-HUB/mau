@@ -43,8 +43,6 @@ type BrickOptions struct {
 	WebLogf func(level int, message string)
 	// Browser 浏览器服务（nil = browser-* 报 BROWSER_NO_SERVICE）
 	Browser *bricks.BrowserService
-	// Vision 视觉识别服务（nil = vision.analyze 报 VISION_NO_SERVICE）
-	Vision bricks.VisionService
 	// ImageGate 图片通道可用性判定（nil = 不判定——image.inject 照常登记）
 	ImageGate bricks.ImageGate
 	// Ts ts 服务执行面（nil = ts-* 报 TS_NO_SERVICE）
@@ -347,10 +345,7 @@ func BuildBrickSet(svc *fs.Service, oa *runtime.OA, db *runtime.DataBox, opts Br
 		"browser.headful": func(args []string) (string, bool) {
 			return bricks.BrowserHeadful(opts.Browser, argAt(args, 0))
 		},
-		// ── Vision（VisionCat 两条认领线——识图 + 图片插入登记）──
-		"vision.analyze": func(args []string) (string, bool) {
-			return bricks.ImageAnalyze(opts.Vision, argAt(args, 0))
-		},
+		// ── Vision（VisionCat 认领线——图片插入登记）──
 		"image.inject": func(args []string) (string, bool) {
 			return bricks.ImageInject(opts.ImageGate, argAt(args, 0))
 		},
