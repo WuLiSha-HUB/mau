@@ -108,12 +108,16 @@
       tr.className = 'arc-row' + (it.file === state.detailFile ? ' is-active' : '');
       tr.setAttribute('data-file', it.file);
       tr.title = '点击整行查看该快照';
+      var noRound = typeof it.roundStart === 'number' && it.roundStart < 0;
       tr.innerHTML =
         '<td class="arc-td-time">' + esc(fmtTime(it.savedAt)) + '</td>' +
         '<td class="arc-td-cat"><div class="arc-cat-name">' + esc(it.displayName || it.cat) + '</div>' +
         '<div class="arc-cat-id">' + esc(it.cat) + ' · <span class="arc-mono arc-sid" title="会话 ID ' + esc(it.sessionId || '') + '">' + esc(shortId(it.sessionId)) + '</span></div></td>' +
         '<td class="arc-td-num">' + esc(String(it.messages)) + '</td>' +
-        '<td class="arc-td-num arc-td-calls" title="本回合向 LLM 的调用次数（同「消息序列(调用)」头行）">' + esc(String(Number(it.requests) || 0)) + '</td>' +
+        '<td class="arc-td-num arc-td-calls" title="' + (noRound
+          ? '该快照识别不到本回合输入（视图与消息不同代，或会话刚重建）——不是 0 次'
+          : '本回合向 LLM 的调用次数（同「消息序列(调用)」头行）') + '">' +
+        (noRound ? '—' : esc(String(Number(it.requests) || 0))) + '</td>' +
         '<td class="arc-td-num arc-td-muted" title="' + esc(String(it.bytes)) + ' 字节">' + esc(fmtBytes(it.bytes)) + '</td>' +
         '<td class="arc-td-ops"></td>';
       var ops = tr.lastChild;
@@ -357,7 +361,9 @@
   }
 
   function roundStartIndex(d, msgs) {
-    // 本回合起点：view.jsonl 最后一条 user 行的 MsgIndex（与会话页「本轮」过滤同口径）
+    // 本回合起点：view.jsonl 末条 user 行的 MsgIndex（与会话页「本轮」过滤同口径）。
+    // 同代校验：索引可索引 ≠ 指向同一条消息——视图块 Timestamp 与消息 CreatedAt 必须同拍，
+    // 对不上即该块属另一世代，不采信（与后端 archiveRoundStart 同一判据）。
     var vj = (d.files && d.files.viewJsonl) || '';
     var lines = vj.split('\n');
     var best = -1;
@@ -368,7 +374,9 @@
       try { o = JSON.parse(line); } catch (e) { continue; }
       if (!o || o.RenderType !== 'user') { continue; }
       var mi = o.MsgIndex;
-      if (typeof mi === 'number' && mi >= 0 && mi < msgs.length) { best = mi; }
+      if (typeof mi !== 'number' || mi < 0 || mi >= msgs.length) { continue; }
+      if (!anchorSameBeat(o.Timestamp, msgs[mi] && msgs[mi].CreatedAt)) { continue; }
+      best = mi;
     }
     if (best >= 0) { return best; }
     // 回落：最后一条非 systemauto 的 Role=1
@@ -381,7 +389,16 @@
     for (i = msgs.length - 1; i >= 0; i--) {
       if (Number((msgs[i] || {}).Role) === 1) { return i; }
     }
-    return 0;
+    // -1 = 本快照识别不到「本回合」（只有 system / 视图与 messages 不同代）——不得回落 0 把全快照当本回合
+    return -1;
+  }
+
+  // anchorSameBeat 视图块与消息是否同一拍——块缺 Timestamp 不采信；消息缺 CreatedAt 采信
+  // （旧档 CreatedAt 恒有值，缺的是异常面）。容差 2000 ms，与后端 archiveViewAnchorTS 同值。
+  function anchorSameBeat(viewTS, msgCreated) {
+    if (!viewTS || viewTS <= 0) { return false; }
+    if (!msgCreated || msgCreated <= 0) { return true; }
+    return Math.abs(Number(viewTS) - Number(msgCreated)) <= 2000;
   }
 
   function requestSpans(msgs, from) {
@@ -422,7 +439,8 @@
   function renderCalls(d) {
     var msgs = d.messages || [];
     var start = roundStartIndex(d, msgs);
-    var spans = requestSpans(msgs, start);
+    var hasRound = start >= 0;
+    var spans = hasRound ? requestSpans(msgs, start) : [];
     var allSpans = requestSpans(msgs, 0);
     var i;
     var s;
@@ -439,12 +457,15 @@
     var roundRange = roundOrds.length
       ? ('#' + roundOrds[0] + (roundOrds.length > 1 ? '–#' + roundOrds[roundOrds.length - 1] : ''))
       : '';
-    var html = '<div class="arc-sec-head">消息序列(调用) · 全快照 <b>' + allSpans.length + '</b> 次请求（向 LLM 的调用）· 本回合（最近一次输入起 #' +
-      (start + 1) + '）<b>' + spans.length + '</b> 次' + (roundRange ? '（' + roundRange + '）' : '') +
-      ' · 本回合工具调用 <b>' + toolTotal + '</b> 次' + (metaRound != null ? chip('轮记账 RoundRequests ' + metaRound) : '') + '</div>';
+    var html = '<div class="arc-sec-head">消息序列(调用) · 全快照 <b>' + allSpans.length + '</b> 次请求（向 LLM 的调用）· ' +
+      (hasRound
+        ? ('本回合（最近一次输入起 #' + (start + 1) + '）<b>' + spans.length + '</b> 次' + (roundRange ? '（' + roundRange + '）' : '') +
+           ' · 本回合工具调用 <b>' + toolTotal + '</b> 次')
+        : '本回合 <b>—</b>（该快照识别不到本回合输入：视图与消息不同代，或会话刚重建）') +
+      (metaRound != null ? chip('轮记账 RoundRequests ' + metaRound) : '') + '</div>';
     if (!allSpans.length) { return html + '<div class="arc-empty">本快照没有向上游发出的请求</div>'; }
     if (!spans.length) { html += '<div class="arc-empty">本回合没有向上游发出的请求（下方为全快照请求）</div>'; }
-    var inputMsg = msgs[start] && Number(msgs[start].Role) === 1 ? msgs[start] : null;
+    var inputMsg = hasRound && msgs[start] && Number(msgs[start].Role) === 1 ? msgs[start] : null;
     var inputPlaced = false;
     html += '<div class="arc-calls">';
     for (s = 0; s < allSpans.length; s++) {

@@ -348,10 +348,18 @@ func (s *Session) DrainPendingIntoRound(includeUser bool) bool {
 }
 
 // ResetStats 重置统计——session.new 清前文后调用（新会话零统计起算）。
+//
+// 轮级计数一并清零：`RoundRequests` / `RoundTools` / `RoundPhases` / `RoundElapsedMs` 是
+// 「最后一次请求边界态」，不随新会话清空就会把旧世代的轮记账写进新世代的 session.json
+// （归档页「本回合请求数」虚高、快照 meta 与 messages 世代不一致的根因之一）。
 func (s *Session) ResetStats() {
 	s.mu.Lock()
 	s.sessionTokens = SessionTokens{}
 	s.roundTokens = SessionTokens{}
+	s.roundRequests = 0
+	s.roundTools = 0
+	s.roundPhases = SessionPhases{}
+	s.roundElapsedMs = 0
 	s.contextTokens = 0
 	s.persistedContextTokens = 0
 	s.ctxCharsPerToken = 0

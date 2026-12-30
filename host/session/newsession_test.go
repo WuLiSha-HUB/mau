@@ -185,6 +185,35 @@ func TestRunModeOverrideReset(t *testing.T) {
 	}
 }
 
+// TestRebuildResetsRoundCounters 新会话清零轮级记账——RoundRequests / RoundTools / RoundPhases /
+// RoundElapsedMs 是「最后一次请求边界态」，不清就会被写进新世代的 session.json（归档页派生读数虚高）。
+func TestRebuildResetsRoundCounters(t *testing.T) {
+	dir := withSessionDirs(t)
+	s := newTestSessionInSessions(t, dir, "cat-round-reset")
+	s.mu.Lock()
+	s.roundRequests = 7
+	s.roundTools = 3
+	s.roundPhases = SessionPhases{Link: 100, Think: 200}
+	s.roundElapsedMs = 5000
+	s.mu.Unlock()
+
+	s.Rebuild(SessionNewOptions{DisplayName: "猫壬", SystemPrompt: "SYS"})
+
+	meta := s.resolveMetaStore().Load()
+	if meta == nil {
+		t.Fatal("重建后 session.json 未落盘")
+	}
+	if meta.RoundRequests != 0 || meta.RoundTools != 0 || meta.RoundElapsedMs != 0 {
+		t.Fatalf("新会话轮级计数应清零: %+v", meta)
+	}
+	if meta.RoundPhases.Link != 0 || meta.RoundPhases.Think != 0 {
+		t.Fatalf("新会话轮级相位应清零: %+v", meta.RoundPhases)
+	}
+	if meta.SessionID != s.SessionInstanceID() {
+		t.Fatalf("session.json 世代应为新世代: %q vs %q", meta.SessionID, s.SessionInstanceID())
+	}
+}
+
 // TestRebuildResetsModelOverride 新会话重置会话级临时模型——作用域 = 会话级（关页重进沿用、session.new 重置）。
 //
 // 判据两条：① 重建后覆盖归空（标签回端点默认）；② 钩子随写面回调（请求面副本同步清）。

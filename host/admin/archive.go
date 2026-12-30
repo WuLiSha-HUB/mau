@@ -30,19 +30,27 @@ type archiveItem struct {
 	Messages int `json:"messages"`
 	// Requests 本回合向 LLM 的调用次数（同「消息序列(调用)」头行「请求（向 LLM 的调用）N 次」）
 	Requests int `json:"requests"`
+	// RoundStart 本回合起点消息索引（-1 = 未识别到本回合，前端据此显示「—」而非 0）
+	RoundStart int `json:"roundStart"`
 	// Tools 工具声明条数
 	Tools int `json:"tools"`
 	// Bytes 快照文件字节
 	Bytes int64 `json:"bytes"`
 }
 
-// archiveListMessage 列表解包用的最小消息字段（只计调用次数）。
+// archiveListMessage 列表解包用的最小消息字段（只计调用次数 + 起点同代校验）。
 type archiveListMessage struct {
 	// Role 消息角色（0 system / 1 user / 2 assistant / 3 tool）
 	Role int `json:"Role"`
 	// Content 消息正文（只用于回落判 [systemauto]）
 	Content string `json:"Content"`
+	// CreatedAt 该消息落前文时刻（Unix 毫秒）——与 view 块 Timestamp 对齐即「视图与 messages 同代」
+	CreatedAt int64 `json:"CreatedAt"`
 }
+
+// archiveViewAnchorTS 视图块的同代校验容差（毫秒）——同一 msg 的视图块时戳与消息 CreatedAt
+// 由两个落盘点各取一次 time.Now()，正常差在 1 ms 内；历史批量重排场景实测 ≤2 ms。
+const archiveViewAnchorTS int64 = 2000
 
 // archiveListToken 列表解包——只读需要的字段。
 type archiveListToken struct {
@@ -60,7 +68,10 @@ type archiveListToken struct {
 }
 
 // archiveRoundStart 本回合起点消息索引——view.jsonl 末条 RenderType=user 的 MsgIndex
-// （同会话页「本轮」过滤口径）；回落末条非 [systemauto] 的 Role=1 → 末条 Role=1 → 0。
+// （同会话页「本轮」过滤口径）；回落末条非 [systemauto] 的 Role=1 → 末条 Role=1 → **-1**。
+//
+// -1 = 本快照里识别不到「本回合」（新会话只有 system / 视图与 messages 不同代）——
+// 调用面必须按「无本回合」处理（requests = 0），不得回落 0 把全快照算成本回合。
 func archiveRoundStart(viewJSONL string, msgs []archiveListMessage) int {
 	best := -1
 	for _, line := range strings.Split(viewJSONL, "\n") {
@@ -71,6 +82,7 @@ func archiveRoundStart(viewJSONL string, msgs []archiveListMessage) int {
 		var o struct {
 			RenderType string `json:"RenderType"`
 			MsgIndex   *int   `json:"MsgIndex"`
+			Timestamp  int64  `json:"Timestamp"`
 		}
 		if json.Unmarshal([]byte(line), &o) != nil {
 			continue
@@ -78,9 +90,16 @@ func archiveRoundStart(viewJSONL string, msgs []archiveListMessage) int {
 		if o.RenderType != "user" || o.MsgIndex == nil {
 			continue
 		}
-		if mi := *o.MsgIndex; mi >= 0 && mi < len(msgs) {
-			best = mi
+		mi := *o.MsgIndex
+		if mi < 0 || mi >= len(msgs) {
+			continue
 		}
+		// 同代校验：索引可索引 ≠ 指向同一条消息（世代错位时索引相同、内容不同）。
+		// 视图块的 Timestamp 与消息 CreatedAt 同源同时刻——两者对不上即「视图块属另一世代」，不采信。
+		if !archiveAnchorSameBeat(o.Timestamp, msgs[mi].CreatedAt) {
+			continue
+		}
+		best = mi
 	}
 	if best >= 0 {
 		return best
@@ -96,11 +115,33 @@ func archiveRoundStart(viewJSONL string, msgs []archiveListMessage) int {
 			return i
 		}
 	}
-	return 0
+	return -1
+}
+
+// archiveAnchorSameBeat 视图块与消息是否同一拍（同代）——任一侧缺时戳时按「不可验证」处理：
+// 视图块缺 Timestamp → 不采信（宁可走 messages 回落链，也不拿错位索引当起点）；
+// 消息缺 CreatedAt → 采信（旧档 CreatedAt 恒有值，缺的是异常面，不因它把可用视图全丢掉）。
+func archiveAnchorSameBeat(viewTS, msgCreated int64) bool {
+	if viewTS <= 0 {
+		return false
+	}
+	if msgCreated <= 0 {
+		return true
+	}
+	d := viewTS - msgCreated
+	if d < 0 {
+		d = -d
+	}
+	return d <= archiveViewAnchorTS
 }
 
 // archiveRequestCount 本回合向 LLM 的调用次数——一条 assistant 消息 = 一次上游 request。
+//
+// from < 0（无本回合）→ 0：不得把全快照的 assistant 计入本回合。
 func archiveRequestCount(msgs []archiveListMessage, from int) int {
+	if from < 0 {
+		return 0
+	}
 	n := 0
 	for i := from; i < len(msgs); i++ {
 		if msgs[i].Role == 2 {
@@ -131,6 +172,7 @@ func (d *Deps) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(config.StripBOM(raw), &tok) != nil {
 			continue
 		}
+		start := archiveRoundStart(tok.Files.ViewJSONL, tok.Messages)
 		items = append(items, archiveItem{
 			File:        e.Name(),
 			Cat:         tok.Cat,
@@ -139,7 +181,8 @@ func (d *Deps) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 			SavedAt:     tok.SavedAt,
 			CreatedAt:   tok.CreatedAt,
 			Messages:    len(tok.Messages),
-			Requests:    archiveRequestCount(tok.Messages, archiveRoundStart(tok.Files.ViewJSONL, tok.Messages)),
+			Requests:    archiveRequestCount(tok.Messages, start),
+			RoundStart:  start,
 			Tools:       len(tok.Tools),
 			Bytes:       int64(len(raw)),
 		})

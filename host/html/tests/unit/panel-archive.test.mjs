@@ -85,8 +85,8 @@ function installCaptureEventSource() {
   };
 }
 
-async function boot(snap = SNAP) {
-  listItems = [ROW_A, ROW_B];
+async function boot(snap = SNAP, items = null) {
+  listItems = items || [ROW_A, ROW_B];
   calls = [];
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf-8');
   installDom(html);
@@ -344,5 +344,58 @@ test('消息序列(调用)——请求编号按全快照编（#1 = 会话首请�
   expect(blocks[2].classList.contains('is-round')).toBe(true);
   expect(blocks[2].querySelector('.arc-chip-round')).not.toBeNull();
   expect(detail.textContent).toContain('本回合开始 · 最近一次输入 #6 · 本回合 1 次（#3）');
+  expect(detail.textContent).toContain('新输入');
+});
+
+test('列表 roundStart<0 显示「—」· 消息序列(调用)头行给「本回合 —」而不是把全快照当本回合', async () => {
+  // 后端 archiveRoundStart 返回 -1 = 该快照识别不到本回合（只有 system / 视图与 messages 不同代）
+  const onlySystem = {
+    ...SNAP,
+    messages: [{ Role: 0, Content: 'system prompt' }],
+    files: { ...SNAP.files, viewJsonl: '' }
+  };
+  await boot(onlySystem, [{ ...ROW_A, messages: 1, requests: 0, roundStart: -1 }]);
+  const row = document.querySelector('#archiveBody tr.arc-row');
+  expect(row.children[3].textContent).toBe('—');
+  expect(row.children[3].title).toContain('识别不到本回合');
+
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  const sel = document.getElementById('archiveViewMode');
+  sel.value = 'calls';
+  sel.dispatchEvent(new Event('change'));
+  const detail = document.getElementById('archiveDetail');
+  expect(detail.textContent).toContain('本回合 —');
+  expect(detail.textContent).not.toContain('最近一次输入起 #');
+  expect(detail.textContent).toContain('本快照没有向上游发出的请求');
+});
+
+test('视图块与消息不同代（Timestamp 与 CreatedAt 不同拍）→ 不采信视图索引，回落末条 user', async () => {
+  // 视图块声称本回合起于 MsgIndex=1（旧输入），但其 Timestamp 与那一条的 CreatedAt 差 10 秒 →
+  // 该块属另一世代；正确起点应是末条 user（idx3）
+  const snap = {
+    ...SNAP,
+    messages: [
+      { Role: 0, Content: 'sys', CreatedAt: 1000 },
+      { Role: 1, Content: '旧输入', CreatedAt: 2000 },
+      { Role: 2, Content: '旧回复', CreatedAt: 3000 },
+      { Role: 1, Content: '新输入', CreatedAt: 60000 },
+      { Role: 2, Content: '新回复', CreatedAt: 70000 }
+    ],
+    files: {
+      ...SNAP.files,
+      viewJsonl: '{"Timestamp":12000,"RenderType":"user","Payload":"{}","MsgIndex":1,"Round":0,"t":"b"}\n'
+    }
+  };
+  await boot(snap);
+  clickFirstView().dispatchEvent(new Event('click', { bubbles: true }));
+  await tick();
+  await tick();
+  const sel = document.getElementById('archiveViewMode');
+  sel.value = 'calls';
+  sel.dispatchEvent(new Event('change'));
+  const detail = document.getElementById('archiveDetail');
+  expect(detail.textContent).toContain('本回合（最近一次输入起 #4）1 次（#2）');
   expect(detail.textContent).toContain('新输入');
 });

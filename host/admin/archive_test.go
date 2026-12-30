@@ -124,6 +124,106 @@ func TestArchiveListRequests(t *testing.T) {
 	}
 }
 
+// TestArchiveListRequestsSameGeneration 起点同代校验——视图块 Timestamp 与消息 CreatedAt 不同拍
+// 说明该块属另一世代（索引可索引 ≠ 指向同一条消息）：不采信视图，改走 messages 回落链。
+func TestArchiveListRequestsSameGeneration(t *testing.T) {
+	deps, root := newTestDeps(t)
+	// 三条 user；视图块指向 idx0（很旧），但 Timestamp=999999 与 idx0.CreatedAt=1000 差 998999 ms
+	staleSnap := `{"v":1,"savedAt":1798345244000,"cat":"g1","displayName":"世代错位","sessionId":"s1","createdAt":1,` +
+		`"messages":[{"Role":1,"Content":"很旧的输入","CreatedAt":1000},{"Role":2,"Content":"旧回复","CreatedAt":2000},` +
+		`{"Role":1,"Content":"本轮输入","CreatedAt":80000},{"Role":2,"Content":"本轮回复","CreatedAt":90000}],` +
+		`"tools":[],"files":{"viewJsonl":"{\"Timestamp\":999999,\"RenderType\":\"user\",\"Payload\":\"{}\",\"MsgIndex\":0,\"Round\":0,\"t\":\"b\"}\n"}}`
+	// 同拍（差 1 ms）→ 采信视图 idx0，但此例同时验证「采信也不影响回落等价性」
+	freshSnap := `{"v":1,"savedAt":1798345245000,"cat":"g2","displayName":"同代","sessionId":"s2","createdAt":1,` +
+		`"messages":[{"Role":1,"Content":"输入","CreatedAt":1000},{"Role":2,"Content":"回复","CreatedAt":2000}],` +
+		`"tools":[],"files":{"viewJsonl":"{\"Timestamp\":1001,\"RenderType\":\"user\",\"Payload\":\"{}\",\"MsgIndex\":0,\"Round\":0,\"t\":\"b\"}\n"}}`
+	writeArchiveFixture(t, root, "g1_20261227_131100.json", staleSnap)
+	writeArchiveFixture(t, root, "g2_20261227_131101.json", freshSnap)
+	rec := do(t, deps, http.MethodGet, "/api/v1/archive/list", "")
+	var out struct {
+		OK    bool `json:"ok"`
+		Items []struct {
+			Cat        string `json:"cat"`
+			Requests   int    `json:"requests"`
+			RoundStart int    `json:"roundStart"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("列表响应非法 JSON: %v", err)
+	}
+	got := map[string][2]int{}
+	for _, it := range out.Items {
+		got[it.Cat] = [2]int{it.Requests, it.RoundStart}
+	}
+	// 世代错位：不采信视图 idx0，回落末条 user（idx2）→ 本回合 1 个 assistant
+	if got["g1"] != [2]int{1, 2} {
+		t.Fatalf("视图块不同拍应回落末条 user（idx2 → 1 次）: %v", got["g1"])
+	}
+	if got["g2"] != [2]int{1, 0} {
+		t.Fatalf("同拍视图块应被采信（idx0 → 1 次）: %v", got["g2"])
+	}
+}
+
+// TestArchiveListNoRound 无本回合——快照里只有系统消息（新会话刚重建）时 roundStart=-1、
+// requests=0；不得回落 0 把全快照算成本回合。
+func TestArchiveListNoRound(t *testing.T) {
+	deps, root := newTestDeps(t)
+	emptySnap := `{"v":1,"savedAt":1798345246000,"cat":"n1","displayName":"空会话","sessionId":"s1","createdAt":1,` +
+		`"messages":[{"Role":0,"Content":"system","CreatedAt":5}],"tools":[]}`
+	writeArchiveFixture(t, root, "n1_20261227_131200.json", emptySnap)
+	rec := do(t, deps, http.MethodGet, "/api/v1/archive/list", "")
+	var out struct {
+		OK    bool `json:"ok"`
+		Items []struct {
+			Ca    string `json:"cat"`
+			Msg   int    `json:"messages"`
+			Req   int    `json:"requests"`
+			Start int    `json:"roundStart"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("列表响应非法 JSON: %v", err)
+	}
+	if len(out.Items) != 1 {
+		t.Fatalf("应 1 条: %+v", out)
+	}
+	if out.Items[0].Req != 0 || out.Items[0].Start != -1 {
+		t.Fatalf("无本回合应 requests=0 / roundStart=-1: %+v", out.Items[0])
+	}
+}
+
+// TestArchiveRoundStartUnit archiveRoundStart 直接口径——无 user 消息返回 -1；
+// 有视图块但缺 Timestamp 不采信；[systemauto] 不当作起点。
+func TestArchiveRoundStartUnit(t *testing.T) {
+	msgs := []archiveListMessage{
+		{Role: 0, Content: "system", CreatedAt: 10},
+		{Role: 1, Content: "[systemauto] 注入", CreatedAt: 20},
+		{Role: 2, Content: "回复", CreatedAt: 30},
+	}
+	if got := archiveRoundStart("", []archiveListMessage{
+		{Role: 0, Content: "system", CreatedAt: 10},
+		{Role: 2, Content: "回复", CreatedAt: 30},
+	}); got != -1 {
+		t.Fatalf("无 user 消息应 -1: %d", got)
+	}
+	if got := archiveRoundStart("", msgs); got != 1 {
+		t.Fatalf("只有 [systemauto] 时走末条 Role=1 兜底（保持既有行为）: %d", got)
+	}
+	if got := archiveRoundStart(`{"RenderType":"user","MsgIndex":1}`+"\n", msgs); got != 1 {
+		t.Fatalf("视图块缺 Timestamp 不采信 → 回落：无非 systemauto 的 Role=1 → 末条 Role=1（idx1）: %d", got)
+	}
+	// [systemauto] 不应被选为「本回合起点」
+	if got := archiveRoundStart("", []archiveListMessage{
+		{Role: 1, Content: "真输入", CreatedAt: 20},
+		{Role: 1, Content: "[systemauto] 注入", CreatedAt: 30},
+	}); got != 0 {
+		t.Fatalf("应跳过 [systemauto] 选真输入 idx0: %d", got)
+	}
+	if archiveRequestCount(msgs, -1) != 0 {
+		t.Fatal("from=-1 时 requests 必须为 0")
+	}
+}
+
 // TestArchiveDetail 详情——原样返回快照原文；非法文件名 / 缺失 / 非合法 JSON 均具名拒绝。
 func TestArchiveDetail(t *testing.T) {
 	deps, root := newTestDeps(t)
