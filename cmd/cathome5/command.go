@@ -103,6 +103,8 @@ type commandRouter struct {
 	pendingRebuild map[string]pendingRebuildRequest
 	// injectWatch 注入面热刷新指纹表（每猫一条——上次注入面里「进了前文」的 Base / Base_e 文件；懒初始化）
 	injectWatch *injectWatcher
+	// SnapshotSaved 快照落盘回调（session.new 终态存档后推送 SSE archive 事件；nil = 不推）
+	SnapshotSaved func(file, cat string, savedAt int64)
 }
 
 // pendingRebuildRequest 是挂起的会话重建请求——重复登记不覆盖首次请求（C# ChatSession._pendingRebuild 同语义）。
@@ -298,6 +300,31 @@ func (r *commandRouter) sessionNewFor(catID string, sess *session.Session, first
 	cfg := r.loadCfgFor(catID)
 	specs := r.rebuildSpecsFor(catID, sess, cfg)
 	prompt, report, count := r.buildInjectSurface(cfg, sess, specs)
+	// 世代终态存档 + 重建全程持锁（用户口径：「一旦点了新会话…立刻停止并走一次归档流程」）：
+	// ① 持每猫构建锁 → 30 s 扫描本轮 TryLock 失败直接跳过，不会在重建中途插进来
+	// ② 置「重建中」标记 → 跨轮扫描（TryLock 抢到也不拍）保持零动作
+	// ③ 清前文之前对旧世代强制拍一次完整快照，并标记该世代已归档（此后扫描对该世代零动作）
+	inst := r.catInstanceOf(catID)
+	genKey := catID
+	if inst != nil && inst.id != "" {
+		genKey = inst.id
+	}
+	genLock := snapshotCatLock(genKey)
+	genLock.Lock()
+	markGenerationRebuilding(genKey, true)
+	defer func() {
+		markGenerationRebuilding(genKey, false)
+		genLock.Unlock()
+	}()
+	if inst != nil && inst.session == sess {
+		path, savedAt, wrote := finalizeGenerationSnapshotLocked(r.DataRoot, inst)
+		if path != "" {
+			r.log(1, "世代终态存档: cat="+inst.id+" → "+filepath.Base(path), "CHAT")
+			if wrote && r.SnapshotSaved != nil {
+				r.SnapshotSaved(filepath.Base(path), inst.id, savedAt)
+			}
+		}
+	}
 	summary := sess.Rebuild(session.SessionNewOptions{
 		DisplayName:      cfg.DisplayName,
 		ToolSpecs:        specs,

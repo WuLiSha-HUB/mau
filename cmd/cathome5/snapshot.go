@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,6 +153,71 @@ var (
 	snapshotHashes = map[string]string{}
 )
 
+// snapshotPathPathMu / snapshotPathCache 世代 → 快照路径（懒定名缓存——同一世代恒覆盖同一份文件）。
+var (
+	snapshotPathMu    sync.Mutex
+	snapshotPathCache = map[string]string{}
+)
+
+// snapshotPathKey 世代键——同猫同世代（sessionId）恒定。
+func snapshotPathKey(cat, sessionID string) string { return cat + "|" + sessionID }
+
+// snapshotFileSessionID 读快照文件头部的 sessionId（只读前 8 KB——大快照不整读）。
+func snapshotFileSessionID(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 8192)
+	n, _ := f.Read(buf)
+	var head struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(buf[:n], &head); err == nil {
+		return head.SessionID
+	}
+	// 头部被截断（字段过长）→ 退回最小提取，不解析整份
+	const marker = `"sessionId":"`
+	s := string(buf[:n])
+	i := strings.Index(s, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(marker):]
+	if j := strings.IndexByte(rest, '"'); j >= 0 {
+		return rest[:j]
+	}
+	return ""
+}
+
+// resolveSnapshotPath 决定本次落盘路径——同秒两个世代不互相覆盖。
+//
+// 命名规则照旧（<cat>_<stamp>.json，stamp 取会话创建时刻）；文件已被**别的世代**占用时加 _N 后缀
+// （同 fullctx.ensurePath 的去重口径）。定名结果按世代缓存，30 s 重复扫描仍覆盖同一份。
+func resolveSnapshotPath(dataRoot string, snap *sessionSnapshot) string {
+	base := snapshotPath(dataRoot, snap.Cat, snapshotStamp(snap))
+	key := snapshotPathKey(snap.Cat, snap.SessionID)
+	snapshotPathMu.Lock()
+	defer snapshotPathMu.Unlock()
+	if cached := snapshotPathCache[key]; cached != "" {
+		return cached
+	}
+	path := base
+	for seq := 2; ; seq++ {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			break
+		}
+		if owner := snapshotFileSessionID(path); owner == "" || owner == snap.SessionID {
+			// 空文件 / 同世代 → 沿用（覆盖自己的档，不新增）
+			break
+		}
+		path = strings.TrimSuffix(base, ".json") + "_" + strconv.Itoa(seq) + ".json"
+	}
+	snapshotPathCache[key] = path
+	return path
+}
+
 // writeSnapshot 落盘一次快照——内容哈希不变则零写入；原子写（临时文件 + 改名）。
 func writeSnapshot(dataRoot string, snap *sessionSnapshot) (string, bool) {
 	if snap == nil {
@@ -162,7 +229,7 @@ func writeSnapshot(dataRoot string, snap *sessionSnapshot) (string, bool) {
 	}
 	sum := sha256.Sum256(raw)
 	hash := hex.EncodeToString(sum[:])
-	path := snapshotPath(dataRoot, snap.Cat, snapshotStamp(snap))
+	path := resolveSnapshotPath(dataRoot, snap)
 	snapshotHashMu.Lock()
 	prev := snapshotHashes[path]
 	snapshotHashMu.Unlock()
@@ -193,6 +260,131 @@ var (
 	snapshotSigMu sync.Mutex
 	snapshotSigs  = map[string]string{}
 )
+
+// snapshotArchiveMu / snapshotArchived 世代归档标记——cat key → 已归档的会话世代 ID。
+//
+// 语义（用户口径）：点新会话 = 该世代终点 → 强制走一次终态快照 → 此后 30 s 扫描对该世代零动作。
+// 新世代 ID 不同 → 扫描自动恢复（不需要清表）。
+var (
+	snapshotArchiveMu sync.Mutex
+	snapshotArchived  = map[string]string{}
+)
+
+// snapshotRebuildMu / snapshotRebuilding 重建中标记——cat key → true。
+//
+// Rebuild 第 5 步 ResetStats 已换新 sessionID、第 11 步才 ClearView：这段窗口里「新世代 ID + 旧视图」
+// 会被扫描当成新世代拍下来。标记让扫描在整个重建期间对该猫零动作（不靠长时间持锁挡住主 ticker）。
+var (
+	snapshotRebuildMu  sync.Mutex
+	snapshotRebuilding = map[string]bool{}
+)
+
+// markGenerationRebuilding 置 / 清「该猫正在重建」标记。
+func markGenerationRebuilding(catKey string, on bool) {
+	if catKey == "" {
+		return
+	}
+	snapshotRebuildMu.Lock()
+	if on {
+		snapshotRebuilding[catKey] = true
+	} else {
+		delete(snapshotRebuilding, catKey)
+	}
+	snapshotRebuildMu.Unlock()
+}
+
+// generationRebuilding 该猫是否正在重建（重建期间扫描零动作）。
+func generationRebuilding(catKey string) bool {
+	if catKey == "" {
+		return false
+	}
+	snapshotRebuildMu.Lock()
+	defer snapshotRebuildMu.Unlock()
+	return snapshotRebuilding[catKey]
+}
+
+// snapshotCatMuMu / snapshotCatMu 每猫快照构建锁——同一猫的「30 s 扫描」与「终态拍」互斥。
+//
+// 无锁时 Rebuild（HTTP goroutine）与扫描（主 ticker）并行 → messages 新 + view.jsonl 旧的撕裂快照。
+var (
+	snapshotCatMuMu sync.Mutex
+	snapshotCatMu   = map[string]*sync.Mutex{}
+)
+
+// snapshotCatLock 取某猫的快照构建锁（懒建；同猫恒定同一把）。
+func snapshotCatLock(catKey string) *sync.Mutex {
+	snapshotCatMuMu.Lock()
+	defer snapshotCatMuMu.Unlock()
+	mu, ok := snapshotCatMu[catKey]
+	if !ok {
+		mu = &sync.Mutex{}
+		snapshotCatMu[catKey] = mu
+	}
+	return mu
+}
+
+// snapshotGenerationArchived 该会话世代是否已归档（已归档 = 扫描零动作）。
+func snapshotGenerationArchived(catKey, sessionID string) bool {
+	if catKey == "" || sessionID == "" {
+		return false
+	}
+	snapshotArchiveMu.Lock()
+	defer snapshotArchiveMu.Unlock()
+	return snapshotArchived[catKey] == sessionID
+}
+
+// markSnapshotGenerationArchived 标记世代已归档（同猫只留最新一条）。
+func markSnapshotGenerationArchived(catKey, sessionID string) {
+	if catKey == "" || sessionID == "" {
+		return
+	}
+	snapshotArchiveMu.Lock()
+	snapshotArchived[catKey] = sessionID
+	snapshotArchiveMu.Unlock()
+}
+
+// snapshotReady 快照可达性判据——扫描与终态拍共用（两处判定必须同源，否则会出现「扫得到但归档不到」）。
+func snapshotReady(inst *catInstance) bool {
+	return inst != nil && inst.session != nil && inst.wiring != nil && inst.wiring.Client != nil
+}
+
+// finalizeGenerationSnapshot 世代终态存档——session.new 之前对旧世代走一次快照，并标记该世代已归档。
+//
+// 返回 (快照路径, 落盘时刻, 是否真的写盘)。构建 / 落盘与扫描同源（buildSessionSnapshot + writeSnapshot），
+// 与扫描的差别：① 不走「指纹相同跳过」（终态档不该被省写优化吃掉，仍按内容哈希零写盘）
+// ② 与扫描共用每猫构建锁 → 不再产出撕裂快照（messages 新 + view.jsonl 旧）。
+//
+// 本函数自行取锁；要「加上重建一起持锁」用 finalizeGenerationSnapshotLocked（调用方持锁）。
+func finalizeGenerationSnapshot(dataRoot string, inst *catInstance) (string, int64, bool) {
+	if !snapshotReady(inst) {
+		return "", 0, false
+	}
+	lock := snapshotCatLock(inst.id)
+	lock.Lock()
+	defer lock.Unlock()
+	return finalizeGenerationSnapshotLocked(dataRoot, inst)
+}
+
+// finalizeGenerationSnapshotLocked 世代终态存档（调用方已持该猫构建锁）。
+//
+// 顺序是「先标记后拍」：标记必须先于释放锁，否则扫描会在 Rebuild 清前文期间插进来拍出撕裂档。
+// 写盘失败时旧世代仍标记为已归档——内容不丢（.txt / .md 两路在 Rebuild 内落盘），只是没有 .json。
+func finalizeGenerationSnapshotLocked(dataRoot string, inst *catInstance) (string, int64, bool) {
+	if !snapshotReady(inst) {
+		return "", 0, false
+	}
+	markSnapshotGenerationArchived(inst.id, inst.session.SessionInstanceID())
+	sig := snapshotSignature(dataRoot, inst)
+	snap := buildSessionSnapshot(dataRoot, inst)
+	if snap == nil {
+		return "", 0, false
+	}
+	path, wrote := writeSnapshot(dataRoot, snap)
+	snapshotSigMu.Lock()
+	snapshotSigs[inst.id] = sig
+	snapshotSigMu.Unlock()
+	return path, snap.SavedAt, wrote
+}
 
 // snapshotFileSig 文件指纹（mtime/大小；缺失 = 「-」）。
 func snapshotFileSig(path string) string {
@@ -240,7 +432,23 @@ func archiveEventPayload(file, cat string, savedAt int64) string {
 // onSaved 在真正写盘后逐份回调（用于 SSE 推送新归档；nil = 不推）。
 func sweepSnapshots(dataRoot string, entries []*catInstance, onSaved func(file, cat string, savedAt int64)) {
 	for _, inst := range entries {
-		if inst == nil || inst.session == nil || inst.wiring == nil || inst.wiring.Client == nil {
+		if !snapshotReady(inst) {
+			continue
+		}
+		// 世代已归档（session.new 已走终态存档）或正在重建 → 本世代零动作，避免与重建并行
+		if generationRebuilding(inst.id) || snapshotGenerationArchived(inst.id, inst.session.SessionInstanceID()) {
+			continue
+		}
+		// 每猫构建锁——与 finalizeGenerationSnapshot / Rebuild 互斥：扫描期间不会有 Rebuild 插进来把
+		// messages 与 view.jsonl 拆成两代（撕裂签名的成因），反之亦然。
+		// TryLock：抢不到就本轮跳过——不阻塞主 ticker（Rebuild 在 HTTP goroutine 里持锁时整轮不得停）。
+		lock := snapshotCatLock(inst.id)
+		if !lock.TryLock() {
+			continue
+		}
+		if generationRebuilding(inst.id) || snapshotGenerationArchived(inst.id, inst.session.SessionInstanceID()) {
+			// 等锁期间该猫进入重建（或该世代被归档）→ 本轮不再拍
+			lock.Unlock()
 			continue
 		}
 		sig := snapshotSignature(dataRoot, inst)
@@ -248,18 +456,21 @@ func sweepSnapshots(dataRoot string, entries []*catInstance, onSaved func(file, 
 		prev := snapshotSigs[inst.id]
 		snapshotSigMu.Unlock()
 		if prev == sig {
+			lock.Unlock()
 			continue
 		}
 		snap := buildSessionSnapshot(dataRoot, inst)
 		if snap == nil {
+			lock.Unlock()
 			continue
 		}
 		path, wrote := writeSnapshot(dataRoot, snap)
-		if wrote && onSaved != nil {
-			onSaved(filepath.Base(path), snap.Cat, snap.SavedAt)
-		}
 		snapshotSigMu.Lock()
 		snapshotSigs[inst.id] = sig
 		snapshotSigMu.Unlock()
+		lock.Unlock()
+		if wrote && onSaved != nil {
+			onSaved(filepath.Base(path), snap.Cat, snap.SavedAt)
+		}
 	}
 }

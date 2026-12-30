@@ -456,6 +456,10 @@ func main() {
 	// 判据只认「确实进了前文」的受监视文件；未变零动作（不破前缀缓存）。
 	session.InjectRefresher = router.refreshInjectFor
 	server.BindCommand(router.HandleResult)
+	// 会话世代终态存档的 SSE 推送——与 30 s 扫描同一 archive 话题（归档页据此自动刷新）
+	router.SnapshotSaved = func(file, cat string, savedAt int64) {
+		server.Broadcast("archive", archiveEventPayload(file, cat, savedAt))
+	}
 	// 附件包裹组装——指令载荷带 images / files 时在 `Chat ` 行前拼 `[image-open]` / `[file-open]` 包裹
 	// （编号取当前前文条数真值；A65 / design-ch4-chat-images §五；文件契约同构）
 	server.BindEnvelope(func(text string, images, files []string) string {
