@@ -4,11 +4,75 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"cathome5/host/config"
 	"cathome5/host/session"
 )
+
+// snapshotViewStats 视图归一统计——fork 时出声（丢弃块数 / 保留块数）。
+type snapshotViewStats struct {
+	// Kept 保留块行数
+	Kept int
+	// DroppedOutOfRange 越界（MsgIndex >= len(messages)）丢弃块数
+	DroppedOutOfRange int
+	// DroppedBad 解析失败丢弃行数
+	DroppedBad int
+}
+
+// normalizeSnapshotView 把快照里的视图原文按 messages 长度归一——以 messages 为真相源。
+//
+// 判据（顺位 2）：fork 出来的猫必须「jsonl 消息数 == 快照 messages 数」且「view 的 MsgIndex 全部可索引」。
+// 历史快照的两类不一致在此一次性收敛：
+//   - 视图块 MsgIndex >= len(messages)：该块属后一世代（30 s 快照与 Rebuild 并行时拍下的断裂面）→ 丢弃
+//   - 视图块 MsgIndex < 0：非前文派生块（注入报告 / 轮末统计等）→ 原样保留
+//
+// 视图落后（缺块）不在这里补——fork 猫载入时 reconcileViewOnLoad 会按 messages 顶尾补差。
+func normalizeSnapshotView(viewJSONL string, msgCount int) (string, snapshotViewStats) {
+	var st snapshotViewStats
+	if viewJSONL == "" {
+		return "", st
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(viewJSONL, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(trimmed), &raw); err != nil {
+			st.DroppedBad++
+			continue
+		}
+		idx := -1
+		if v, ok := raw["MsgIndex"]; ok {
+			var n int
+			if json.Unmarshal(v, &n) == nil {
+				idx = n
+			}
+		}
+		// 前文派生块越界 → 该块所属世代比 messages 新（撕裂面），丢弃
+		if idx >= 0 && idx >= msgCount {
+			st.DroppedOutOfRange++
+			continue
+		}
+		b.WriteString(trimmed)
+		b.WriteByte('\n')
+		st.Kept++
+	}
+	return b.String(), st
+}
+
+// snapshotContextChars 快照前文正文总字符数（rune 数）——与 SessionMeta.ContextChars 同口径。
+func snapshotContextChars(messages []session.Message) int64 {
+	total := int64(0)
+	for _, msg := range messages {
+		total += int64(utf8.RuneCountInString(msg.Content))
+	}
+	return total
+}
 
 // archiveForkFromSnapshot 从会话快照 fork 一个新猫——本地新 cat key（目录 / UI），
 // 上游身份（sessionId / cacheUserID / SelfTag / 客户端 id / 会话级覆盖）用快照原值。
@@ -41,6 +105,11 @@ func archiveForkFromSnapshot(dataRoot string, reg *catRegistry, file, name strin
 		}
 		displayName = base + " · fork"
 	}
+	// 0) 快照一致性归一——以 messages 为真相源（顺位 2）：
+	//   - view.jsonl 里 MsgIndex >= len(messages) 的块属后一世代 / 已截断面 → 丢弃（否则 fork 猫视图引用不存在的前文）
+	//   - 缺失块（视图落后）不在此补——载入期 reconcileViewOnLoad 会从 messages 顶尾补差
+	//   - session.json 的 ContextCount / ContextChars / SessionId 覆写为快照真值（历史快照的元数据可能滞后一拍）
+	normalizedView, viewStats := normalizeSnapshotView(snap.Files.ViewJSONL, len(snap.Messages))
 	// 1) 正常建猫路径（占位 / 注册表 / 会话装配现成逻辑）
 	if _, errText := reg.createCat(displayName, forkID); errText != "" {
 		return "", errText
@@ -67,14 +136,21 @@ func archiveForkFromSnapshot(dataRoot string, reg *catRegistry, file, name strin
 	if err := os.WriteFile(filepath.Join(catDir, forkID+".jsonl"), []byte(sb.String()), 0o644); err != nil {
 		return "", "写前文 jsonl 失败: " + err.Error()
 	}
-	if snap.Files.ViewJSONL != "" {
-		_ = os.WriteFile(filepath.Join(catDir, forkID+".view.jsonl"), []byte(snap.Files.ViewJSONL), 0o644)
+	if normalizedView != "" {
+		_ = os.WriteFile(filepath.Join(catDir, forkID+".view.jsonl"), []byte(normalizedView), 0o644)
 	}
 	if snap.Files.SessionMeta != "" {
 		var metaMap map[string]any
 		if json.Unmarshal(config.StripBOM([]byte(snap.Files.SessionMeta)), &metaMap) == nil {
 			metaMap["CatId"] = forkID
 			metaMap["DisplayName"] = displayName
+			// 元数据与快照对齐（顺位 2）——历史快照的 session.json 常常滞后一拍（ContextCount 少 1~3），
+			// 直接沿用会让 fork 猫的元数据与真前文不符（归档页 / state 面读数错）。
+			if snap.SessionID != "" {
+				metaMap["SessionId"] = snap.SessionID
+			}
+			metaMap["ContextCount"] = len(snap.Messages)
+			metaMap["ContextChars"] = snapshotContextChars(snap.Messages)
 			if b, mErr := json.Marshal(metaMap); mErr == nil {
 				_ = os.WriteFile(filepath.Join(catDir, forkID+".session.json"), b, 0o644)
 			}
@@ -107,6 +183,11 @@ func archiveForkFromSnapshot(dataRoot string, reg *catRegistry, file, name strin
 	inst := reg.findCat(forkID)
 	if inst == nil {
 		return "", "fork 猫未登记"
+	}
+	if viewStats.DroppedOutOfRange > 0 || viewStats.DroppedBad > 0 {
+		reg.log(1, "归档 fork 视图归一: 丢弃越界块 "+strconv.Itoa(viewStats.DroppedOutOfRange)+
+			" / 坏行 "+strconv.Itoa(viewStats.DroppedBad)+"（保留 "+strconv.Itoa(viewStats.Kept)+
+			" 块，前文 "+strconv.Itoa(len(snap.Messages))+" 条）", "CHAT")
 	}
 	reg.mu.Lock()
 	inst.session = nil

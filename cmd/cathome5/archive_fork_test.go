@@ -157,3 +157,143 @@ func TestArchiveForkFromSnapshotErrors(t *testing.T) {
 		t.Fatalf("注册表未接线应拒: %q", errText)
 	}
 }
+
+// TestNormalizeSnapshotView 视图归一——越界块（MsgIndex >= len(messages)）丢弃、负索引与合法块保留、
+// 坏行丢弃；返回统计可用于出声。
+func TestNormalizeSnapshotView(t *testing.T) {
+	view := strings.Join([]string{
+		`{"Timestamp":1,"RenderType":"user","Payload":"{\"text\":\"a\"}","MsgIndex":0,"Round":1,"t":"b"}`,
+		`{"Timestamp":2,"RenderType":"text","Payload":"{\"text\":\"b\"}","MsgIndex":1,"Round":1,"t":"b"}`,
+		`{"Timestamp":3,"RenderType":"text","Payload":"{\"text\":\"下一秒的块\"}","MsgIndex":2,"Round":1,"t":"b"}`,
+		`{"Timestamp":0,"RenderType":"injectreport","Payload":"{}","MsgIndex":-1,"Round":0,"t":"b"}`,
+		`not-json`,
+		``,
+	}, "\n")
+
+	out, st := normalizeSnapshotView(view, 2)
+	if st.Kept != 3 {
+		t.Fatalf("应保留 3 块（2 前文派生 + 1 注入报告）: %d", st.Kept)
+	}
+	if st.DroppedOutOfRange != 1 {
+		t.Fatalf("应丢 1 个越界块: %d", st.DroppedOutOfRange)
+	}
+	if st.DroppedBad != 1 {
+		t.Fatalf("应丢 1 个坏行: %d", st.DroppedBad)
+	}
+	if strings.Contains(out, "下一秒的块") {
+		t.Fatal("越界块不应出现在归一结果里")
+	}
+	if strings.Contains(out, "not-json") {
+		t.Fatal("坏行不应出现在归一结果里")
+	}
+	if !strings.Contains(out, `"MsgIndex":-1`) {
+		t.Fatal("负索引块应保留（注入报告等非前文派生块）")
+	}
+	// 空视图 / 零消息边界
+	if out2, st2 := normalizeSnapshotView("", 5); out2 != "" || st2.Kept != 0 {
+		t.Fatalf("空视图应回空串: %q %+v", out2, st2)
+	}
+	// msgCount=0 时任何前文派生块都越界
+	if _, st3 := normalizeSnapshotView(view, 0); st3.DroppedOutOfRange != 3 {
+		t.Fatalf("零前文时 3 个前文派生块全越界: %d", st3.DroppedOutOfRange)
+	}
+}
+
+// TestArchiveForkSnapshotConsistency fork 一致性判据（顺位 2）——用一份「历史撕裂快照」
+// （session.json 的 ContextCount 少 1、view 有 1 个越界块）fork：
+// ① 生成的 jsonl 消息数 == 快照 messages 数 ② view 的 MsgIndex 全部 < 消息数
+// ③ session.json 的 ContextCount / SessionId 被对齐到快照真值 ④ 越界块不落盘。
+func TestArchiveForkSnapshotConsistency(t *testing.T) {
+	reg, root := newTestCatRegistry(t)
+	snap := forkTestSnapshot()
+	// 造撕裂面：messages 3 条，meta 说 2 条，view 有 MsgIndex=3 的块（越界）
+	snap.Messages = []session.Message{
+		{Role: session.RoleUser, Content: "一", CreatedAt: 100},
+		{Role: session.RoleAssistant, Content: "答", CreatedAt: 200},
+		{Role: session.RoleUser, Content: "二", CreatedAt: 300},
+	}
+	snap.Files.SessionMeta = `{"CatId":"639338960408893981","DisplayName":"Mau上工-6","SessionId":"` + snap.SessionID + `","ContextCount":2}`
+	snap.Files.ViewJSONL = strings.Join([]string{
+		`{"Timestamp":100,"RenderType":"user","Payload":"{\"text\":\"一\"}","MsgIndex":0,"Round":1,"t":"b"}`,
+		`{"Timestamp":200,"RenderType":"text","Payload":"{\"text\":\"答\"}","MsgIndex":1,"Round":1,"t":"b"}`,
+		`{"Timestamp":300,"RenderType":"user","Payload":"{\"text\":\"二\"}","MsgIndex":2,"Round":1,"t":"b"}`,
+		`{"Timestamp":400,"RenderType":"text","Payload":"{\"text\":\"后一世代\"}","MsgIndex":3,"Round":2,"t":"b"}`,
+	}, "\n") + "\n"
+	file := writeForkTestSnapshot(t, root, snap)
+
+	forkID, errText := archiveForkFromSnapshot(root, reg, file, "一致性测试")
+	if errText != "" || forkID == "" {
+		t.Fatalf("fork 失败: %q", errText)
+	}
+	catDir := filepath.Join(root, "sessions", forkID)
+
+	// ① jsonl 消息行数（跳过 meta 行）== 快照 messages 数
+	raw, err := os.ReadFile(filepath.Join(catDir, forkID+".jsonl"))
+	if err != nil {
+		t.Fatalf("读 jsonl 失败: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	msgLines := 0
+	for _, line := range lines {
+		if strings.Contains(line, `"t":"m"`) {
+			msgLines++
+		}
+	}
+	if msgLines != len(snap.Messages) {
+		t.Fatalf("jsonl 消息行应 == 快照 messages 数: %d vs %d", msgLines, len(snap.Messages))
+	}
+
+	// ② view 的 MsgIndex 全部可索引；越界块被丢
+	viewRaw, err := os.ReadFile(filepath.Join(catDir, forkID+".view.jsonl"))
+	if err != nil {
+		t.Fatalf("读 view 失败: %v", err)
+	}
+	if strings.Contains(string(viewRaw), "后一世代") {
+		t.Fatal("越界块不应落进 fork 视图")
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(viewRaw)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var o struct {
+			MsgIndex int `json:"MsgIndex"`
+		}
+		if err := json.Unmarshal([]byte(line), &o); err != nil {
+			t.Fatalf("fork 视图行应为合法 JSON: %s", line)
+		}
+		if o.MsgIndex >= len(snap.Messages) {
+			t.Fatalf("fork 视图出现越界 MsgIndex: %d（消息 %d 条）", o.MsgIndex, len(snap.Messages))
+		}
+	}
+
+	// ③ session.json 对齐快照真值
+	metaRaw, err := os.ReadFile(filepath.Join(catDir, forkID+".session.json"))
+	if err != nil {
+		t.Fatalf("读 session.json 失败: %v", err)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(metaRaw, &meta); err != nil {
+		t.Fatalf("session.json 非法: %v", err)
+	}
+	if meta["ContextCount"] != float64(len(snap.Messages)) {
+		t.Fatalf("ContextCount 应对齐快照 messages 数: %v vs %d", meta["ContextCount"], len(snap.Messages))
+	}
+	if meta["SessionId"] != snap.SessionID {
+		t.Fatalf("SessionId 应为快照原值: %v vs %q", meta["SessionId"], snap.SessionID)
+	}
+	if meta["CatId"] != forkID {
+		t.Fatalf("CatId 应为新 fork key: %v", meta["CatId"])
+	}
+}
+
+// TestNormalizeSnapshotViewKeepsAllInRange 无越界时归一不改内容（只去空行）——历史干净快照 fork 不变形。
+func TestNormalizeSnapshotViewKeepsAllInRange(t *testing.T) {
+	line := `{"Timestamp":100,"RenderType":"user","Payload":"{\"text\":\"一\"}","MsgIndex":0,"Round":1,"t":"b"}`
+	out, st := normalizeSnapshotView(line+"\n", 1)
+	if st.Kept != 1 || st.DroppedOutOfRange != 0 || st.DroppedBad != 0 {
+		t.Fatalf("干净视图不应有丢弃: %+v", st)
+	}
+	if strings.TrimSpace(out) != line {
+		t.Fatalf("干净视图内容不应变化: %q", out)
+	}
+}
