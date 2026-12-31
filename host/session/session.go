@@ -100,6 +100,8 @@ type Session struct {
 	delayNoted sync.Once
 	// sessionTokens 会话级累计三项
 	sessionTokens SessionTokens
+	// lastCallRate 最近一次 LLM 请求的缓存命中率（0..1；未发起过请求 = 0）——state 段 tokens.lastRate
+	lastCallRate float64
 	// roundTokens 轮级累计三项（最后一次请求边界态）
 	roundTokens SessionTokens
 	// roundPhases 本轮六态累计毫秒（最后一次请求边界态）
@@ -355,6 +357,7 @@ func (s *Session) DrainPendingIntoRound(includeUser bool) bool {
 func (s *Session) ResetStats() {
 	s.mu.Lock()
 	s.sessionTokens = SessionTokens{}
+	s.lastCallRate = 0
 	s.roundTokens = SessionTokens{}
 	s.roundRequests = 0
 	s.roundTools = 0
@@ -444,6 +447,7 @@ func (s *Session) LoadMeta() {
 		return
 	}
 	s.sessionID = meta.SessionID
+	s.lastCallRate = meta.LastCallRate
 	if s.sessionID == "" {
 		s.sessionID = NewSessionID()
 	}
@@ -485,6 +489,7 @@ func (s *Session) SaveMeta() {
 		ContextChars:   chars,
 		ContextTokens:  s.contextTokensKnownLocked(),
 		SessionTokens:  s.sessionTokens,
+		LastCallRate:   s.lastCallRate,
 		RoundTokens:    s.roundTokens,
 		RoundPhases:    s.roundPhases,
 		RoundRequests:  s.roundRequests,

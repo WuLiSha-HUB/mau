@@ -103,8 +103,8 @@ describe('收包三段（契约 §12.2 / §12.3）', () => {
         expect(box.querySelector('.stale')).toBeNull();
         expect(box.querySelectorAll('.chat-row').length).toBe(1);
         expect(document.getElementById('chatLivePanel').querySelectorAll('.chat-row').length).toBe(1);
-        // A201 改写：信息位 = 前文条数与长度 / 前文字符数 / 会话级消耗（原显示猫 key 的 sessionId 位已弃）
-        expect(document.getElementById('chatInfo').textContent).toContain('前文 0.00 token 3 条');
+        // A201 改写：信息位 = 前文长度 / 前文字符数 / 缓存输入总量与命中量 / 命中率（原显示猫 key 的 sessionId 位已弃）
+        expect(document.getElementById('chatInfo').textContent).toContain('前文 0.00 （');
         expect(document.title).toBe('cat1');
     });
 

@@ -194,31 +194,26 @@ describe('会话标识投影（A201）', () => {
 });
 
 describe('顶栏信息位（A201 统一格式化）', () => {
-    it('前文条数 / 长度 / 字符数 + 会话级消耗与命中率（两位小数 + K/M 进位）', () => {
+    it('前文长度 / 前文字符数 + 缓存 输入总量与命中量 / 命中率 / 上次调用命中率（两位小数 + K/M 进位）', () => {
         window.stateApply({
             tokens: {
                 count: 81, context: 143120,
                 sessionPrompt: 291328, sessionCompletion: 2187,
-                sessionMiss: 39680, sessionRate: 0.8638
+                sessionCacheHit: 251648, sessionMiss: 39680,
+                sessionRate: 0.8638, lastRate: 0.9
             },
             meta: { contextChars: 132301 }
         });
         const el = document.getElementById('chatInfo');
         const txt = el.textContent;
-        expect(txt).toContain('前文 143.12K token 81 条（132.30K字符）');
-        expect(txt).toContain('| （🎯86.38%） Hit251.65K Miss39.68K  Down2.19K');
-        // 会话级标签分片（2026-10-06 · 莎定）——Hit 淡蓝 / Miss 橙黄 / Down 淡红，各 +1px
-        expect(el.querySelector('.ci-hit').textContent).toBe('Hit');
-        expect(el.querySelector('.ci-miss').textContent).toBe('Miss');
-        expect(el.querySelector('.ci-down').textContent).toBe('Down');
-        expect(txt).toContain('（🎯86.38%）');
-        // 富文本分片（2026-10-06 · 莎定）——数值六件包 `.ci-num`（随正文高亮），命中率包 `.ci-rate`（淡紫）
-        expect(el.querySelectorAll('.ci-num').length).toBe(6);
-        expect(el.querySelector('.ci-rate').textContent).toBe('86.38%');
+        expect(txt).toBe('前文 143.12K （132.30K字符）| 缓存291.33K/251.65K（86.38%）[上次调用命中率90.00%]');
+        // 富文本分片（2026-10-06 · 莎定）——数值四件包 `.ci-num`（随正文高亮），命中率两件包 `.ci-rate`（淡紫）
+        expect(el.querySelectorAll('.ci-num').length).toBe(4);
+        const rates = Array.from(el.querySelectorAll('.ci-rate')).map((n) => n.textContent);
+        expect(rates).toEqual(['86.38%', '90.00%']);
         // 小数分片（2026-10-06 · 莎定）——整数与小数独立渲染：小数（含小数点）包 `.num-frac`（同文字灰 + 小 1px）
         const fracs = Array.from(el.querySelectorAll('.num-frac')).map((n) => n.textContent);
-        expect(fracs).toEqual(['.12', '.30', '.38', '.65', '.68', '.19']);
-        expect(el.querySelector('.ci-rate .num-frac').textContent).toBe('.38');
+        expect(fracs).toEqual(['.12', '.30', '.33', '.65', '.38', '.00']);
     });
 
     it('统计数字统一走 fmtCount——两位小数 · K/M 进位 · M 为最大单位', () => {

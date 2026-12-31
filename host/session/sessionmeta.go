@@ -86,6 +86,8 @@ type SessionMeta struct {
 	ContextTokens int64 `json:"ContextTokens"`
 	// SessionTokens 会话级累计三项——New 到下一个 New
 	SessionTokens SessionTokens `json:"SessionTokens"`
+	// LastCallRate 最近一次 LLM 请求的缓存命中率（0..1；未发起过请求 = 0）
+	LastCallRate float64 `json:"LastCallRate"`
 	// RoundTokens 轮级累计三项——最后一次请求边界态
 	RoundTokens SessionTokens `json:"RoundTokens"`
 	// RoundPhases 本轮六态累计毫秒——最后一次请求边界态（idle 不落盘）

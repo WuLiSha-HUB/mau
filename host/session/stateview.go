@@ -8,7 +8,7 @@ import (
 // BuildStateJSON 状态段整段 JSON——与 C# ChatSession.BuildStateJson 逐字段同构（十一项）：
 //
 //	sessionId / runState / runMs{七键} / requests / note / delay / pending /
-//	conn{server,clients} / tokens{十二键} / meta{七键} / pet{kind}
+//	conn{server,clients} / tokens{十三键} / meta{七键} / pet{kind}
 //
 // 口径：
 //   - 轮级 token——Idle 态回落最近落盘边界快照（roundTokens），其余态取实时累计；
@@ -34,6 +34,7 @@ func (s *Session) BuildStateJSON() string {
 	createdAt := s.createdAt
 	petKind := s.petKind
 	delays := s.Delays
+	lastRate := s.lastCallRate
 	s.mu.Unlock()
 	delayJSON := `{"entries":[]}`
 	if delays != nil {
@@ -67,7 +68,8 @@ func (s *Session) BuildStateJSON() string {
 		`,"sessionCompletion":` + itoa64(sessionTokens.Completion) +
 		`,"sessionCacheHit":` + itoa64(sessionTokens.CacheHit) +
 		`,"sessionMiss":` + itoa64(sessionTokens.Miss()) +
-		`,"sessionRate":` + rateJSON(sessionTokens) + `}` +
+		`,"sessionRate":` + rateJSON(sessionTokens) +
+		`,"lastRate":` + rateFloatJSON(lastRate) + `}` +
 		`,"meta":{"catId":` + jsonStr(catID) +
 		`,"displayName":` + jsonStr(displayName) +
 		`,"sessionId":` + jsonStr(sessionID) +
@@ -99,6 +101,15 @@ func rateJSON(tokens SessionTokens) string {
 		return "0"
 	}
 	value := math.Round(float64(tokens.CacheHit)/float64(tokens.Prompt)*10000) / 10000
+	return strconv.FormatFloat(value, 'f', -1, 64)
+}
+
+// rateFloatJSON 命中率数值文本（已是 0..1 比值）——保留四位（rateJSON 同口径；0 = 0）。
+func rateFloatJSON(rate float64) string {
+	if rate <= 0 {
+		return "0"
+	}
+	value := math.Round(rate*10000) / 10000
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 

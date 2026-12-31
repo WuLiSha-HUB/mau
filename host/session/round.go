@@ -956,6 +956,12 @@ func (s *Session) applyUsage(usageJSON string) {
 	s.sessionTokens.Prompt += parsed.Prompt
 	s.sessionTokens.CacheHit += parsed.CacheHit
 	s.sessionTokens.Completion += parsed.Completion
+	// 本次请求命中率（state 段 tokens.lastRate——[上次调用命中率] 显示位）
+	if parsed.Prompt > 0 {
+		s.lastCallRate = float64(parsed.CacheHit) / float64(parsed.Prompt)
+	} else {
+		s.lastCallRate = 0
+	}
 	s.roundTokens = round
 	s.contextTokens = parsed.Prompt
 	s.roundRequests = requestCount

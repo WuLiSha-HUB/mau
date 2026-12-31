@@ -34,7 +34,7 @@ var STATE_DECL = [
     {
         id: 'info', name: '顶栏信息位', owner: 'state',
         fields: ['tokens', 'meta'],
-        output: '#chatInfo（前文条数 / 前文长度 / 前文字符数 / 会话级消耗与命中率——经信息位单点 chatInfoSet）',
+        output: '#chatInfo（前文长度 / 前文字符数 / 缓存 输入总量与缓存命中量 / 会话命中率 / 上次调用命中率——经信息位单点 chatInfoSet）',
         apply: 'stateRenderInfo'
     },
     {

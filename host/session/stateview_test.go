@@ -36,8 +36,8 @@ func TestBuildStateJSONShape(t *testing.T) {
 		}
 		pos = idx
 	}
-	// tokens 十二键全量
-	for _, key := range []string{"sessionPrompt", "sessionCompletion", "sessionCacheHit", "sessionMiss", "sessionRate"} {
+	// tokens 十三键全量
+	for _, key := range []string{"sessionPrompt", "sessionCompletion", "sessionCacheHit", "sessionMiss", "sessionRate", "lastRate"} {
 		if !strings.Contains(state, `"`+key+`":`) {
 			t.Fatalf("tokens 段缺 %s:\n%s", key, state)
 		}
@@ -71,6 +71,21 @@ func TestBuildStateJSONTokens(t *testing.T) {
 	state = s.BuildStateJSON()
 	if !strings.Contains(state, `"tokens":{"prompt":0,"completion":0,"cacheHit":0,"miss":0,"rate":0,`) {
 		t.Fatalf("Idle 应回落落盘边界快照:\n%s", state)
+	}
+}
+
+// TestBuildStateJSONLastRate lastRate——最近一次请求命中率进 tokens 段；未发起请求 = 0。
+func TestBuildStateJSONLastRate(t *testing.T) {
+	dir := withSessionDirs(t)
+	s := newTestSession(t, dir, "cat-lastrate")
+	s.applyUsage(`{"prompt":100,"completion":7,"cacheHit":40}`)
+	state := s.BuildStateJSON()
+	if !strings.Contains(state, `"lastRate":0.4`) {
+		t.Fatalf("lastRate 应为本次请求命中率 0.4:\n%s", state)
+	}
+	// 会话级累计不受影响（仍为一次请求的累加）
+	if !strings.Contains(state, `"sessionRate":0.4`) {
+		t.Fatalf("sessionRate 应为 0.4:\n%s", state)
 	}
 }
 

@@ -13,7 +13,7 @@
 //   { sessionId, runState, runMs{idle,wait,link,think,tool,run,reply}, requests, note{…},
 //     delay{entries[…]}, pending{entries[…]}, conn{server,clients},
 //     tokens{prompt, completion, cacheHit, miss, rate, context, count,
-//            sessionPrompt, sessionCompletion, sessionCacheHit, sessionMiss, sessionRate},
+//            sessionPrompt, sessionCompletion, sessionCacheHit, sessionMiss, sessionRate, lastRate},
 //     meta{catId, displayName, sessionId, createdAt, lastActiveAt, contextCount, contextChars},
 //     pet{kind} }
 //

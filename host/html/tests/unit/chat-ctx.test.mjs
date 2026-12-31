@@ -91,7 +91,7 @@ describe('信息位整行入口（state 段投影）', () => {
         const info = document.getElementById('chatInfo');
         expect(info.querySelectorAll('.ci-num').length).toBeGreaterThan(0);
         expect(info.textContent).toContain('前文');
-        expect(info.textContent).toContain('条');
+        expect(info.textContent).toContain('缓存');
     });
 });
 
