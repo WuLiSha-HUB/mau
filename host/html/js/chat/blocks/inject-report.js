@@ -560,11 +560,11 @@ function irFillBaseMountSelect(sel) {
         });
 }
 
-/// 项目挂载范围下拉——四档：none / project / l2job / full（空 = 完整缺省）。
+/// 项目挂载范围下拉——五档：none / readme / project / l2job / full（空 = 完整缺省）。
 /// 已挂项目（mount 非空）时每档选项文字直接带该档语料大小（+X.Xk）；未挂项目只显示档名文字。
 function irProjectMountPickerHtml(cur, mount, files) {
     var value = (typeof cur === 'string' && cur.length > 0) ? cur : 'full';
-    var values = ['none', 'project', 'l2job', 'full'];
+    var values = ['none', 'readme', 'project', 'l2job', 'full'];
     var out = '<select class="ir-pack-sel" data-ir-projmount="1"'
         + ' title="项目挂载（运行模式内 · 模式级）——点击切换项目档案 / Job 三件的挂载范围；切换后新会话生效">';
     for (var i = 0; i < values.length; i++) {
@@ -578,24 +578,36 @@ function irProjectMountPickerHtml(cur, mount, files) {
     return out + '</select>';
 }
 
-/// 项目档案文件判定——ccbp:Project/<项目>/... 或 workspace 独立立项四件（workspace:<项目>/<四件名>）
+/// 项目档案文件判定——ccbp:Project/<项目>/<四件名> 或 workspace 独立立项四件（workspace:<项目>/<四件名>）
+/// （只认四件——readme.md 归 readme 档，不算在 project 档大小里）
 function irIsProjectDocFile(fn, mount) {
-    if (fn.indexOf('ccbp:Project/' + mount + '/') === 0) { return true; }
+    var prefix = 'ccbp:Project/' + mount + '/';
+    if (fn.indexOf(prefix) === 0) {
+        var rest = fn.slice(prefix.length);
+        return /^(design-status|glossary|project|todo)\.md$/i.test(rest);
+    }
     var ws = 'workspace:' + mount + '/';
     if (fn.indexOf(ws) === 0) {
-        var rest = fn.slice(ws.length);
-        if (rest.indexOf('/') >= 0) { return false; }
-        return /^(design-status|glossary|project|todo)\.md$/i.test(rest);
+        var rest2 = fn.slice(ws.length);
+        if (rest2.indexOf('/') >= 0) { return false; }
+        return /^(design-status|glossary|project|todo)\.md$/i.test(rest2);
     }
     return false;
 }
 
+/// 项目 readme 文件判定——ccbp:Project/<项目>/readme.md 或 workspace 独立立项 workspace:<项目>/readme.md
+function irIsProjectReadmeFile(fn, mount) {
+    if (fn === 'ccbp:Project/' + mount + '/readme.md') { return true; }
+    return fn === 'workspace:' + mount + '/readme.md';
+}
+
 /// 项目挂载贡献的语料 k 值（与 irExtraK 同口径：3.07 KB/k token）——
-/// 按档位统计：project = 项目档案四件；l2job = Job 三件；full = 两者；none = 0。未挂项目返回 null。
+/// 按档位统计：readme = 项目 readme 单件；project = 项目档案四件；l2job = Job 三件；full = 两者；none = 0。未挂项目返回 null。
 function irProjectExtraK(mount, files, projectMount) {
     if (!mount || !files || !files.length) { return null; }
     var mode = projectMount || 'full';
     if (mode === 'none') { return 0; }
+    var wantReadme = (mode === 'readme');
     var wantProject = (mode === 'project' || mode === 'full');
     var wantJob = (mode === 'l2job' || mode === 'full');
     var acc = 0;
@@ -603,6 +615,7 @@ function irProjectExtraK(mount, files, projectMount) {
         var fn = files[i].file || '';
         var bytes = files[i].bytes || 0;
         if (wantJob && fn.indexOf('ccbp:L2/Job/' + mount + '/') === 0) { acc = acc + bytes; continue; }
+        if (wantReadme && irIsProjectReadmeFile(fn, mount)) { acc = acc + bytes; continue; }
         if (wantProject && irIsProjectDocFile(fn, mount)) { acc = acc + bytes; }
     }
     return acc > 0 ? Math.round(acc / 1024 / 3.07 * 10) / 10 : 0;
@@ -1035,6 +1048,7 @@ function irBindApplyNow(bubble) {
 /// 项目挂载范围文案（与配置页 / 会话页小窗同口径）
 function irProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
+    if (value === 'readme') { return 'readme：仅项目readme'; }
     if (value === 'project') { return 'project：仅Project档案'; }
     if (value === 'l2job') { return 'L2Job：仅Job三件'; }
     return '完整：档案+Job';

@@ -200,7 +200,7 @@ func TestLlmModeMountLevelResolve(t *testing.T) {
 func TestLlmModeProjectMountNormalize(t *testing.T) {
 	store, _ := newTestModeStore(t)
 	base := LlmModeConfig{SchemaVersion: 1, ModeID: "11111111-1111-1111-1111-111111111111", EndpointName: "主站", Model: "m1", Thinking: "high"}
-	for _, v := range []string{ProjectMountNone, ProjectMountProject, ProjectMountJob, ProjectMountFull, ""} {
+	for _, v := range []string{ProjectMountNone, ProjectMountReadme, ProjectMountProject, ProjectMountJob, ProjectMountFull, ""} {
 		cfg := base
 		cfg.ProjectMount = v
 		if err := store.Save(cfg); err != nil {
@@ -230,6 +230,15 @@ func TestLlmModeProjectMountNormalize(t *testing.T) {
 	}
 	if ProjectMountHasProject(ProjectMountNone) || ProjectMountHasJob(ProjectMountNone) {
 		t.Fatal("none 两者都不含")
+	}
+	if ProjectMountHasProject(ProjectMountReadme) || ProjectMountHasJob(ProjectMountReadme) {
+		t.Fatal("readme 档不含 Project 四件也不含 Job 三件（仅项目 readme 单件）")
+	}
+	if !ProjectMountReadmeOnly(ProjectMountReadme) || ProjectMountReadmeOnly(ProjectMountProject) || ProjectMountReadmeOnly("") {
+		t.Fatal("ProjectMountReadmeOnly 只对 readme 档成立")
+	}
+	if NormalizeProjectMount("README") != ProjectMountReadme {
+		t.Fatal("readme 大写应归一为 readme")
 	}
 }
 

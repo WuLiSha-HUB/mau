@@ -757,9 +757,10 @@ func expandSpecFilesFlat(prefix, dir string, accept func(string) bool) []string 
 //	专家(2)：L3 整目录条目（BuildPrompt 展开一级 *.md）
 //	精通(3)：L3/<项目> 递归全部文件（展开成逐条文件 spec）+ skill package 整目录（除基线 _index.md 单件）
 //
-// projectMount 项目挂载范围（config.ProjectMount*：none / project / l2job / full，"" = 完整缺省）：
+// projectMount 项目挂载范围（config.ProjectMount*：none / readme / project / l2job / full，"" = 完整缺省）：
 //
-//	none   不带 Project 档案四件与 L2/Job 三件（L3 段仍按 level）
+//	none    不带 Project 档案四件与 L2/Job 三件（L3 段仍按 level）
+//	readme  仅项目 readme——项目档案目录 readme.md 入口索引单件（不带四件与 Job）
 //	project 仅 Project 档案四件
 //	l2job   仅 L2/Job 三件
 //	full    Project 档案四件 + L2/Job 三件（"" 缺省 = full）
@@ -828,7 +829,7 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 			}
 		}
 	}
-	// ③ 项目档案四件（项目挂载范围含 project 才带）
+	// ③ 项目档案四件（项目挂载范围含 project 才带）——仅项目 readme 档只带入口 readme 单件（不带四件）
 	if config.ProjectMountHasProject(projectMount) {
 		if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
 			projDir := d.resolveSpec(strings.TrimSuffix(projDocSpec, "/"))
@@ -841,6 +842,13 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 						list = append(list, projDocSpec+name)
 					}
 				}
+			}
+		}
+	} else if config.ProjectMountReadmeOnly(projectMount) && !off["readme"] {
+		if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
+			spec := projDocSpec + "readme.md"
+			if path := d.resolveSpec(spec); path != "" && fileExists(path) {
+				list = append(list, spec)
 			}
 		}
 	}

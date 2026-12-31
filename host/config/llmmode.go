@@ -32,8 +32,8 @@ type LlmModeConfig struct {
 	// BaseMountId 基础挂载（前文方案身份）——"" = 未设（沿用猫自身前文清单）；"mau-default" = 内置 Mau默认；
 	// 其余 = 自建前文方案 id（data:config/inject-profiles.json）。生效 = 按方案启用集替换猫的基础前文段。
 	BaseMountId string `json:"baseMountId,omitempty"`
-	// ProjectMount 项目挂载范围（"none" 无 / "project" 仅 Project 档案 / "l2job" 仅 L2/Job 三件 /
-	// "full" 完整 = 档案 + Job；"" 缺省 = 完整）。控制挂载项目时携带哪些项目面——
+	// ProjectMount 项目挂载范围（"none" 无 / "readme" 仅项目 readme / "project" 仅 Project 档案 /
+	// "l2job" 仅 L2/Job 三件 / "full" 完整 = 档案 + Job；"" 缺省 = 完整）。控制挂载项目时携带哪些项目面——
 	// 与 MountLevel（L3挂载）正交：L3 段仍由 MountLevel 控制。
 	ProjectMount string `json:"projectMount,omitempty"`
 	// ToolPack 工具包（"" 缺省 = 跟随本猫 cat.cfg.toolPack；"mau" = 强制 Mau CLI；其余 = 厂商包 id）——
@@ -50,17 +50,21 @@ func (m LlmModeConfig) Label() string {
 	return m.EndpointName + "：" + m.Model + "：" + m.Thinking
 }
 
-// 项目挂载范围四档（2026-12-26 新增）——挂载项目时带哪些项目面（Project 档案 / L2/Job 三件）：
+// 项目挂载范围五档（2026-12-26 四档 · 2026-12-31 增 readme 档）——挂载项目时带哪些项目面
+// （Project 档案 / L2/Job 三件 / 项目 readme）：
 //
-//	none 无：Project 档案与 L2/Job 都不带
+//	none    无：Project 档案与 L2/Job 都不带
+//	readme  仅项目 readme：Project 目录 readme.md 入口索引单件（参考 并发协议/readme.md 形态——只指路不承载正文）
 //	project 仅 Project 档案四件（design-status / glossary / project / todo）
-//	l2job 仅 L2/Job 三件（exp / skill / tools）
-//	full 完整：Project 档案四件 + L2/Job 三件（"" 缺省 = full——历史数据行为不变）
+//	l2job   仅 L2/Job 三件（exp / skill / tools）
+//	full    完整：Project 档案四件 + L2/Job 三件（"" 缺省 = full——历史数据行为不变）
 //
 // 与 MountLevel（L3挂载）正交：L3 段仍由 MountLevel 控制。
 const (
 	// ProjectMountNone 无——不带 Project 档案与 L2/Job
 	ProjectMountNone = "none"
+	// ProjectMountReadme 仅项目 readme——项目档案目录下 readme.md 单件（入口索引）
+	ProjectMountReadme = "readme"
 	// ProjectMountProject 仅 Project 档案四件
 	ProjectMountProject = "project"
 	// ProjectMountJob 仅 L2/Job 三件
@@ -69,13 +73,15 @@ const (
 	ProjectMountFull = "full"
 )
 
-// NormalizeProjectMount 归一项目挂载范围——"" / full → full 同义；none / project / l2job 原样；非法 → ""。
+// NormalizeProjectMount 归一项目挂载范围——"" / full → full 同义；none / readme / project / l2job 原样；非法 → ""。
 func NormalizeProjectMount(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", ProjectMountFull:
 		return ProjectMountFull
 	case ProjectMountNone:
 		return ProjectMountNone
+	case ProjectMountReadme:
+		return ProjectMountReadme
 	case ProjectMountProject:
 		return ProjectMountProject
 	case ProjectMountJob:
@@ -84,14 +90,19 @@ func NormalizeProjectMount(raw string) string {
 	return ""
 }
 
-// ProjectMountHasProject 项目挂载范围是否含 Project 档案四件（"" 缺省 = 完整）。
+// ProjectMountHasProject 项目挂载范围是否含 Project 档案四件（"" 缺省 = 完整；readme 档只带 readme 单件，不含四件）。
 func ProjectMountHasProject(mode string) bool {
-	return mode != ProjectMountNone && mode != ProjectMountJob
+	return mode != ProjectMountNone && mode != ProjectMountJob && mode != ProjectMountReadme
 }
 
 // ProjectMountHasJob 项目挂载范围是否含 L2/Job 三件（"" 缺省 = 完整）。
 func ProjectMountHasJob(mode string) bool {
-	return mode != ProjectMountNone && mode != ProjectMountProject
+	return mode != ProjectMountNone && mode != ProjectMountProject && mode != ProjectMountReadme
+}
+
+// ProjectMountReadmeOnly 项目挂载范围是否仅项目 readme（项目档案目录下 readme.md 单件）。
+func ProjectMountReadmeOnly(mode string) bool {
+	return mode == ProjectMountReadme
 }
 
 // ResolveToolPackForMode 生效工具包 id——生效运行模式指定（非空）优先，否则回落本猫 cat.cfg.toolPack；

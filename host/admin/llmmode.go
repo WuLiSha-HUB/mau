@@ -166,7 +166,7 @@ func (d *Deps) parseModeFields(fields map[string]json.RawMessage) (config.LlmMod
 	projectMount := strings.ToLower(strings.TrimSpace(fieldString(fields, "projectMount")))
 	if projectMount != "" {
 		if config.NormalizeProjectMount(projectMount) == "" {
-			return config.LlmModeConfig{}, "projectMount 非法（none / project / l2job / full）"
+			return config.LlmModeConfig{}, "projectMount 非法（none / readme / project / l2job / full）"
 		}
 	}
 	toolPack := strings.ToLower(strings.TrimSpace(fieldString(fields, "toolPack")))

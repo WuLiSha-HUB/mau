@@ -96,19 +96,20 @@ function apiRoleBaseMountControl(current) {
     return sel;
 }
 
-/// 项目挂载范围四档文案（与配置页同口径）
+/// 项目挂载范围五档文案（与配置页同口径）
 function apiRoleProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
+    if (value === 'readme') { return 'readme：仅项目readme'; }
     if (value === 'project') { return 'project：仅Project档案'; }
     if (value === 'l2job') { return 'L2Job：仅Job三件'; }
     return '完整：档案+Job';
 }
 
-/// 项目挂载范围下拉——无 / project / L2Job / 完整（"" 缺省 = 完整）
+/// 项目挂载范围下拉——无 / readme / project / L2Job / 完整（"" 缺省 = 完整）
 function apiRoleProjectMountControl(current) {
     var sel = document.createElement('select');
     sel.className = 'apirole-pop-input';
-    var values = ['none', 'project', 'l2job', 'full'];
+    var values = ['none', 'readme', 'project', 'l2job', 'full'];
     var value = (typeof current === 'string' && current.length > 0) ? current : 'full';
     for (var i = 0; i < values.length; i++) {
         var opt = document.createElement('option');

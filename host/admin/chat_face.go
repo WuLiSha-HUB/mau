@@ -28,7 +28,7 @@ type apiRoleModeItem struct {
 	MountLevel int `json:"mountLevel"`
 	// BaseMountId 基础挂载（前文方案身份；"" = 未设——沿用猫自身前文）
 	BaseMountId string `json:"baseMountId"`
-	// ProjectMount 项目挂载范围（none / project / l2job / full；"" = 完整缺省）
+	// ProjectMount 项目挂载范围（none / readme / project / l2job / full；"" = 完整缺省）
 	ProjectMount string `json:"projectMount"`
 	// ToolPack 工具包（"" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id）
 	ToolPack string `json:"toolPack"`
@@ -68,7 +68,7 @@ type apiRolePayload struct {
 	MountLevel int `json:"mountLevel"`
 	// BaseMountId 当前生效模式基础挂载（前文方案身份；"" = 未设）
 	BaseMountId string `json:"baseMountId"`
-	// ProjectMount 当前生效模式项目挂载范围（none / project / l2job / full；"" = 完整缺省）
+	// ProjectMount 当前生效模式项目挂载范围（none / readme / project / l2job / full；"" = 完整缺省）
 	ProjectMount string `json:"projectMount"`
 	// ToolPack 当前生效模式工具包（"" = 跟随本猫 cat.cfg.toolPack；"mau" = Mau CLI；其余 = 厂商包 id）
 	ToolPack string `json:"toolPack"`

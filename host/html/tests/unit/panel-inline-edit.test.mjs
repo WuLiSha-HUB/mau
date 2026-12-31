@@ -427,13 +427,13 @@ test('新猫默认模板·默认前文——移除按钮仍生效', () => {
   expect(document.querySelectorAll('#tplInject > div').length).toBe(1);
 });
 
-test('运行模式——项目挂载列（无 / project / L2Job / 完整）+ 改动提交 projectMount', async () => {
+test('运行模式——项目挂载列（无 / readme / project / L2Job / 完整）+ 改动提交 projectMount', async () => {
   captureFetch();
   window.renderModes([MODE_ROW]);
   const tr = document.querySelector('#modesTable tbody tr');
   const pmSel = tr.children[5].querySelector('select');
   expect(pmSel).not.toBeNull();
-  expect(Array.from(pmSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+  expect(Array.from(pmSel.options).map((o) => o.value)).toEqual(['none', 'readme', 'project', 'l2job', 'full']);
   expect(pmSel.value).toBe('full');
   pmSel.value = 'l2job';
   pmSel.dispatchEvent(new Event('change'));

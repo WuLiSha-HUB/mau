@@ -1605,7 +1605,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const projSel = zone.querySelector('select[data-ir-projmount]');
         expect(projSel).not.toBeNull();
         expect(projSel.value).toBe('full');
-        expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+        expect(Array.from(projSel.options).map((o) => o.value)).toEqual(['none', 'readme', 'project', 'l2job', 'full']);
         // 区头第一排：运行模式（端点）/ 当前模型 两个下拉（替代原 modeLabel 纯文本）
         const epSel = zone.querySelector('.ir-zone-head .ir-mi-mode select[data-ir-endpoint]');
         const mdSel = zone.querySelector('.ir-zone-head .ir-mi-model select[data-ir-model]');
@@ -1689,16 +1689,22 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
     it('项目挂载：已挂项目 → 各档选项直接带对应大小；change → llm-modes/edit {projectMount}', async () => {
         const calls = [];
         mockFetch(calls);
-        const row = window.buildInjectReportBlock(mkPayload({ mount: 'Mau', mountLevel: 2 }));
+        const row = window.buildInjectReportBlock(mkPayload({ mount: 'Mau', mountLevel: 2, files: [
+            { file: 'ccbp:L3/Mau/readme.md', status: 'ok', bytes: 100, chars: 100 },
+            { file: 'ccbp:Project/Mau/readme.md', status: 'ok', bytes: 3144, chars: 3144 },
+            { file: 'ccbp:Project/Mau/project.md', status: 'ok', bytes: 3144, chars: 3144 },
+            { file: 'ccbp:L2/Job/Mau/exp.md', status: 'ok', bytes: 3144, chars: 3144 }
+        ] }));
         document.getElementById('chatMsgs').appendChild(row);
         await flushMicro();
         const zone = row.querySelector('.ir-zone-mode');
         const sel = zone.querySelector('select[data-ir-projmount]');
         const opts = Array.from(sel.options);
         expect(opts[0].textContent).toBe('无：不带档案与Job');
-        expect(opts[1].textContent).toBe('project：仅Project档案 +1.0k');
-        expect(opts[2].textContent).toBe('L2Job：仅Job三件 +1.0k');
-        expect(opts[3].textContent).toBe('完整：档案+Job +2.0k');
+        expect(opts[1].textContent).toBe('readme：仅项目readme +1.0k');
+        expect(opts[2].textContent).toBe('project：仅Project档案 +1.0k');
+        expect(opts[3].textContent).toBe('L2Job：仅Job三件 +1.0k');
+        expect(opts[4].textContent).toBe('完整：档案+Job +2.0k');
         sel.value = 'none';
         sel.dispatchEvent(new window.Event('change', { bubbles: true }));
         await flushMicro();
@@ -1717,7 +1723,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const zone = row.querySelector('.ir-zone-mode');
         const sel = zone.querySelector('select[data-ir-projmount]');
         expect(Array.from(sel.options).map((o) => o.textContent)).toEqual([
-            '无：不带档案与Job', 'project：仅Project档案', 'L2Job：仅Job三件', '完整：档案+Job'
+            '无：不带档案与Job', 'readme：仅项目readme', 'project：仅Project档案', 'L2Job：仅Job三件', '完整：档案+Job'
         ]);
         const lvSel = zone.querySelector('select[data-ir-level]');
         expect(lvSel).not.toBeNull();

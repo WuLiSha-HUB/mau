@@ -434,7 +434,7 @@ describe('运行模式标签（apirole.js）', () => {
         expect(Array.from(baseSel.options).map((o) => o.value)).toEqual(['', 'mau-default', 'p-2']);
         const projectSel = document.getElementById('apiPopProjectMount');
         expect(projectSel).not.toBeNull();
-        expect(Array.from(projectSel.options).map((o) => o.value)).toEqual(['none', 'project', 'l2job', 'full']);
+        expect(Array.from(projectSel.options).map((o) => o.value)).toEqual(['none', 'readme', 'project', 'l2job', 'full']);
         expect(projectSel.value).toBe('full');
         const topLabels = Array.from(document.querySelectorAll('#apiModePop .apirole-pop-sec:first-child .apirole-pop-row .apirole-pop-label')).map((n) => n.textContent);
         expect(topLabels).toEqual(['运行模式', '模型', '思考', '基础挂载', '项目挂载', 'L3挂载', '工具包']);

@@ -796,11 +796,12 @@ func TestInjectProjectFollowsModeMountLevel(t *testing.T) {
 	}
 }
 
-// TestBuildInjectListProjectMountScope 项目挂载范围四档——控制 Project 档案四件 / L2/Job 三件的取舍
-// （L3 段由 level 独立控制）；缺省 "" = 完整（历史行为不变）。
+// TestBuildInjectListProjectMountScope 项目挂载范围五档——控制 Project 档案四件 / L2/Job 三件的取舍
+// （L3 段由 level 独立控制）；readme 档只带项目 readme.md 单件；缺省 "" = 完整（历史行为不变）。
 func TestBuildInjectListProjectMountScope(t *testing.T) {
 	deps, root := newTestDeps(t)
 	seedFullProject(t, root, "Demo")
+	writeTestFile(t, filepath.Join(root, "Project", "Demo", "readme.md"), "# Demo 入口索引")
 	base := []string{"ccbp:AGENTS.md"}
 	check := func(pm string, wantJob, wantDocs bool) {
 		t.Helper()
@@ -820,4 +821,25 @@ func TestBuildInjectListProjectMountScope(t *testing.T) {
 	check(config.ProjectMountJob, true, false)
 	check(config.ProjectMountFull, true, true)
 	check("", true, true)
+	// readme 档：只带项目入口 readme 单件（既不带四件也不带 Job）
+	got := deps.buildInjectListWithMount(base, "Demo", "Demo", config.MountLevelExpert, config.ProjectMountReadme, nil)
+	if !contains(got, "ccbp:Project/Demo/readme.md") {
+		t.Fatalf("projectMount=readme 应带项目 readme：%v", got)
+	}
+	if contains(got, "ccbp:Project/Demo/project.md") || contains(got, "ccbp:L2/Job/Demo/exp.md") {
+		t.Fatalf("projectMount=readme 不应带四件与 Job：%v", got)
+	}
+	// readme 档 + 挂载段开关 @mount:readme 关闭 → 不追加 readme
+	gotOff := deps.buildInjectListWithMount(base, "Demo", "Demo", config.MountLevelExpert, config.ProjectMountReadme, map[string]bool{"readme": true})
+	if contains(gotOff, "ccbp:Project/Demo/readme.md") {
+		t.Fatalf("off[readme] 时不应追加 readme：%v", gotOff)
+	}
+	// readme 档 + 项目无 readme → 静默不加（不加四件）
+	if err := os.Remove(filepath.Join(root, "Project", "Demo", "readme.md")); err != nil {
+		t.Fatalf("清理 readme 失败: %v", err)
+	}
+	gotNoReadme := deps.buildInjectListWithMount(base, "Demo", "Demo", config.MountLevelExpert, config.ProjectMountReadme, nil)
+	if contains(gotNoReadme, "ccbp:Project/Demo/readme.md") || contains(gotNoReadme, "ccbp:Project/Demo/project.md") {
+		t.Fatalf("无 readme 时 readme 档只留 L3 段：%v", gotNoReadme)
+	}
 }

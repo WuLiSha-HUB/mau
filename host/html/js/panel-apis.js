@@ -173,12 +173,13 @@ function buildModeMountField(current) {
     return sel;
 }
 
-// 行内项目挂载范围字段——无 / project / L2Job / 完整（挂载项目时带哪些项目面；与 L3挂载正交）
+// 行内项目挂载范围字段——无 / readme / project / L2Job / 完整（挂载项目时带哪些项目面；与 L3挂载正交）
 function buildProjectMountField(current) {
     var sel = document.createElement('select');
     sel.style.width = '100%';
     var opts = [
         ['none', '无：不带档案与Job'],
+        ['readme', 'readme：仅项目readme'],
         ['project', 'project：仅Project档案'],
         ['l2job', 'L2Job：仅Job三件'],
         ['full', '完整：档案+Job']
