@@ -99,7 +99,7 @@ function apiRoleBaseMountControl(current) {
 /// 项目挂载范围五档文案（与配置页同口径）
 function apiRoleProjectMountLabel(value) {
     if (value === 'none') { return '无：不带档案与Job'; }
-    if (value === 'readme') { return 'readme：仅项目readme'; }
+    if (value === 'readme') { return 'readme：项目readme+Jobreadme'; }
     if (value === 'project') { return 'project：仅Project档案'; }
     if (value === 'l2job') { return 'L2Job：仅Job三件'; }
     return '完整：档案+Job';

@@ -179,7 +179,7 @@ function buildProjectMountField(current) {
     sel.style.width = '100%';
     var opts = [
         ['none', '无：不带档案与Job'],
-        ['readme', 'readme：仅项目readme'],
+        ['readme', 'readme：项目readme+Jobreadme'],
         ['project', 'project：仅Project档案'],
         ['l2job', 'L2Job：仅Job三件'],
         ['full', '完整：档案+Job']

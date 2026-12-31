@@ -760,7 +760,7 @@ func expandSpecFilesFlat(prefix, dir string, accept func(string) bool) []string 
 // projectMount 项目挂载范围（config.ProjectMount*：none / readme / project / l2job / full，"" = 完整缺省）：
 //
 //	none    不带 Project 档案四件与 L2/Job 三件（L3 段仍按 level）
-//	readme  仅项目 readme——项目档案目录 readme.md 入口索引单件（不带四件与 Job）
+//	readme  仅 readme——项目档案目录 readme.md + L2/Job/<项目>/readme.md（存在才带；不带四件与 Job 三件）
 //	project 仅 Project 档案四件
 //	l2job   仅 L2/Job 三件
 //	full    Project 档案四件 + L2/Job 三件（"" 缺省 = full）
@@ -829,7 +829,7 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 			}
 		}
 	}
-	// ③ 项目档案四件（项目挂载范围含 project 才带）——仅项目 readme 档只带入口 readme 单件（不带四件）
+	// ③ 项目档案四件（项目挂载范围含 project 才带）——readme 档只带项目 readme + L2/Job 对应 readme（不带四件）
 	if config.ProjectMountHasProject(projectMount) {
 		if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
 			projDir := d.resolveSpec(strings.TrimSuffix(projDocSpec, "/"))
@@ -845,8 +845,15 @@ func (d *Deps) buildInjectListWithMount(current []string, project, mountedProjec
 			}
 		}
 	} else if config.ProjectMountReadmeOnly(projectMount) && !off["readme"] {
+		// readme 档 = 项目 readme + L2/Job 对应 readme（两件各自存在才带，缺件静默不加）
 		if projDocSpec := d.projectDocSpec(project); projDocSpec != "" {
 			spec := projDocSpec + "readme.md"
+			if path := d.resolveSpec(spec); path != "" && fileExists(path) {
+				list = append(list, spec)
+			}
+		}
+		if jobDir := d.resolveSpec(jobSpecPrefix + project); jobDir != "" && dirExists(jobDir) {
+			spec := jobSpecPrefix + project + "/readme.md"
 			if path := d.resolveSpec(spec); path != "" && fileExists(path) {
 				list = append(list, spec)
 			}

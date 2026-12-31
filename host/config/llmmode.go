@@ -54,7 +54,7 @@ func (m LlmModeConfig) Label() string {
 // （Project 档案 / L2/Job 三件 / 项目 readme）：
 //
 //	none    无：Project 档案与 L2/Job 都不带
-//	readme  仅项目 readme：Project 目录 readme.md 入口索引单件（参考 并发协议/readme.md 形态——只指路不承载正文）
+//	readme  仅 readme：Project 目录 readme.md + L2/Job/<项目>/readme.md（存在才带，入口索引单件——只指路不承载正文）
 //	project 仅 Project 档案四件（design-status / glossary / project / todo）
 //	l2job   仅 L2/Job 三件（exp / skill / tools）
 //	full    完整：Project 档案四件 + L2/Job 三件（"" 缺省 = full——历史数据行为不变）
@@ -63,7 +63,7 @@ func (m LlmModeConfig) Label() string {
 const (
 	// ProjectMountNone 无——不带 Project 档案与 L2/Job
 	ProjectMountNone = "none"
-	// ProjectMountReadme 仅项目 readme——项目档案目录下 readme.md 单件（入口索引）
+	// ProjectMountReadme 仅 readme——项目档案目录下 readme.md + L2/Job/<项目>/readme.md（存在才带）
 	ProjectMountReadme = "readme"
 	// ProjectMountProject 仅 Project 档案四件
 	ProjectMountProject = "project"
@@ -90,7 +90,7 @@ func NormalizeProjectMount(raw string) string {
 	return ""
 }
 
-// ProjectMountHasProject 项目挂载范围是否含 Project 档案四件（"" 缺省 = 完整；readme 档只带 readme 单件，不含四件）。
+// ProjectMountHasProject 项目挂载范围是否含 Project 档案四件（"" 缺省 = 完整；readme 档只带 readme 两件，不含四件）。
 func ProjectMountHasProject(mode string) bool {
 	return mode != ProjectMountNone && mode != ProjectMountJob && mode != ProjectMountReadme
 }
@@ -100,7 +100,7 @@ func ProjectMountHasJob(mode string) bool {
 	return mode != ProjectMountNone && mode != ProjectMountProject && mode != ProjectMountReadme
 }
 
-// ProjectMountReadmeOnly 项目挂载范围是否仅项目 readme（项目档案目录下 readme.md 单件）。
+// ProjectMountReadmeOnly 项目挂载范围是否仅 readme（项目档案目录 readme.md + L2/Job 对应 readme.md）。
 func ProjectMountReadmeOnly(mode string) bool {
 	return mode == ProjectMountReadme
 }

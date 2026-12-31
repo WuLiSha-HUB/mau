@@ -323,7 +323,7 @@ describe('视图模式——替代视图渲染（2026-11-15）', () => {
         expect(zone.querySelector('.ir-zone-head [data-ir-endpoint]').value).toBe('Rushiera');
         expect(zone.querySelector('.ir-zone-head [data-ir-model]').value).toBe('high');
         expect(modeText).toContain('Mau默认');
-        expect(modeText).toContain('完整：档案+Job');
+        expect(modeText).toContain('完整');
         expect(modeText).toContain('专家');
         const out = row.querySelector('.ir-zone-out');
         expect(out).not.toBeNull();
@@ -1700,11 +1700,11 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const zone = row.querySelector('.ir-zone-mode');
         const sel = zone.querySelector('select[data-ir-projmount]');
         const opts = Array.from(sel.options);
-        expect(opts[0].textContent).toBe('无：不带档案与Job');
-        expect(opts[1].textContent).toBe('readme：仅项目readme +1.0k');
-        expect(opts[2].textContent).toBe('project：仅Project档案 +1.0k');
-        expect(opts[3].textContent).toBe('L2Job：仅Job三件 +1.0k');
-        expect(opts[4].textContent).toBe('完整：档案+Job +2.0k');
+        expect(opts[0].textContent).toBe('无');
+        expect(opts[1].textContent).toBe('readme +1.0k');
+        expect(opts[2].textContent).toBe('project +1.0k');
+        expect(opts[3].textContent).toBe('L2Job +1.0k');
+        expect(opts[4].textContent).toBe('完整 +2.0k');
         sel.value = 'none';
         sel.dispatchEvent(new window.Event('change', { bubbles: true }));
         await flushMicro();
@@ -1723,7 +1723,7 @@ describe('运行模式内下拉——基础挂载 / 项目挂载（2026-12-28）
         const zone = row.querySelector('.ir-zone-mode');
         const sel = zone.querySelector('select[data-ir-projmount]');
         expect(Array.from(sel.options).map((o) => o.textContent)).toEqual([
-            '无：不带档案与Job', 'readme：仅项目readme', 'project：仅Project档案', 'L2Job：仅Job三件', '完整：档案+Job'
+            '无', 'readme', 'project', 'L2Job', '完整'
         ]);
         const lvSel = zone.querySelector('select[data-ir-level]');
         expect(lvSel).not.toBeNull();
